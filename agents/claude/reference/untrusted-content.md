@@ -85,47 +85,22 @@ call site.
 Say the boundary honestly, because a security posture that overstates itself is worse
 than none:
 
-- **This is prose, and the sandbox beside it is partial.** This file constrains how an
+- **This is prose, and nothing beside it contains the agent.** This file constrains how an
   agent is asked to treat text; it constrains nothing about what a dispatched CLI can
-  read or reach. Since #248 the Claude installer *does* ship least-privilege settings —
-  `sandbox.enabled`, read denials on `~/.aws` and `~/.ssh`, a `GITHUB_TOKEN` scrub and a
-  network allowlist, written into `~/.claude/settings.json` — so the claim is no longer
-  "absent", but it is a long way from "enforced", and these gaps are load-bearing:
+  read or reach. The baseline ships **no sandbox**: the one it shipped from #248 was
+  withdrawn (#661), because it kept the framework's own git and gh calls failing. Two
+  gaps are load-bearing:
 
-  - **`git` and `gh` are outside it.** Since #462 the same settings exclude `git *` and
-    `gh *`, because `gh` can fail TLS verification under the macOS sandbox and `git` over
-    SSH cannot get out of it. A call those patterns match runs with the workstation's
-    full access, the credential denials included (some shapes stay sandboxed even so:
-    a file redirect, a `cd`, a `$(...)`) — and those are the two commands most likely
-    to touch credentials.
-  - **It is Claude-only and user-scoped, and it does not cover the cross-agent path.**
-    `sandbox.*` is Claude Code configuration. A `codex exec` or `agy -p` dispatch started
-    from a sandboxed Bash call inherits the sandbox, but on macOS neither CLI can even
-    start there (#505): codex is denied its `~/.codex` writes and agy its local port. So
-    the cross-agent path this file exists for runs from an unsandboxed session, with the
-    workstation's own privileges exactly as before.
-  - **It is opt-out-able and version-gated.** `install.sh --no-sandbox` declines it, and
-    a CLI below the floor gets no new policy (by design: an inert key would report
-    protection it never applied). Neither state is detectable from an agent's prose.
-  - **It bounds sandboxed Bash, not the agent.** In-process tools follow their permission
-    rules instead, and unless `allowUnsandboxedCommands` is set to `false` a blocked command can
-    be retried outside the sandbox, which then goes through the ordinary permission flow.
-  - **A subagent still shares the parent session's configuration**, so a dispatch inherits
-    whatever the parent had — including an opt-out.
-  - **An allowlisted command may not be judged at all.** Since #288 the same installer adds
+  - **An agent runs with the workstation's own privileges**, and so does a subagent or a
+    `codex exec` or `agy -p` dispatch it starts. A sandbox an operator turns on themselves
+    narrows that for the Claude session it covers, and on macOS neither CLI can start
+    inside it (#505).
+  - **An allowlisted command may not be judged at all.** Since #288 the Claude installer adds
     a curated `permissions.allow` list. A command one of its rules matches runs with no
     prompt and, in Auto Mode, no classifier review, whatever text led to it — unless an
     `ask` or `deny` rule matches it too, the CLI protects the path, the command carries
     per-command allowed domains, or Auto Mode has set the rule aside. The list is narrow by command and verb, and `docs/installation.md` says
     what it gives up.
-  - **It fails OPEN when the sandbox cannot start.** Per the vendor reference, if dependencies are
-    missing or the platform is unsupported, Claude Code warns and runs commands *without*
-    sandboxing; `failIfUnavailable` is what makes that a hard error, and the installer does not
-    ship it. On a Linux or WSL2 host missing the sandbox packages, neither the file denials nor the
-    environment scrub applies — and the visible signal is a warning, not a failure.
-
-  Treat it as a floor that removes the easiest credential reads on a host where the sandbox
-  actually starts, not as containment.
 - **The screening is advisory.** There is no classifier gating these reads. The
   reporting duty is a duty on the agent doing the work, and an agent that has
   already been subverted will not discharge it.

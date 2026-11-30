@@ -1333,7 +1333,7 @@ if [ -z "${CP_MUTATION_CHILD:-}" ]; then
   FH="$(mkhome e2e-optout '{"permissions":{"allow":["Bash(ps:*)"]}}')"
   out="$(HOME="$FH" PATH="$STUB:$PATH" "$ROOT/install.sh" --agent claude --no-permissions 2>&1)"; yes $? "install.sh --no-permissions succeeds"
   eq "$(allow "$FH")" '["Bash(ps:*)"]' "install.sh --no-permissions writes no allow entry"
-  [ "$(jq -r '.sandbox.enabled' "$FH/.claude/settings.json")" = true ] && ok || bad "--no-permissions leaves the sandbox fragment to apply"
+  jq -e 'has("sandbox") | not' "$FH/.claude/settings.json" >/dev/null && ok || bad "…and no sandbox key either: none is shipped (D163)"
   out="$(HOME="$FH" PATH="$STUB:$PATH" "$ROOT/install.sh" --agent claude --optout-if-recorded 2>&1)"
   eq "$(allow "$FH")" '["Bash(ps:*)"]' "a self-heal keeps honouring a recorded --no-permissions"
   # A hook wiring that FAILED puts settings.json back, and nothing more is written over it.
@@ -1343,12 +1343,15 @@ if [ -z "${CP_MUTATION_CHILD:-}" ]; then
   if [ -f "$FH/.claude/settings.json" ] && [ ! -s "$FH/.claude/settings.json" ]; then ok
   else bad "the allowlist is not written after a hook wiring that failed"; fi
   [ ! -e "$(rcpt "$FH")" ] && ok || bad "…and no allowlist record is written either"
-  # A sandbox step that FAILED leaves settings.json to whoever repairs it: nothing more is written.
+  # The allowlist owes nothing to the sandbox step (D163): one that FAILED still fails the install, and
+  # the list is written — unless settings.json itself is what nobody can read.
   FH="$(mkhome e2e-fragment-failed '{"permissions":{"allow":["Bash(ps:*)"]}}')"
   mkdir -p "$FH/.claude/.adb-settings-owned"
   out="$(HOME="$FH" PATH="$STUB:$PATH" "$ROOT/install.sh" --agent claude --no-hooks 2>&1)"; no $? "an install whose sandbox step fails is a failure"
-  eq "$(allow "$FH")" '["Bash(ps:*)"]' "the allowlist is not written after a sandbox step that failed"
-  has "$out" "allowlist  NOT written" "…and the install says so"
+  eq "$(allow "$FH" | jq 'length')" "$((NSHIP + 1))" "the allowlist is written after a sandbox step that failed on its own record"
+  FH="$(mkhome e2e-settings-broken '{"permissions":')"
+  out="$(HOME="$FH" PATH="$STUB:$PATH" "$ROOT/install.sh" --agent claude --no-hooks 2>&1)"; no $? "an install over an unparseable settings.json is a failure"
+  eq "$(cat "$FH/.claude/settings.json")" '{"permissions":' "…and the allowlist's own merge leaves it alone"
 
   # A HEAL THAT LEAVES THE ALLOWLIST REFUSED IS AN EXIT CODE AND A SESSION-START LINE, driven through
   # a real clone of this tree: `baseline update` is the install source's own command.

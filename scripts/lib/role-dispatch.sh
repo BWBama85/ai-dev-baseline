@@ -1011,7 +1011,7 @@ adb_dispatch_classify_rc() {
     143) printf 'INCOMPLETE: SIGTERM (rc 143) — an OUTER bound killed it before our %ss backstop; re-dispatch in the background, or raise THAT bound (ours is not the cap here)' "$_ADB_RD_TIMEOUT_SECS" ;;
     137) printf 'INCOMPLETE: SIGKILL (rc 137) — killed from outside this helper (OOM killer or an outer harness), not by our backstop' ;;
     *)   if [ -n "${2:-}" ]; then
-           printf 'INCOMPLETE: %s exited %s before it could start — the OS refused it ("Operation not permitted"), most likely a sandbox around this dispatch (Claude Code'"'"'s refuses codex and agy exactly so). Not an agent error and not a bound: a retry inside the same sandbox fails the same way; dispatch from an unsandboxed session (see "Cross-model roles and the sandbox" in ai-dev-baseline'"'"'s docs/installation.md)' "$2" "$1"
+           printf 'INCOMPLETE: %s exited %s before it could start — the OS refused it ("Operation not permitted"), most likely a sandbox around this dispatch (Claude Code'"'"'s refuses codex and agy exactly so). Not an agent error and not a bound: a retry inside the same sandbox fails the same way; dispatch from an unsandboxed session (see "If you turn the sandbox on yourself" in ai-dev-baseline'"'"'s docs/installation.md)' "$2" "$1"
          else
            printf 'INCOMPLETE: agent exited %s — a real agent/CLI error, not a bound firing' "$1"
          fi ;;

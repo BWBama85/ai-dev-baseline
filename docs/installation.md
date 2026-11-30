@@ -73,7 +73,6 @@ cd ~/Code/ai-dev-baseline
 ./install.sh --agent claude --agent codex
 ./install.sh --agent claude --no-hooks
 ./install.sh --agent claude --skip-hook precommit-gate.sh
-./install.sh --agent claude --no-sandbox
 ./install.sh --agent claude --no-permissions
 ```
 
@@ -84,7 +83,7 @@ Options:
 | `--agent <claude\|codex\|gemini>` | Repeatable. Which agent(s) to install. Default: `claude`. |
 | `--no-hooks` | Skip wiring the global Stop-hook gates into `~/.claude/settings.json`. |
 | `--skip-hook <name>` | Repeatable. Wire every shipped hook **except** `<name>` (its exact script name, e.g. `precommit-gate.sh`), removing its entry if it was wired. Recorded, so `baseline update` keeps honouring it — which needs `jq`: without it the install fails rather than leave the skip unrecorded. An unknown name exits 2 before anything changes; `--no-hooks` wins over it. |
-| `--no-sandbox` | Skip the [least-privilege sandbox settings](#least-privilege-sandbox-settings). Recorded, so `baseline update` keeps honouring it. |
+| `--no-sandbox` | Deprecated: accepted, and does nothing. [No sandbox settings are shipped](#sandbox-settings-withdrawn). |
 | `--no-permissions` | Skip the [command allowlist](#command-allowlist). Recorded, so `baseline update` keeps honouring it. |
 | `-h`, `--help` | Print the usage header. |
 
@@ -217,183 +216,60 @@ entry is different: that set is indistinguishable from an `install.sh --no-hooks
 `baseline update` keeps it unwired — a newly shipped hook included — and never widens it. A plain
 `./install.sh` wires the full set, re-adding any hook you removed.
 
-### Least-privilege sandbox settings
+### Sandbox settings: withdrawn
 
-`install.sh` also writes a second, **non-hook** fragment into `~/.claude/settings.json` —
-Claude Code's sandbox keys — unless `--no-sandbox` is passed. Source:
-`agents/claude/settings.fragment.json`.
+The baseline **no longer ships Claude Code's sandbox** (#661, D163). Earlier releases wrote
+`sandbox.enabled`, read denials on `~/.aws` and `~/.ssh`, a `GITHUB_TOKEN` scrub, a network allowlist
+and `excludedCommands: ["git *", "gh *"]` into `~/.claude/settings.json`. The owner retired them: the
+vendor's `excludedCommands` matches only a plain `git …`/`gh …` call, so a loop, a `$(...)` or a
+library script stayed sandboxed and the framework's own git and gh work kept failing.
+`agents/claude/settings.fragment.json` is now `{}`.
 
-| Key | Value | What it buys |
-|---|---|---|
-| `sandbox.enabled` | `true` | Bash commands run under OS-enforced filesystem and network isolation. |
-| `sandbox.credentials.files` | `deny` on `~/.aws`, `~/.ssh` | The vendor's default read policy **still allows** reading those; this closes it. |
-| `sandbox.credentials.envVars` | `deny` on `GITHUB_TOKEN` | Sandboxed commands inherit the parent environment, credentials included; this unsets it for them. |
-| `sandbox.network.allowedDomains` | `api.anthropic.com` and the GitHub hosts | Pre-allows the hosts this repo's GitHub traffic reaches from *inside* the sandbox, so they do not prompt. |
-| `sandbox.excludedCommands` | `["git *", "gh *"]` | Runs `git` and `gh` **outside** the sandbox. This is the one key that widens rather than narrows; [why `git` and `gh` run outside the sandbox](#why-git-and-gh-run-outside-the-sandbox) says why and what it costs. |
+**A fresh install writes nothing here.** It writes no `sandbox` key and no ownership record.
 
-The allowlist is a starting point, not a claim of completeness: it covers **`api.anthropic.com` and
-GitHub**, so a project whose remote is elsewhere, or whose build fetches a package registry, will
-still be prompted for those hosts — add them in your own settings, since array keys merge across
-every scope. And note that `github.com` is a **broad** entry: the vendor's own security notes point
-out that a wide domain can be used for exfiltration when TLS is not inspected (the built-in proxy
-does not inspect it by default). It is here because GitHub traffic that stays sandboxed needs it,
-not because it is tightly scoped. Excluded `git`/`gh` calls never reach the proxy. The framework's
-own library scripts do, because they run `gh` *inside* a `bash` call that no exclusion matches
-(#531).
+**An install that has those keys loses them on its next `baseline update` or `./install.sh`.** What
+goes is what the record at `~/.claude/.adb-settings-owned` lists:
 
-Two keys are deliberately **not** shipped. `sandbox.filesystem.disabled` turns filesystem
-isolation *off* (that is what it does — it reads like hardening and is the opposite);
-`sandbox.network.strictAllowlist` converts the allowlist from *pre-allow* to *deny*, which is a
-larger imposition than the allowlist itself. Both are yours to add.
-
-**It is written to USER scope only** (`~/.claude/settings.json`) — a choice, not a vendor
-limitation. The keys shipped here *would* be honoured in a repository's `.claude/settings.json`
-(`deny` entries merge from every scope the session loads); the ones that are genuinely user- or
-managed-only are `filesystem.disabled`, `strictAllowlist` and the `mask` family, none of which
-this fragment ships. It stays user-scoped because the global installer's whole model is user-level
-config, and because `install.sh --pinned` writes a **tracked** project settings file — writing a
-security policy there would commit one on behalf of every contributor to that repository. The
-pinned model therefore does not write these keys at all, and says so.
-
-One thing this does **not** buy you: if the sandbox cannot start — missing packages on Linux or
-WSL2, or an unsupported platform — Claude Code warns and runs commands *unsandboxed*, and none of
-these rules apply. `sandbox.failIfUnavailable` turns that into a hard error and is deliberately not
-shipped, since refusing to start is not a default this installer should choose for you.
-
-**Below the version floor, nothing is written.** The keys need Claude Code **v2.1.187** or later
-(`sandbox.credentials`). The installer probes the CLI; below the floor, or when no `claude` binary
-can be probed, it writes **no key** and prints the version found, the floor required, and the
-protection that was therefore not applied. That absence is recorded as a *skip*, not a choice, so
-the next `baseline update` applies the settings by itself once you upgrade the CLI.
-
-#### It applies whole, or not at all
-
-The fragment is installed **only when every key it ships is absent**, with one exception: an
-`excludedCommands` of yours that already holds every shipped entry (below). If any other key is
-already in your `settings.json`, whatever its value, no policy value is written and the installer
-names what is in the way. There is no partial application: a half-applied policy reports protection it
-does not have, and `sandbox.enabled` without the credential rules (or the reverse) is exactly that. So
-when an update refuses because it started shipping a key you already have, and you have edited none of
-the keys an earlier install wrote, those keys are withdrawn. If you have edited one, they are all
-yours and stay (the table below).
-
-Your own keys are never in the way unless they *are* one of ours: `sandbox.filesystem.allowWrite`
-sits beside our `sandbox.enabled` and is never read, rewritten or removed.
-
-**`sandbox.excludedCommands` is the exception, because you may well have one already.** If yours
-is an array that holds every entry we ship (`"git *"` and `"gh *"`), in any order and beside entries
-of your own, it is **already satisfied**. The installer leaves it exactly as it is, writes the rest
-of the policy, and records that key as *yours*, so uninstall never removes it. The same holds if you
-later **extend** the array we wrote: it becomes yours, and the other keys stay ours and current. An
-`excludedCommands` that lacks either entry still refuses the lot. The old `["git", "gh"]` recipe
-lacks both, since a pattern with no wildcard matches only the bare command.
-
-A receipt at `~/.claude/.adb-settings-owned` records the keys written, the containers created for
-them, and the digest of the fragment applied:
-
-| You do this | What happens next |
+| In your `settings.json` | What happens |
 |---|---|
-| Already have any key we ship | **No policy value is written**, and the refusal names it. Remove or rename it and re-run `./install.sh` to take the policy. If an earlier install had already applied the policy (an update started shipping a key you have) and you have not edited any key it wrote, those keys are **withdrawn** rather than left behind with nothing able to remove them. If you have edited one, see the edit row below: the keys are yours and stay. The one exception is an `excludedCommands` that already holds every shipped entry, which counts as satisfied (above). For that key the refusal also names the entries to add. |
-| Had your own `excludedCommands` before this release shipped one | If it holds `"git *"` and `"gh *"`, the next update just records it as yours. If it does not, that update **refuses the whole policy**, leaves your `excludedCommands` as it is, and withdraws the keys it installed earlier (unless you have edited one of them, in which case they are all yours and stay). **Add the two entries before you update** to keep the policy. |
-| Edit or delete a key we wrote | The surface is yours from then on: the next install refuses rather than rewriting, and names what changed. Deleting is the opt-out, and it is not remembered as ours — so if you later re-add that value by hand, uninstall will not take it. Adding entries of your own to `excludedCommands` is not an edit of this kind: that key becomes yours and nothing else changes. |
-| `install.sh --no-sandbox` | Nothing written, the choice recorded; `baseline update` keeps honouring it. |
-| A future version stops shipping a key | The next install **prunes** it, so no orphan is left in your file. |
-| The shipped values change (a new allowed domain) | `baseline update` notices — the receipt records the **digest** of the fragment it applied, so a changed *value* is caught, not just a changed key. |
-| Your CLI is downgraded or drops off `PATH` | Nothing new is written, and the receipt **keeps** what it already owns, so uninstall can still remove it. |
-| You already had `{"sandbox": {}}` | It survives uninstall. We delete only the containers we made, which is why they are recorded rather than inferred. |
+| A key an earlier install wrote, still holding the value it wrote | **Removed**, with any object that install created for it and that is now empty. |
+| A key it wrote that you have edited | **Kept**, and named. It is yours from here on. |
+| A key of your own (your `excludedCommands`, `filesystem.allowWrite`, an empty `{"sandbox": {}}`) | Untouched. |
 
-#### Why `git` and `gh` run outside the sandbox
+Then the record is deleted. Every install is withdrawn alike. A recorded `--no-sandbox`, and a CLI
+that is too old or cannot be found, do not delay it. Without `jq` it waits, and says so. A record that
+is damaged or cannot be read is left alone, withdraws nothing, and fails the run by name.
 
-Inside the sandbox, the framework's own path to GitHub breaks in two independent ways:
+A withdrawal during an automatic update is reported at the **next** session that can say it:
+`baseline update` exits **12** and names any key you had edited (**13** when the same run also refused
+the [command allowlist](#command-allowlist)). `--no-sandbox` is still accepted, and does nothing.
 
-- **On macOS, `gh` can fail TLS verification, so its request never reaches GitHub.** It is a Go
-  program, and under Seatbelt it may not reach the system trust service. It failed on every macOS
-  machine probed for #462, and the vendor says such tools *may* fail:
-  `tls: failed to verify certificate: x509: OSStatus -26276`. Inside the sandbox
-  `gh auth status` then reports **`The token in keyring is invalid`**. GitHub never saw the token,
-  let alone rejected it, so do not re-authenticate, and do not move it to plaintext storage. `git` over HTTPS with the
-  keychain credential helper can fail the same way, with `fatal: failed to store: 100001`.
-- **`git` over SSH cannot get out, and the credentials are denied besides.** The connection is
-  refused at the sandbox's own proxy (`This proxy requires authentication, and this client did not
-  offer an authentication method`). The `~/.ssh` deny would hide the key files even past that, and
-  the `GITHUB_TOKEN` scrub stops `gh` wherever that variable is its token.
+To keep a sandbox, configure it yourself: put your own `sandbox` block in `~/.claude/settings.json`
+after the withdrawal. The installer never touches a key it has no record of writing.
 
-So the fragment ships `sandbox.excludedCommands: ["git *", "gh *"]`. This is the vendor's
-documented remedy, and the owner chose it on #462 (D129). **The cost is real:** an excluded call
-runs with your full access. It has no filesystem limits and no network proxy, and the credential
-denials above do not apply to it. These are the two commands most likely to touch credentials, and
-that trade was taken knowingly.
+#### If you turn the sandbox on yourself
 
-What the patterns match is the vendor's rule, not ours (checked 2026-10-13):
+Then the framework's dispatches and its GitHub calls meet it, and they fail closed and say so.
 
-- **The whole call is matched, as text.** Every command in it must match, so
-  `git add -A && git commit -m x` runs outside the sandbox and `npm test && git push` does not.
-- **Some calls stay sandboxed even when they match.** That covers a `cd`, a `$(...)`, a subshell,
-  an `if`/`for`, a redirect to a file (`2>&1` is fine), a command name taken from a variable,
-  `git -C`, and a `git clone` into an absolute, `~` or `..` path.
-- **A script that runs `gh` internally does not match.** Most of the framework's own GitHub calls
-  are made exactly that way, through its library scripts, so on macOS those still fail. That half
-  is #531.
-- **Excluded is not auto-approved.** A sandboxed command can run without asking; an excluded one
-  goes through the regular permission flow. In Manual mode a `git`/`gh` command that is not
-  read-only prompts unless one of your allow rules covers it, auto mode sends it to the classifier,
-  and `bypassPermissions` runs it unless one of your ask rules matches it. A matching deny rule
-  blocks it in every mode, allow rules included. The allow rules the installer adds are the
-  [command allowlist](#command-allowlist), a separate surface with its own record.
-- **Matching changed in newer CLIs.** Before v2.1.277 a compound command was taken out whole when
-  only one part matched, and before v2.1.290 a short-form `git clone` option kept the exemption, so
-  between the v2.1.187 floor and those versions the exclusion is broader than described here.
-  (v2.1.281 went the other way: before it, some calls such as `git rev-parse --git-dir` did not
-  match at all.) The floor is not raised for it, because a
-  higher floor would narrow nothing on those CLIs. Below the floor the installer writes no *new*
-  policy: a fresh install gets no sandbox at all, and an established one keeps the keys it has.
-
-`--no-sandbox` is **not** a way out of an installed sandbox. It records the opt-out so
-`baseline update` stops re-applying the policy, and it leaves the keys already in your settings in
-place. To take them out, either delete them by hand, which the next install reads as your opt-out
-and does not rewrite, or run `./uninstall.sh`. Uninstall removes only the keys this install still
-owns, so it leaves any it has already given up. It also deletes the ownership record, so a later
-`./install.sh` applies the policy again — unless a key uninstall left behind (one you edited, or one
-already given up) is still in your file, which blocks the whole policy as any key of yours does. An
-`excludedCommands` that still holds every shipped entry is the exception here too.
-
-#### Cross-model roles and the sandbox
-
-The fragment leaves `codex` and `agy` **inside** the sandbox (#505, D132), and on macOS neither
-can start there. Linux and WSL2 are untested. Observed 2026-10-15 under the shipped fragment alone,
-on macOS 26.6.2 with Claude Code 2.1.300, codex-cli 0.162.1 and agy 1.2.7 and 1.3.6; D132 records
-the full witness:
+**Cross-model roles need an unsandboxed session.** On macOS neither `codex` nor `agy` can start inside
+Claude Code's sandbox (#505, D132; Linux and WSL2 are untested). Observed 2026-10-15 on macOS 26.6.2
+with Claude Code 2.1.300, codex-cli 0.162.1 and agy 1.2.7 and 1.3.6:
 
 - **`codex exec` exits 1** with `Error: failed to initialize in-process app-server client:
   Operation not permitted (os error 1)`. The sandbox denies its writes to `~/.codex`.
 - **`agy -p` exits 1** with `Failed to start: listen tcp 127.0.0.1:0: bind: operation not
-  permitted`. The fragment leaves `sandbox.network.allowLocalBinding` off, so agy cannot open its
-  local port. Its log under `~/.gemini` is not writable either, but agy survives that.
+  permitted`, unless `sandbox.network.allowLocalBinding` is on.
 
-`claude -p` starts and works, through `role-dispatch.sh` too. But `codex` is the shipped default
-for both `gap_analysis` and `review`, so a sandboxed `/implement-issue` cannot run its gap pass or
-its review slot. The
-dispatch reports the cause instead of blaming the agent. Its classified line reads
-`role-dispatch: gap_analysis (codex) — INCOMPLETE: codex exited 1 before it could start — the OS
-refused it ("Operation not permitted") …`. A retry inside the same sandbox fails the same way, and
-so does a review slot's cross-model stand-in.
+The dispatch reports the cause instead of blaming the agent: `… INCOMPLETE: codex exited 1 before it
+could start — the OS refused it ("Operation not permitted") …`. A retry inside the same sandbox fails
+the same way. A `"codex *"` exclusion never matches, because the framework reaches both CLIs through its own
+library scripts; a writable `~/.codex` would let any sandboxed command loosen codex's own sandbox and
+approval policy.
 
-**Cross-model roles need an unsandboxed session, or exclusions you add to your own settings.**
-The fragment does neither for you, and the owner decided on #505 not to change it:
-
-- **A `"codex *"` exclusion would never match.** Exclusions match the text of the Bash call (see
-  [above](#why-git-and-gh-run-outside-the-sandbox)), and the framework never calls `codex` or
-  `agy` as that text. It reaches them through `implement-lib.sh dispatch-*` and `review-loop pass`,
-  which call `role-dispatch.sh`. An exclusion that works has to match that whole wrapper call.
-  Which wrapper patterns to recommend is the question #531 owns for `gh`, so it is decided there,
-  once, for both.
-- **A writable `~/.codex` is a privilege escalation.** `filesystem.allowWrite` on `~/.codex` and
-  `~/.gemini`, plus `network.allowLocalBinding`, would keep both CLIs sandboxed. But any sandboxed
-  command could then rewrite `~/.codex/config.toml` and loosen codex's own sandbox and approval
-  policy for the next dispatch.
-
-An exclusion you add costs what the `git`/`gh` one does: the excluded call runs with your full
-access, and the agents codex and agy host are then held only by those CLIs' own sandboxing.
+**`git` and `gh` inside it fail in ways that look like something else.** `gh` can fail TLS
+verification under Seatbelt (`x509: OSStatus -26276`), and `gh auth status` then reports `The token in
+keyring is invalid`: GitHub never saw the token, so do not re-authenticate. `git` over SSH is refused
+at the sandbox's proxy. Excluding `git *` and `gh *` covers only calls of exactly that text.
 
 ### Command allowlist
 
@@ -430,7 +306,7 @@ be as narrow as the words before its `*`:
   `git clean`, `git stash`, branch and ref deletion, `rm`.
 - **`git fetch` with anything after it, and `git merge`.** `git fetch --upload-pack=<program>`
   runs that program, and `git merge -s <strategy>` runs a `git-merge-<strategy>` program found on
-  your `PATH`. `git` is outside the sandbox, so a wildcard rule for either would run code unasked.
+  your `PATH`, so a wildcard rule for either would run code unasked.
   `git fetch` is allowed in the four exact forms in the table; `git merge` not at all.
 - **`gh api`, `gh pr merge`, `gh pr close`, `gh run rerun`, `gh auth token`.** `gh api` is every
   REST and GraphQL call, deletions included. Merging and closing are decisions. `gh auth status` is
@@ -440,8 +316,7 @@ be as narrow as the words before its `*`:
   `bypassPermissions` by another name.
 - **A project's own scripts**, such as `bash scripts/check-*.sh`. The path is relative, so a
   user-level rule would approve a file by that name in every project, and it is a file the session
-  can write. Under the [sandbox](#least-privilege-sandbox-settings) these already run without a
-  prompt.
+  can write.
 - **Stack tooling** (`npm`, `cargo`, `go`, `pytest`, `composer`). It differs per project, and Auto
   Mode suspends package-manager and interpreter rules. The [audit](#auditing-a-project) lists each
   detected gate command and whether a direct call of it matches an allow rule.
@@ -451,7 +326,7 @@ be as narrow as the words before its `*`:
   (CLI 2.1.322, 2026-11-11: no log line separates a rule match from a classifier decision, and the
   decision times did not order the cases). A rule whose effect is unknown is not shipped. It would
   also approve a script by path, which is only as narrow as that script is unwritable. These calls
-  run as they did: sandboxed, or judged.
+  run as they did.
 - **`codex` and `agy`.** They are reached through `role-dispatch.sh`, never as that text.
 - **`baseline update`, `baseline release`, `baseline repo apply`, `agent-init --force`.**
 
@@ -525,7 +400,7 @@ An entry becomes yours once an install has seen it gone: put back after that, it
 an uninstall. Removed and put back between two installs, it was never seen gone, is still recorded
 as added, and an uninstall removes it. A `permissions` or `permissions.allow` that is
 not an object and an array refuses the whole step, and `baseline update` retries it when the list
-changes. In a run whose hook wiring or sandbox step failed, the allowlist is not written either,
+changes. In a run whose hook wiring failed, the allowlist is not written either,
 and the run says so.
 
 An entry that is gone is read as removed by you, whatever removed it. If you restored
@@ -1322,13 +1197,9 @@ Said plainly, because a model that overstates itself is worse than a narrow one:
   and no `bin/` — a pinned project consumes the baseline, it does not develop it.
 - **The pin is not a lock file.** It records what was installed; the receipt is what proves the
   tree still matches it.
-- **It does not write the least-privilege sandbox settings.** Not because the CLI would ignore
-  them — the shipped key set *would* be honoured in project scope, since `deny` entries merge from
-  every loaded scope — but because this model's `.claude/settings.json` is **tracked**: writing a
-  sandbox policy there commits one on behalf of every contributor to that repository, and the
-  ownership and uninstall semantics are the global install's, not a reviewed file's. The install
-  says so rather than omitting them silently; run the global `./install.sh` to get them.
-- **It does not write the [command allowlist](#command-allowlist).** That is user scope too.
+- **It does not write the [command allowlist](#command-allowlist).** That is user scope, and this
+  model's `.claude/settings.json` is **tracked**: writing a policy there commits one on behalf of
+  every contributor to that repository.
 - **Codex reads project instructions only up to a byte budget.** Its `project_doc_max_bytes`
   defaults to 32 KiB, shared by the project's `AGENTS.md` and any nested ones, and what lies past it
   is never read. Since #434 the rendered rules fit it with room to spare — the procedures are
@@ -1382,7 +1253,8 @@ Removing the SessionStart entry matters as much as unlinking the script: a
 leftover entry pointing at a deleted command would error on every future
 session.
 
-It also removes the **sandbox settings** it wrote, and only those: a leaf is deleted while its
+It also removes any **sandbox settings** an earlier release wrote and has not yet
+[withdrawn](#sandbox-settings-withdrawn), and only those: a leaf is deleted while its
 value still matches the receipt at `~/.claude/.adb-settings-owned`, one you have edited since is
 **kept and named** in the output, and containers emptied by the removal are pruned while an empty
 object of your own elsewhere in the file is not. **With no receipt, nothing is removed** — an

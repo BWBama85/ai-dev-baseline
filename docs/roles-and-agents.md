@@ -259,8 +259,8 @@ currently driving, it shells out to that agent's non-interactive entrypoint:
 >
 > Read the **classified** failure the helper prints rather than treating any non-zero
 > as "the agent failed": rc **124** is our backstop, rc **143** (SIGTERM) is an outer
-> bound killing it first, a line saying the CLI **could not start** is the sandbox
-> refusing it (see [Cross-model roles and the sandbox](installation.md#cross-model-roles-and-the-sandbox)),
+> bound killing it first, a line saying the CLI **could not start** is a sandbox
+> you turned on refusing it (see [If you turn the sandbox on yourself](installation.md#if-you-turn-the-sandbox-on-yourself)),
 > and anything else is a real agent error. Each has a different fix. An incomplete invocation is retried once, then handled per the delegated-step
 > completion contract in [`roles.md`](../base/roles.md) — which for `gap_analysis`
 > means **surfacing, never substituting another agent**.

@@ -11577,3 +11577,18 @@ survive is the part a later reader needs.
 - decision (owner, 2026-11-20): withdrawing the shipped sandbox is its own issue, #661, not this PR. Sized by a read-only survey of the installer and its suites, recorded in #661.
 - placement: `scripts/lib/cleanup-lib.sh` (`branch-verdict`, `branch-pr-heads`, `config-left`); `base/workflows/cleanup.md` (guardrail, `branch-sweep` fence, NOTES categories); `scripts/check-cleanup.sh` §6, §16; `base/practices/verify-before-asserting.md`; `agents/claude/scripts/state-claim-gate.sh`.
 - baseline-issue: #545, #518, #661
+
+## D163 — #661: the Claude Code sandbox is no longer shipped, and what earlier releases wrote is withdrawn
+- date: 2026-11-30
+- category: project-delta
+- unknown: #661, owner decision 2026-11-20 (recorded in D162): the sandbox costs more than it protects. `excludedCommands` matches only a plain `git …`/`gh …` call, so the framework's own git and gh work kept failing under it (#531, #625, #654, #499, #518).
+- decision: the fragment is `{}`. SUPERSEDES D96 (the shipped key set) and D129's shipped `excludedCommands`. D129's satisfiable rule and the rest of the write mechanism stay, exercised against a fixture payload: the merge, the receipt reader and the completeness check are what the withdrawal and uninstall run on.
+- decision: "ships nothing" is asked of the payload's BYTES (`adb_claude_settings_ships_nothing`: exactly `{}` once whitespace is dropped), never of `adb_claude_settings_leaves`, which answers the same for `{}`, whitespace, malformed JSON, two values and `{"sandbox":{}}`. The answer authorizes removing keys, so a damaged clone must not produce it. It also needs no jq.
+- decision: the withdrawal runs before the opt-out and the version probe, so every disposition is withdrawn alike. It keeps every other refusal: no jq, an unreadable, damaged or incomplete record, a settings file that does not resolve or parse.
+- decision (owner, 2026-11-30, asked at gap analysis): THE RECORD IS REMOVED. The issue names today's `installed`, `leaves 0`; `_adb_claude_settings_rows_complete` accepts that only while the payload's digest is unchanged, so reformatting `{}`, shipping a key again or going back to a v3 installer would read it as damaged (23). "No record and nothing shipped" reads as current.
+- decision (owner, 2026-11-30): `--no-sandbox` is accepted and does nothing.
+- decision (owner, 2026-11-30): a withdrawal has its own `baseline update` exit code, shown at session start. Implemented as a NOTE the unattended installer leaves and the next update reports once (12; 13 beside a refused allowlist), because the update that brings this release in runs the PREVIOUS release's `bin/baseline` and currency library, which know no such code. A withdrawal run by hand leaves no note: it was on the terminal.
+- decision: settings first, record second, with the record's removability proved by a rename beforehand — uninstall's order. There is no rollback: a record that outlives its keys is finished by the next run, and publishing an unchanged document is skipped so an absent or symlinked settings.json keeps its shape.
+- decision: the command allowlist no longer depends on the fragment step's status. Its own merge refuses a settings file it cannot read; a failed hook wiring still stops it, because that step may have just put the file back.
+- placement: `scripts/lib/common.sh`; `install.sh` (`_adb_wire_settings_locked`, `_adb_publish_withdrawal`); `bin/baseline`; `scripts/lib/currency-lib.sh`; `uninstall.sh`; `scripts/lib/pinned-install.sh`; `scripts/check-settings-fragment.sh` (`the-withdrawal`), `check-baseline.sh`, `check-permissions.sh`, `check-install-migration.sh`; `docs/installation.md`; `base/practices/untrusted-content.md`.
+- baseline-issue: #661

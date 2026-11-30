@@ -9,6 +9,16 @@ only by a release it upgrades to. These entries are the notes for both.
 
 ## [Unreleased]
 
+### Removed
+
+- **The Claude Code sandbox is no longer shipped, and earlier installs lose it (#661).** The next
+  `baseline update` or `./install.sh` removes every `sandbox` key an earlier release wrote that still
+  holds the value it wrote, whatever the recorded `--no-sandbox` choice or the CLI's version. A key you
+  edited or added stays, and is named. A fresh install writes no `sandbox` key and no record.
+  `baseline update` exits 12 once after an unattended withdrawal (13 when it also refused the command
+  allowlist), and the session start says so. `--no-sandbox` is accepted and does nothing. The command
+  allowlist no longer depends on the sandbox step.
+
 ### Added
 
 - **The local review loop can run until clean, and a finding can end without a fix (#618).**

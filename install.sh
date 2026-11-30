@@ -17,9 +17,8 @@
 #   ./install.sh --agent claude --agent codex
 #   ./install.sh --agent claude --no-hooks
 #   ./install.sh --agent claude --skip-hook precommit-gate.sh
-#   ./install.sh --agent claude --no-sandbox
 #   ./install.sh --agent claude --no-permissions
-#   --optout-if-recorded  honour recorded opt-outs — --no-sandbox, --no-permissions, and every hook
+#   --optout-if-recorded  honour recorded opt-outs — --no-permissions, and every hook
 #                         entry removed by hand — read under the settings lock; used by bin/baseline
 #   ./install.sh --pinned --project DIR --version X.Y.Z [--agent claude|codex]...
 #   ./install.sh --pinned --project DIR --artifact FILE --sums FILE
@@ -30,7 +29,7 @@
 #   --skip-hook <name>              repeatable; wire every shipped hook except <name> (exact script
 #                                   name, e.g. precommit-gate.sh) and remove its entry if wired.
 #                                   --no-hooks wins over it.
-#   --no-sandbox                   don't write the least-privilege sandbox settings (#248)
+#   --no-sandbox                   accepted and does nothing: no sandbox settings are shipped (D163)
 #   --no-permissions               don't add the command allowlist to permissions.allow (#288)
 #   --pinned                        release-pinned per-project install; every remaining argument
 #                                   is passed to scripts/lib/pinned-install.sh install
@@ -216,6 +215,18 @@ _adb_wire_settings_locked() {
   local settings="$1" receipt="$2" payload="$3" floor="$4"
   local version tmp result
 
+  # NOTHING SHIPPED, SO THE ONLY WORK IS TAKING BACK WHAT AN EARLIER INSTALL WROTE (D163). No record
+  # means there is nothing to take back, and nothing is written. Otherwise every disposition is
+  # withdrawn alike: neither a recorded --no-sandbox nor the CLI's version decides whether keys that
+  # are no longer shipped may stay.
+  local withdraw=0
+  if adb_claude_settings_ships_nothing "$payload"; then
+    case "$(adb_settings_doc_state "$receipt")" in
+      absent|empty) return 0 ;;   # nothing-shipped-nothing-recorded
+    esac
+    withdraw=1; version="-"
+  fi
+
   # THE OPT-OUT IS RECORDED BEFORE THE jq GUARD, deliberately. Its receipt is plain text and needs
   # no jq, and a missing jq is a SUPPORTED degraded environment — so returning early here would
   # leave `--no-sandbox` unrecorded, and the first `baseline update` after jq arrived would read
@@ -233,7 +244,7 @@ _adb_wire_settings_locked() {
   # ...AND THE READ'S STATUS DECIDES WITH IT. Substituted bare, an unreadable or unclassifiable
   # receipt made the comparison simply false, so the run carried on and applied the fragment over the
   # very `--no-sandbox` choice this re-read exists to honour. (PR review)
-  if [ "${OPTOUT_IF_RECORDED:-0}" -eq 1 ]; then
+  if [ "$withdraw" -eq 0 ] && [ "${OPTOUT_IF_RECORDED:-0}" -eq 1 ]; then   # withdraw-past-optout-read
     local _odisp _odrc
     _odisp="$(adb_claude_settings_disposition "$receipt" 2>/dev/null)"; _odrc=$?
     case "$_odrc" in
@@ -243,7 +254,7 @@ _adb_wire_settings_locked() {
          return 1 ;;   # optout-unreadable
     esac
   fi
-  if [ "$WIRE_SETTINGS" -eq 0 ]; then
+  if [ "$withdraw" -eq 0 ] && [ "$WIRE_SETTINGS" -eq 0 ]; then
     # `--no-sandbox` preserves ownership so an earlier install is not orphaned, but only what it
     # can still PROVE — the shared rule, so the opt-out and the version skips cannot disagree.
     local optout_rows ocrc
@@ -296,7 +307,11 @@ _adb_wire_settings_locked() {
   fi
 
   if ! command -v jq >/dev/null 2>&1; then
-    adb_info "  WARN   jq not found — cannot write the sandbox settings; install jq and re-run"
+    if [ "$withdraw" -eq 1 ]; then
+      adb_info "  WARN   jq not found — cannot withdraw the sandbox settings an earlier install wrote; install jq and re-run"
+    else
+      adb_info "  WARN   jq not found — cannot write the sandbox settings; install jq and re-run"
+    fi
     # PROVENANCE IS STILL REFRESHED, because none of it needs jq — the render, the ownership rows
     # and the digest read are all grep and printf. Returning here without doing it leaves a
     # receipt naming the PREVIOUS clone while the root-doc link now names this one, and an
@@ -370,7 +385,9 @@ _adb_wire_settings_locked() {
   # never revisit it. The skip itself still stands and is still explained; what changes is that
   # the caller learns the record did not. (PR review)
   local skiprc
-  if ! version="$(adb_claude_cli_version)"; then
+  # A WITHDRAWAL NEEDS NO CLI: it removes keys and asks nothing of the binary that would read them.
+  if [ "$withdraw" -eq 1 ]; then :   # withdraw-past-probe
+  elif ! version="$(adb_claude_cli_version)"; then
     skiprc=0; _adb_record_skip skipped-unprobeable "-" "$floor" "$receipt" || skiprc=$?
     adb_info "  sandbox  SKIPPED — no \`claude\` binary could be version-probed, so nothing was written."
     adb_info "           The sandbox keys need v$floor+; an unread version is not evidence they would be honoured."
@@ -381,8 +398,7 @@ _adb_wire_settings_locked() {
       adb_info "           Put \`claude\` on PATH and re-run ./install.sh to apply them."
     fi
     return "$skiprc"   # version-skip-return
-  fi
-  if ! adb_version_ge "$version" "$floor"; then
+  elif ! adb_version_ge "$version" "$floor"; then
     skiprc=0; _adb_record_skip skipped-below-floor "$version" "$floor" "$receipt" || skiprc=$?
     adb_info "  sandbox  SKIPPED — claude v$version is below the v$floor floor for \`sandbox.credentials\`."
     adb_info "           NOT applied: sandbox isolation, the ~/.aws and ~/.ssh read denials, the"
@@ -697,6 +713,11 @@ _adb_wire_settings_locked() {
     return 1   # blocked-not-recorded
   fi
 
+  if [ "$withdraw" -eq 1 ]; then
+    _adb_publish_withdrawal "$result" "$settings" "$receipt" "$used_synth"
+    return
+  fi
+
   local rtmp="$receipt.adb.$$.tmp"
   # THE ROW INPUTS ARE CAPTURED AND CHECKED FIRST. Inline, a `jq` that failed became an EMPTY
   # argument — `adb_claude_settings_leaf_rows` then emitted fewer rows, or none, and still returned
@@ -864,6 +885,80 @@ _adb_wire_settings_locked() {
   [ -n "$_b_pruned" ] && [ "$_b_pruned" != null ] && adb_info "           pruned (no longer shipped): $_b_pruned"
   [ -n "$_b_kept" ]   && [ "$_b_kept" != null ]   && adb_info "           kept (no longer shipped, and you edited it since we wrote it): $_b_kept"
   [ -n "$_b_sat" ]    && [ "$_b_sat" != null ]    && adb_info "           already satisfied by your own value (left as it is, and yours — uninstall keeps it): $_b_sat"
+  return 0
+}
+
+# Publish a withdrawal (D163): the merge has already taken out every recorded leaf that still holds
+# its recorded value, and the containers that emptied. What is left is to publish that document, when
+# it changed at all, and to delete the record.
+#
+# THE SETTINGS GO FIRST AND THE RECORD SECOND, as uninstall orders the same pair: a run killed between
+# the two leaves a record naming keys that are gone, which the next run finishes. The reverse leaves
+# live keys nothing records. That the record CAN be removed is proved before the settings change.
+# Usage: _adb_publish_withdrawal <merge-result> <settings> <receipt> <merged-against-a-synthetic-{}>
+_adb_publish_withdrawal() {
+  local result="$1" settings="$2" receipt="$3" used_synth="$4"
+  local pruned kept note changed=0 cmprc probe="$3.adb.$$.probe" stage="$2.adb.$$.wd"
+  # The record is about to go, so this is the last thing that can name a key the operator edited.
+  if ! pruned="$(_adb_result_field "$result" -r '.pruned | map(join(".")) | join(", ")')" \
+     || ! kept="$(_adb_result_field "$result" -r '.kept | map(join(".")) | join(", ")')"; then
+    adb_info "  WARN   could not read back what the withdrawal removes — sandbox settings NOT withdrawn."
+    return 1   # withdraw-names-unreadable
+  fi
+  # AN UNCHANGED DOCUMENT IS NOT REWRITTEN: publishing it would create a file that was absent, or
+  # replace the operator's symlink with a regular file.
+  if [ "$used_synth" -eq 1 ]; then
+    printf '%s' "$result" | jq -e '.settings == {}' >/dev/null 2>&1
+  else
+    printf '%s' "$result" | jq -e --slurpfile orig "$settings" '.settings == $orig[0]' >/dev/null 2>&1
+  fi
+  cmprc=$?
+  case "$cmprc" in
+    0) ;;
+    1) changed=1 ;;
+    *) adb_info "  WARN   the withdrawal could not be compared with ~/.claude/settings.json — sandbox settings NOT withdrawn."
+       return 1 ;;   # withdraw-compare-unanswerable
+  esac
+  adb_settings_lock_defer_signals   # transaction: withdrawn settings + record removal
+  if ! mv "$receipt" "$probe" 2>/dev/null; then
+    adb_info "  WARN   $receipt cannot be removed, so the sandbox settings were NOT withdrawn. Fix that and re-run."
+    adb_settings_lock_resume_signals
+    return 1   # withdraw-record-fixed
+  fi
+  if ! mv "$probe" "$receipt" 2>/dev/null; then
+    adb_info "  ERROR  $receipt was moved aside to test that it can be removed and could not be put back."
+    adb_info "         It is at $probe — restore it by hand; nothing else was changed."
+    adb_settings_lock_resume_signals
+    return 1
+  fi
+  if [ "$changed" -eq 1 ]; then
+    rm -f "$stage"
+    if ! { ( umask 077; : > "$stage" ) && printf '%s' "$result" | jq '.settings' > "$stage" \
+           && [ -s "$stage" ] && adb_publish_json "$stage" "$settings"; }; then
+      rm -f "$stage"
+      adb_info "  WARN   could not rewrite ~/.claude/settings.json — sandbox settings NOT withdrawn, and the"
+      adb_info "         record of them was kept. Fix that and re-run."
+      adb_settings_lock_resume_signals
+      return 1   # withdraw-not-published
+    fi
+  fi
+  if [ "$changed" -eq 1 ]; then
+    adb_info "  sandbox  no longer shipped — WITHDRAWN from ~/.claude/settings.json: ${pruned:-an empty object an earlier install created}"
+  fi
+  [ -z "$kept" ] || adb_info "  sandbox  KEPT (no longer shipped, and you edited it since we wrote it; remove it by hand if you want it gone): $kept"
+  # UNATTENDED RUNS LEAVE A NOTE, because nobody sees the lines above: the session-start update drops
+  # this output, and the update that brings this release in is the previous release's own copy.
+  if [ "${OPTOUT_IF_RECORDED:-0}" -eq 1 ] && { [ "$changed" -eq 1 ] || [ -n "$kept" ]; }; then   # withdraw-note
+    note="$(adb_claude_settings_withdrawn_note "$HOME")"
+    { rm -f "$note" && printf 'withdrawn %s\nkept %s\n' "$pruned" "$kept" > "$note"; } 2>/dev/null \
+      || adb_info "  WARN   could not write $note, so the next session will not be told about this withdrawal."
+  fi
+  if ! rm -f "$receipt"; then
+    adb_info "  WARN   the ownership record $receipt could not be deleted. Remove it by hand."
+    adb_settings_lock_resume_signals
+    return 1   # withdraw-record-kept
+  fi
+  adb_settings_lock_resume_signals
   return 0
 }
 
@@ -1411,20 +1506,19 @@ EOF
   if adb_link_into "$HOME/.claude/CLAUDE.md" "$REPO"; then
     wire_settings || src=$?
     [ "$src" -eq 0 ] || [ "$src" -eq 3 ] || rc=1
-    # THE THIRD SETTINGS SURFACE (#288, D155): the command allowlist. After the hooks and the
-    # fragment, and independent of the fragment's VERDICT — a refusal there leaves this one free to
-    # apply, and the reverse. Not after a FAILURE of either: that step met a settings file or a
-    # record it could not handle, and may have just put the file back, so nothing more is written
-    # over it in this run.
-    if [ "$hooks_failed" -eq 0 ] && { [ "$src" -eq 0 ] || [ "$src" -eq 3 ]; }; then   # allowlist-after-failure
+    # THE THIRD SETTINGS SURFACE (#288, D155): the command allowlist. It owes nothing to the fragment
+    # step, its verdict or its failure (D163): its own merge refuses a settings file it cannot read.
+    # Not after a hook wiring that FAILED: that step may have just put the file back, so nothing more
+    # is written over it in this run.
+    if [ "$hooks_failed" -eq 0 ]; then   # allowlist-after-failure
       src=0
       adb_permissions_apply "$REPO" "$HOME" "$BACKUP_DIR" "$((1 - WIRE_PERMISSIONS))" "${OPTOUT_IF_RECORDED:-0}" || src=$?
       [ "$src" -eq 0 ] || [ "$src" -eq 3 ] || rc=1
     else
-      adb_info "  allowlist  NOT written — an earlier settings step in this run failed (above). Fix that and re-run ./install.sh."
+      adb_info "  allowlist  NOT written — the hook wiring in this run failed (above). Fix that and re-run ./install.sh."
     fi
   else
-    adb_info "  sandbox  NOT written — ~/.claude/CLAUDE.md does not point into this clone, so an"
+    adb_info "  settings  NOT written — ~/.claude/CLAUDE.md does not point into this clone, so an"
     adb_info "           uninstall from here could never remove them again. Fix the errors above and re-run."
     adb_info "  allowlist  NOT written, for the same reason."
     rc=1
@@ -1640,7 +1734,6 @@ if [ "$(adb_update_channel 2>/dev/null)" = release ] && git -C "$REPO" rev-parse
     _adb_rel_agents=""; _adb_rel_flags=""
     for _adb_a in "${AGENTS[@]}"; do _adb_rel_agents="$_adb_rel_agents --agent $(adb_display_value "$_adb_a")"; done
     [ "$WIRE_HOOKS" -eq 0 ] && _adb_rel_flags="$_adb_rel_flags --no-hooks"
-    [ "$WIRE_SETTINGS" -eq 0 ] && _adb_rel_flags="$_adb_rel_flags --no-sandbox"
     [ "$WIRE_PERMISSIONS" -eq 0 ] && _adb_rel_flags="$_adb_rel_flags --no-permissions"
     while IFS= read -r _adb_h; do
       [ -n "$_adb_h" ] && _adb_rel_flags="$_adb_rel_flags --skip-hook $(adb_display_value "$_adb_h")"

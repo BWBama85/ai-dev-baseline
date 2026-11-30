@@ -1051,9 +1051,9 @@ rupdate "$h"
 eq "$RRC" "6" "three agents, GEMINI.md missing → update repairs (exit 6)"
 resolves "$h/.gemini/GEMINI.md" && ok || bad "three agents → GEMINI.md is re-linked"
 
-# The opt-outs survive the repair, with the real installer: a hook entry removed by hand and a
-# recorded --no-sandbox are still in force after the root doc comes back.
-rhome opt --agent claude --no-sandbox; h="$RH"
+# The opt-out survives the repair, with the real installer: a hook entry removed by hand is still
+# in force after the root doc comes back.
+rhome opt --agent claude; h="$RH"
 jq '.hooks |= with_entries(.value |= (map(.hooks |= map(select(.command | endswith("/precommit-gate.sh") | not))) | map(select(.hooks | length > 0))))' \
   "$h/.claude/settings.json" > "$work/opt.json" && mv "$work/opt.json" "$h/.claude/settings.json"
 eq "$(adb_claude_hooks_state "$h/.claude/settings.json" "$h")" "partial" "fixture: one hook entry removed by hand"
@@ -1061,8 +1061,47 @@ rm -f "$h/.claude/CLAUDE.md"
 rupdate "$h"
 resolves "$h/.claude/CLAUDE.md" && ok || bad "opt-outs → the root doc is re-linked"
 eq "$(adb_claude_hooks_state "$h/.claude/settings.json" "$h")" "partial" "opt-outs → the removed hook entry stays removed"
-eq "$(adb_claude_settings_disposition "$(adb_claude_settings_receipt "$h")" 2>/dev/null)" "skipped-optout" "opt-outs → --no-sandbox stays recorded"
 jq -e '.sandbox == null' "$h/.claude/settings.json" >/dev/null && ok || bad "opt-outs → no sandbox key was written"
+
+# THE SANDBOX WITHDRAWAL, END TO END (D163): a home still holding what an earlier release wrote.
+# wplant <home> [disposition] — add one recorded, unedited key and its record.
+wplant() {
+  jq '.sandbox = {enabled: true}' "$1/.claude/settings.json" > "$work/wp.json" && cp "$work/wp.json" "$1/.claude/settings.json"
+  { adb_claude_settings_source_row "$rsrc"
+    printf 'leaf\t["sandbox","enabled"]\ttrue\ncontainer\t["sandbox"]\n'; } \
+    | adb_claude_settings_receipt_render "${2:-installed}" - 2.1.187 "$(printf '%064d' 0)" > "$(adb_claude_settings_receipt "$1")"
+}
+for _d in installed skipped-optout skipped-unprobeable; do
+  rhome "wd-$_d" --agent claude; h="$RH"; wplant "$h" "$_d"
+  rupdate "$h"
+  eq "$RRC" "12" "withdrawal ($_d) → update exits 12"
+  has "$RERR" "no longer shipped, and were withdrawn" "withdrawal ($_d) → ...and says so"
+  jq -e '.sandbox == null' "$h/.claude/settings.json" >/dev/null && ok || bad "withdrawal ($_d) → the keys are gone"
+  rupdate "$h"
+  eq "$RRC" "0" "withdrawal ($_d) → the next update is nothing to do"
+  hasnt "$RERR" "withdrawn" "withdrawal ($_d) → ...and repeats nothing"
+done
+# The release that brings the withdrawal in is applied by the PREVIOUS release's baseline, which cannot
+# report it: the note the installer left is reported by the next run, kept key named.
+wplant "$h"; jq '.sandbox.enabled = "mine"' "$h/.claude/settings.json" > "$work/wp.json" && cp "$work/wp.json" "$h/.claude/settings.json"
+( cd "$rsrc" && renv "$h" ./install.sh --agent claude --optout-if-recorded ) >/dev/null 2>&1
+rupdate "$h"
+eq "$RRC" "12" "withdrawal the updater could not report → the next update exits 12"
+has "$RERR" "keep or remove: sandbox.enabled" "withdrawal the updater could not report → ...naming the key that was edited"
+wplant "$h"
+out="$(renv "$h" env ADB_SESSION_UPDATE=auto ADB_SESSION_UPDATE_INTERVAL_SECS=0 bash "$h/.claude/scripts/lib/currency-lib.sh" check --trigger startup 2>/dev/null)"
+has "$out" "were withdrawn" "withdrawal → the startup currency check says so"
+# A record that owns nothing is dropped without claiming a repair.
+: | adb_claude_settings_receipt_render skipped-optout - 2.1.187 > "$(adb_claude_settings_receipt "$h")"
+rupdate "$h"
+eq "$RRC" "8" "a rowless opt-out record → removed, and nothing is claimed repaired (exit 8)"
+hasnt "$RERR" "withdrawn" "a rowless opt-out record → ...and no withdrawal is reported"
+rupdate "$h"; eq "$RRC" "0" "a rowless opt-out record → the next update is nothing to do"
+# BOTH AT ONCE: an allowlist this heal refuses does not hide the withdrawal, nor the reverse.
+wplant "$h"; rm -f "$h/.claude/.adb-permissions-owned"
+jq '.permissions = "mine"' "$h/.claude/settings.json" > "$work/wp.json" && cp "$work/wp.json" "$h/.claude/settings.json"
+rupdate "$h"
+eq "$RRC" "13" "a withdrawal beside a refused allowlist → exit 13"
 
 # THE MIXED SET, END TO END (#444): one hook entry removed by hand AND a hook shipped since the last
 # install — no entry, no link, no receipt line. `baseline update` alone must end with the new hook
@@ -1158,7 +1197,7 @@ eq "$(cat "$h/.gemini/GEMINI.md")" "mine" "an unrelated regular GEMINI.md → un
 hasnt "$RERR" "GEMINI.md" "an unrelated regular GEMINI.md → not mentioned"
 
 # A LEGACY receipt (no `source` row) whose root doc is missing is still ours to uninstall.
-rhome lr --agent claude; h="$RH"
+rhome lr --agent claude; h="$RH"; wplant "$h"
 grep -v '^source' "$(adb_claude_settings_receipt "$h")" > "$work/lr.rcpt" && cat "$work/lr.rcpt" > "$(adb_claude_settings_receipt "$h")"
 rm -f "$h/.claude/CLAUDE.md"
 out="$(cd "$rsrc" && renv "$h" ./uninstall.sh --agent claude 2>&1)"

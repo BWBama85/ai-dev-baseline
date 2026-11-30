@@ -953,6 +953,22 @@ adb_settings_lock_drop() {
 # Usage: adb_claude_settings_payload <repo-root>
 adb_claude_settings_payload() { printf '%s/agents/claude/settings.fragment.json' "$1"; }
 
+# The note an unattended withdrawal leaves for the next `baseline update` to report once (D163).
+# Usage: adb_claude_settings_withdrawn_note [home]
+adb_claude_settings_withdrawn_note() { printf '%s/.claude/.adb-settings-withdrawn' "${1:-${HOME:-/root}}"; }
+
+# Does <payload> ship NOTHING — is it exactly one empty JSON object (D163)? Asked of the bytes, so it
+# needs no jq, and it is strict on purpose: the answer authorizes withdrawing every key an earlier
+# install wrote, and an empty, blank, malformed or doubled payload is a damaged clone, not a policy.
+# Usage: adb_claude_settings_ships_nothing <payload.json>
+# Returns: 0 it ships nothing; 1 it ships something, or it is not a payload this can judge.
+adb_claude_settings_ships_nothing() {
+  local body
+  [ -f "$1" ] && [ -r "$1" ] || return 1
+  body="$(LC_ALL=C tr -d ' \t\r\n' < "$1")" || return 1
+  [ "$body" = '{}' ]   # ships-nothing-exact
+}
+
 # Where the receipt lives — beside the hook receipt, and read by exactly the same kind of
 # question: is this thing absent because somebody CHOSE that, or because it was never written?
 # Usage: adb_claude_settings_receipt [home]

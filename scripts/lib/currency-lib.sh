@@ -450,6 +450,14 @@ CU_DIGEST
       _adb_cu_emit refused \
         "the command allowlist was refused — ~/.claude/settings.json holds a 'permissions' block the installer will not merge into, so no allow entry was written. Run ./install.sh in $src to see what is in the way."
       ;;
+    12)
+      _adb_cu_emit repaired \
+        "the sandbox settings an earlier install wrote to ~/.claude/settings.json are no longer shipped and were withdrawn. A 'sandbox' key still there is one you added or edited: keep it or remove it. Any clone update or link repair in the same run DID complete."
+      ;;
+    13)
+      _adb_cu_emit refused \
+        "the sandbox settings an earlier install wrote to ~/.claude/settings.json are no longer shipped and were withdrawn (a 'sandbox' key still there is one you added or edited). In the same run the command allowlist was refused — ~/.claude/settings.json holds a 'permissions' block the installer will not merge into. Run ./install.sh in $src to see what is in the way."
+      ;;
     5)  _adb_cu_emit busy "another 'baseline update' is already running for the install-source." ;;
     20) _adb_cu_emit refused \
           "install-source not updated ($(adb_clone_status "$src" "$(adb_default_branch "$src")" 2>/dev/null)) — reconcile $src, then 'baseline update'." ;;
