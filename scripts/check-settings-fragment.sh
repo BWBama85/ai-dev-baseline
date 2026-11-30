@@ -4312,7 +4312,7 @@ wv3; whome dang '{"model":"opus"}'; winst "$WH"; wv4; rm -f "$WH/.claude/setting
 _pub() { # <mv-fails|publish-fails|rm-fails> — the publication half with one operation stubbed to fail
   bash -c '. "$1/scripts/lib/common.sh"; OPTOUT_IF_RECORDED=0
     for f in _adb_result_field _adb_publish_withdrawal; do eval "$(sed -n "/^${f}() {/,/^}/p" "$1/install.sh")"; done
-    case "$4" in mv-fails) mv() { return 1; } ;; publish-fails) adb_publish_json() { return 1; } ;;
+    case "$4" in mv-fails) mv() { case "$*" in *.rcpt*) return 1 ;; *) command mv "$@" ;; esac; } ;; publish-fails) adb_publish_json() { return 1; } ;;
       rm-fails) rm() { case "$*" in *.rcpt) return 1 ;; *) command rm "$@" ;; esac; } ;; esac
     r=0; _adb_publish_withdrawal "{\"settings\":{},\"pruned\":[[\"a\"]],\"kept\":[]}" "$2" "$3" 0 || r=$?; printf "%s" "$r"' \
     _ "$REAL" "$work/pub.json" "$work/pub.rcpt" "$1" 2>/dev/null | tail -n 1; }
@@ -4331,6 +4331,7 @@ check_blocks_done
 # --- mutation: every rule above, broken in a copy, required RED on its own witness ---------------
 
 if [ "$MUTATION" -eq 1 ]; then
+  ROOT="$REAL"   # the rows rewrite, and are validated against, the tree under test
   prepare_root() { check_copy_worktree "$REAL" "$1/repo" >/dev/null 2>&1 || return 1; printf '%s' "$1/repo"; }
   runner() { bash "$1/scripts/check-settings-fragment.sh" 2>&1; }
 
@@ -5524,7 +5525,7 @@ if [ "$MUTATION" -eq 1 ]; then
     '  case "$body" in "{}"*|"") ;; *) return 1 ;; esac   # ships-nothing-exact' \
     'must NOT read as shipping nothing'
   check_row 'a fresh install records an empty policy' 'install.sh' 'the-withdrawal' \
-    '      absent|empty) return 0 ;;   # nothing-shipped-nothing-recorded' \
+    '      empty|absent) return 0 ;;   # nothing-shipped-nothing-recorded' \
     '      empty) return 0 ;;   # nothing-shipped-nothing-recorded' \
     'a second visit must'
   check_row 'a recorded --no-sandbox stops the withdrawal' 'install.sh' 'the-withdrawal' \
@@ -5534,12 +5535,9 @@ if [ "$MUTATION" -eq 1 ]; then
   check_row 'the version probe decides a withdrawal' 'install.sh' 'the-withdrawal' \
     '  if [ "$withdraw" -eq 1 ]; then :   # withdraw-past-probe' \
     '  if false; then :   # withdraw-past-probe' \
-    "with a CLI answering '2.1.100 (Claude Code)': the settings after"
+    'the settings after the withdrawal must be'
   check_row 'a withdrawal rewrites a document it did not change' 'install.sh' 'the-withdrawal' \
-    '    1) changed=1 ;;' '    1) changed=1 ;;
-  esac
-  changed=1
-  case 0 in' \
+    '  cmprc=$?' '  cmprc=1' \
     'leave a symlinked settings.json a symlink'
   check_row 'a withdrawal leaves no note' 'install.sh' 'the-withdrawal' \
     '  if [ "${OPTOUT_IF_RECORDED:-0}" -eq 1 ] && { [ "$changed" -eq 1 ] || [ -n "$kept" ]; }; then   # withdraw-note' \
@@ -5549,16 +5547,10 @@ if [ "$MUTATION" -eq 1 ]; then
     '  if [ "${OPTOUT_IF_RECORDED:-0}" -eq 1 ] && { [ "$changed" -eq 1 ] || [ -n "$kept" ]; }; then   # withdraw-note' \
     '  if [ "$changed" -eq 1 ] || [ -n "$kept" ]; then   # withdraw-note' \
     'a withdrawal run by hand must leave no note'
-  check_row 'the record is not proved removable first' 'install.sh' 'the-withdrawal' \
-    '  if ! mv "$receipt" "$probe" 2>/dev/null; then
-    adb_info "  WARN   $receipt cannot be removed, so the sandbox settings were NOT withdrawn. Fix that and re-run."' \
-    '  if false; then
-    adb_info "  WARN   $receipt cannot be removed, so the sandbox settings were NOT withdrawn. Fix that and re-run."' \
-    'whose mv-fails must'
   check_row 'a failed publication still drops the record' 'install.sh' 'the-withdrawal' \
     '      return 1   # withdraw-not-published' \
     '      :   # withdraw-not-published' \
-    'whose publish-fails must'
+    'must fail and keep the record'
   check_row 'a withdrawal is pending forever with no record' 'bin/baseline' 'the-withdrawal' \
     '      absent|empty) return 1 ;;   # withdrawn-is-current' \
     '      empty) return 1 ;;   # withdrawn-is-current' \

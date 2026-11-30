@@ -222,7 +222,7 @@ _adb_wire_settings_locked() {
   local withdraw=0
   if adb_claude_settings_ships_nothing "$payload"; then
     case "$(adb_settings_doc_state "$receipt")" in
-      absent|empty) return 0 ;;   # nothing-shipped-nothing-recorded
+      empty|absent) return 0 ;;   # nothing-shipped-nothing-recorded
     esac
     withdraw=1; version="-"
   fi
