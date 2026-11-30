@@ -4337,15 +4337,20 @@ HOME="$WH" PATH="$wnj" "$BASH" "$wsrc/install.sh" --agent claude --no-hooks --no
   && ok || bad "without jq the install is a degraded success, not a failure"
 grep -q 'cannot withdraw the sandbox settings' "$work/wd.log" && ok || bad "without jq the install must say the withdrawal is waiting"
 jq -e '.sandbox.enabled' "$WH/.claude/settings.json" >/dev/null && ok || bad "without jq nothing may be withdrawn"
+{ printf 'disposition installed\nversion 9.9.9\nfloor %s\n' "$FLOOR"; grep -E "^(leaf|container|source)$ADB_TAB" "$(wrcpt "$WH")"; } > "$work/wd-leg" && cp "$work/wd-leg" "$(wrcpt "$WH")"
+HOME="$WH" PATH="$wnj" "$BASH" "$wsrc/install.sh" --agent claude --no-hooks --no-permissions >"$work/wd.log" 2>&1
+cmp -s "$work/wd-leg" "$(wrcpt "$WH")" && ok || bad "without jq a record from before the row count must be left as it is, or the next run reads it as damaged"
 _wkeep="$WH"; whome freshnj; HOME="$WH" PATH="$wnj" "$BASH" "$wsrc/install.sh" --agent claude --no-hooks --no-permissions >"$work/wd.log" 2>&1
 grep -qi sandbox "$work/wd.log" && bad "a fresh install without jq has nothing to say about sandbox settings" || ok
 WH="$_wkeep"
 wtwice "withdrawal after jq arrives" '{"model":"opus"}'
 
-# FAILURES KEEP THE RECORD. A damaged one is refused by name; a record that cannot be removed, or a
-# settings file that cannot be rewritten, changes nothing.
+# FAILURES KEEP THE RECORD. A damaged one is refused by name; a settings
+# file that cannot be rewritten changes nothing, and a record that cannot be removed stays to be finished.
 wv3; whome dmg '{"model":"opus"}'; winst "$WH"; wv4
 grep -v 'sandbox","enabled"' "$(wrcpt "$WH")" > "$work/wd-dmg" && cp "$work/wd-dmg" "$(wrcpt "$WH")"
+[ "$("$BASH" -c '. "$1/scripts/lib/common.sh"; eval "$(sed -n "/^adb_settings_pending() {/,/^}/p" "$1/bin/baseline")"; HOME="$2"; PATH="$3"; r=0; adb_settings_pending "$1" >/dev/null 2>&1 || r=$?; printf "%s" "$r"' _ "$wsrc" "$WH" "$wnj")" = 23 ] && ok \
+  || bad "a record short of its own count must answer 23 without jq too"
 [ "$(wpend "$WH")" = 23 ] && ok || bad "a record short of its own count must answer 23, not a withdrawal (got $(wpend "$WH"))"
 winst "$WH" --optout-if-recorded && bad "a damaged record must fail the install" || ok
 jq -e '.sandbox.enabled' "$WH/.claude/settings.json" >/dev/null && cmp -s "$work/wd-dmg" "$(wrcpt "$WH")" && ok \
@@ -4361,7 +4366,11 @@ for _pn in '{"sandbox":{}}' '{}{}' '[]'; do
   winst "$WH" && bad "a leafless payload '$_pn' must refuse the install" || ok
   cmp -s "$work/wd-before.json" "$WH/.claude/settings.json" && [ -e "$(wrcpt "$WH")" ] && ok || bad "a leafless payload '$_pn' must remove nothing"
 done
-wv3; whome mode '{"model":"opus"}'; chmod 600 "$WH/.claude/settings.json"; winst "$WH"; wv4; winst "$WH"
+wv3; whome fifo '{"model":"opus"}'; winst "$WH"; wv4; mkfifo "$(wnote "$WH")"
+adb_run_bounded 60 5 env HOME="$WH" PATH="$wbin:$PATH" bash "$wsrc/install.sh" --agent claude --no-hooks --no-permissions --optout-if-recorded >"$work/wd.log" 2>&1 \
+  && grep -q 'will not be told' "$work/wd.log" && ok || bad "a FIFO at the marker path must not block the withdrawal"
+wv3; whome mode '{"model":"opus"}'; chmod 600 "$WH/.claude/settings.json"; winst "$WH" || bad "precondition: the v3 install must succeed"
+wv4; winst "$WH" && [ ! -e "$(wrcpt "$WH")" ] && jq -e 'has("sandbox") | not' "$WH/.claude/settings.json" >/dev/null && ok || bad "precondition: the withdrawal must succeed"
 [ "$(adb_file_mode "$WH/.claude/settings.json")" = 600 ] && ok || bad "a withdrawal must keep the mode of settings.json"
 wv3; whome dang '{"model":"opus"}'; winst "$WH"; wv4; rm -f "$WH/.claude/settings.json"; ln -s "$WH/nowhere.json" "$WH/.claude/settings.json"
 [ "$(wpend "$WH")" = 22 ] && ok || bad "a settings.json that does not resolve must answer 22 (got $(wpend "$WH"))"
@@ -5616,6 +5625,16 @@ if [ "$MUTATION" -eq 1 ]; then
     '    return 0   # withdraw-pending' \
     '    :   # withdraw-pending' \
     'the withdrawal must be pending'
+  check_row 'a legacy record is recounted while a withdrawal waits for jq' 'install.sh' 'the-withdrawal' \
+    '|| return 3   # withdraw-legacy-waits' '|| :   # withdraw-legacy-waits' \
+    'must be left as it is, or the next run reads it as damaged'
+  check_row 'a short record reads as current without jq' 'bin/baseline' 'the-withdrawal' \
+    '    [ "$_wcnt" -eq 0 ] || return "$_wcnt"   # withdraw-count-disagrees' '    :   # withdraw-count-disagrees' \
+    'must answer 23 without jq too'
+  check_row 'the marker is opened by a redirect' 'install.sh' 'the-withdrawal' \
+    '    { adb_mark_present "$note" && adb_claude_settings_withdrawn_marker "$note"; } \' \
+    '    ( set -C; : > "$note" ) 2>/dev/null \' \
+    'must not block the withdrawal'
   check_row 'a leafless damaged payload reaches the merge' 'install.sh' 'the-withdrawal' \
     '    return 1   # leafless-payload' '    :   # leafless-payload' \
     'must remove nothing'

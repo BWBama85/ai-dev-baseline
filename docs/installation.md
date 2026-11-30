@@ -241,7 +241,7 @@ that is too old or cannot be found, do not delay it. Without `jq` it waits, and 
 cannot be read, or that disagrees with its own row count, is left alone, withdraws nothing, and fails
 the run by name.
 
-A withdrawal made by an automatic update is reported once: `baseline update` exits **12**, and the
+A withdrawal made by an automatic update is reported at most once, best effort: `baseline update` exits **12**, and the
 session start says so. A run that has something else to report (a clone update, a repaired link, a refused
 [command allowlist](#command-allowlist)) reports that and leaves this for the next run.
 A `sandbox` key still in the file afterwards is yours; run `./install.sh` yourself instead of waiting
@@ -252,8 +252,8 @@ after the withdrawal. The installer never touches a key it has no record of writ
 
 #### If you turn the sandbox on yourself
 
-Then the framework's dispatches and its GitHub calls may run inside it. One that the OS refuses there
-is reported as that, not as an agent or GitHub error.
+Then the framework's dispatches and its GitHub calls may run inside it. A dispatch the OS
+refuses at start-up is reported as that, not as an agent error.
 
 **Cross-model roles may need an unsandboxed session.** On macOS neither `codex` nor `agy` could start
 inside the configuration earlier releases shipped (#505, D132; Linux and WSL2 are untested). Observed 2026-10-15 on macOS 26.6.2

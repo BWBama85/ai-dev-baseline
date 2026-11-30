@@ -1114,10 +1114,13 @@ eq "$(cat "$h/.claude/.adb-settings-withdrawn")" "mine" "...and by uninstall too
 rhome wd-link --agent claude; h="$RH"; wplant "$h"; rm -f "$h/.claude/skills/cleanup"
 rupdate "$h"; eq "$RRC" "6" "a withdrawal beside a repaired link → the repair first (6)"
 rupdate "$h"; eq "$RRC" "12" "...and the withdrawal on the next run (12)"
-wplant "$h"; : > "$h/.claude/.adb-settings-withdrawn"; chmod a-w "$h/.claude"
-renv "$h" bash -c '. "$1/scripts/lib/common.sh"; SRC="$1"; eval "$(sed -n "/^adb_settings_withdrawn_report() {/,/^}/p" "$1/bin/baseline")"; adb_settings_withdrawn_report; exit 7' _ "$rsrc" >/dev/null 2>&1
+wplant "$h"; : > "$h/.claude/.adb-settings-withdrawn"; 
+renv "$h" bash -c '. "$1/scripts/lib/common.sh"; SRC="$1"; eval "$(sed -n "/^adb_settings_withdrawn_report() {/,/^}/p" "$1/bin/baseline")"; unlink() { return 1; }; adb_settings_withdrawn_report; exit 7' _ "$rsrc" >/dev/null 2>&1
 eq "$?" "1" "a marker that cannot be removed fails the run"
-chmod u+w "$h/.claude"
+rm -f "$h/.claude/.adb-settings-withdrawn"; jq '.permissions.allow = []' "$h/.claude/settings.json" > "$work/wp.json" && cp "$work/wp.json" "$h/.claude/settings.json"
+rm -f "$h/.claude/.adb-permissions-owned"; wplant "$h"; rupdate "$h"
+eq "$RRC" "6" "a withdrawal beside an allowlist this run wrote → the change first (6)"
+rupdate "$h"; eq "$RRC" "12" "...and the withdrawal on the next run (12)"
 
 # THE MIXED SET, END TO END (#444): one hook entry removed by hand AND a hook shipped since the last
 # install — no entry, no link, no receipt line. `baseline update` alone must end with the new hook

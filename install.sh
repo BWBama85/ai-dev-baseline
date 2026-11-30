@@ -336,6 +336,11 @@ _adb_wire_settings_locked() {
       # ...AND ONLY A RECORD THAT AGREES WITH ITS OWN COUNT. The render below recounts the rows, so a lost
       # one would come back under a consistent header and the damage would be permanent. (PR review)
       local njcnt=0
+      # A RECORD THAT COUNTS NOTHING IS LEFT AS IT IS while a withdrawal waits for jq. The render below
+      # would give it a count and no digest, which a later run reads as damage and refuses to withdraw.
+      if [ "$withdraw" -eq 1 ]; then
+        adb_claude_settings_leaf_count "$receipt" >/dev/null 2>&1 || return 3   # withdraw-legacy-waits
+      fi
       adb_claude_settings_count_agrees "$receipt" || njcnt=$?
       if [ "$njcnt" -ne 0 ]; then
         adb_info "  WARN   $receipt does not agree with its own leaf count, so its provenance was NOT"
@@ -950,7 +955,7 @@ _adb_publish_withdrawal() {
   # effort, and only once the withdrawal is done: a marker that cannot be written costs a message.
   if [ "${OPTOUT_IF_RECORDED:-0}" -eq 1 ] && { [ "$changed" -eq 1 ] || [ -n "$kept" ]; }; then   # withdraw-note
     note="$(adb_claude_settings_withdrawn_note "$HOME")"
-    adb_claude_settings_withdrawn_marker "$note" || ( umask 077; set -C; : > "$note" ) 2>/dev/null \
+    { adb_mark_present "$note" && adb_claude_settings_withdrawn_marker "$note"; } \
       || adb_info "  WARN   could not write $note, so the next session will not be told about this withdrawal."
   fi
   adb_settings_lock_resume_signals

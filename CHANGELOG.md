@@ -15,8 +15,8 @@ only by a release it upgrades to. These entries are the notes for both.
   `baseline update` or `./install.sh` removes every `sandbox` key the install's record lists that still
   holds the value recorded for it, whatever the recorded `--no-sandbox` choice or the CLI's version. A
   recorded key you edited stays and is named; a key the record does not list is untouched. A fresh
-  install writes no `sandbox` key and no record. A withdrawal by an automatic update is reported once,
-  as `baseline update` exit 12. `--no-sandbox` is accepted and does nothing. `./install.sh` writes the
+  install writes no `sandbox` key and no record. A withdrawal by an automatic update is reported at
+  most once, best effort, as `baseline update` exit 12. `--no-sandbox` is accepted and does nothing. `./install.sh` writes the
   command allowlist even when the sandbox step fails. Entries below that describe the sandbox settings
   being written or refused describe releases before this one.
 

@@ -341,7 +341,7 @@ adb_settings_withdrawn_report() {
     echo "baseline: $note records a sandbox withdrawal nobody has been told about, and could not be removed. Remove it by hand." >&2
     exit 1   # withdrawn-claim
   fi
-  echo "baseline: the sandbox settings are no longer shipped, and an update took back the ones it could prove it had written to ~/.claude/settings.json." >&2
+  echo "baseline: the sandbox settings are no longer shipped, and an update withdrew them from ~/.claude/settings.json, except any you had edited." >&2
   if command -v jq >/dev/null 2>&1 && jq -e 'type == "object" and has("sandbox")' "$HOME/.claude/settings.json" >/dev/null 2>&1; then
     echo "          A 'sandbox' key is still there. It is yours to keep or remove." >&2
   fi
@@ -495,6 +495,9 @@ adb_settings_pending() {
     case "$(adb_settings_doc_state "$receipt")" in
       absent|empty) return 1 ;;   # withdrawn-is-current
     esac
+    local _wcnt=0
+    adb_claude_settings_count_agrees "$receipt" || _wcnt=$?
+    [ "$_wcnt" -eq 0 ] || return "$_wcnt"   # withdraw-count-disagrees
     if ! command -v jq >/dev/null 2>&1; then
       echo "baseline: the sandbox settings an earlier install wrote are no longer shipped, but taking them out needs jq. Install it and re-run 'baseline update'." >&2
       return 1   # withdraw-no-jq
@@ -996,8 +999,8 @@ _bl_current_arm() {
       [ "$LINKS_OK" -eq 1 ] || echo "baseline: repaired the installed links." >&2
       exit 11   # allowlist-refused-current
     fi
-    # ...only when no link was repaired: that is exit 6's to say, and the marker keeps for the next run.
-    if [ "$LINKS_OK" -eq 1 ] && adb_settings_withdrawn_report; then exit 12; fi   # withdrawn-reported
+    # ...only when nothing else changed: that is exit 6's to say, and the marker keeps for the next run.
+    if [ "$LINKS_OK" -eq 1 ] && [ "$PERM_CHANGED" -eq 0 ] && adb_settings_withdrawn_report; then exit 12; fi   # withdrawn-reported
     if [ "$SETTINGS_PENDING" -eq 1 ] && [ "$LINKS_OK" -eq 1 ]; then
       case "$(adb_claude_settings_disposition "$(adb_claude_settings_receipt "$HOME")" 2>/dev/null)" in
         skipped-optout|skipped-below-floor|skipped-unprobeable)
