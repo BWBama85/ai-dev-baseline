@@ -924,7 +924,7 @@ has "$(cat "$work/gem.err")" "capped at" "log_stdout=0 arm: the cap notice is em
 set_repo '[roles]' 'gap_analysis = "codex"'
 
 # ==================== the log filter opens no path (#505, D132) ====================
-# Claude Code's shipped sandbox denies writes to `/dev/fd`, which is where bash on macOS opens an
+# Claude Code's sandbox denies writes to `/dev/fd`, which is where bash on macOS opens an
 # OUTPUT process substitution — so a filter opened that way killed every dispatch before its CLI ran.
 # Observed through macOS's own `sandbox-exec` where it can run (not inside another sandbox), and
 # pinned structurally on every host.
@@ -940,7 +940,7 @@ EOF
   out="$(printf 'x' | ( cd "$REPO" && HOME="$GHOME" PATH="$BIN:$PATH" \
     sandbox-exec -p '(version 1)(allow default)(deny file-write* (regex #"^/dev/fd/"))' \
     "$BASH" "$RD" invoke gap_analysis 2>"$work/devfd.err" ))"; out_rc=$?
-  eq "$out_rc" "0" "a dispatch runs where writes to /dev/fd are denied, as in the shipped sandbox"
+  eq "$out_rc" "0" "a dispatch runs where writes to /dev/fd are denied, as in Claude Code's sandbox"
   eq "$out" "GEMINI-DEVFD-OK" "…its result comes back"
   has "$(cat "$work/devfd.err")" "agy log line" "…and its log still passes through the filter"
   set_repo '[roles]' 'gap_analysis = "codex"'
@@ -948,7 +948,7 @@ else
   echo "check-role-dispatch: NOTE — the /dev/fd denial was not exercised (no usable sandbox-exec here)" >&2
 fi
 if grep -vE '^[[:space:]]*#' "$RD" | grep -qE '>[[:space:]]*>\('; then
-  bad "role-dispatch.sh opens an output process substitution — bash writes to /dev/fd for it, which the shipped sandbox denies"
+  bad "role-dispatch.sh opens an output process substitution — bash writes to /dev/fd for it, which Claude Code's sandbox denies"
 else ok; fi
 
 # ==================== a start-up denial NAMES the sandbox (#505, D132) ====================

@@ -13,10 +13,10 @@ only by a release it upgrades to. These entries are the notes for both.
 
 - **The Claude Code sandbox is no longer shipped, and earlier installs lose it (#661).** The next
   `baseline update` or `./install.sh` removes every `sandbox` key an earlier release wrote that still
-  holds the value it wrote, whatever the recorded `--no-sandbox` choice or the CLI's version. A key you
-  edited or added stays, and is named. A fresh install writes no `sandbox` key and no record.
-  `baseline update` exits 12 once after an unattended withdrawal (13 when it also refused the command
-  allowlist), and the session start says so. `--no-sandbox` is accepted and does nothing. The command
+  holds the value it wrote, whatever the recorded `--no-sandbox` choice or the CLI's version. A key it
+  wrote that you edited stays and is named; a key of your own is untouched. A fresh install writes no `sandbox` key and no record.
+  `baseline update` exits 12 once after an unattended withdrawal (13 while the command
+  allowlist also stands refused), and the session start says so. `--no-sandbox` is accepted and does nothing. The command
   allowlist no longer depends on the sandbox step.
 
 ### Added
@@ -400,8 +400,7 @@ only by a release it upgrades to. These entries are the notes for both.
   included), an empty file, a file over 64 KiB, and anything but newline-terminated hook names. A
   receipt that cannot be written fails the hook wiring and puts `settings.json` back exactly as it
   was before the wiring, a symlink included. If that rollback itself fails, the install says so and
-  names the backup to restore from. The
-  sandbox settings, a separate surface written afterwards, are still applied. A signal that
+  names the backup to restore from. A signal that
   arrives during the wiring is honoured only after this run's new hook links are wired or taken
   back. A `--skip-hook` that cannot be recorded because jq is missing fails the install. The hook
   wiring also no longer writes `{}` into an empty `settings.json` in place, which followed a
@@ -417,8 +416,8 @@ only by a release it upgrades to. These entries are the notes for both.
   other missing link, with one `baseline: re-linked …` line per root doc, and the clone is found
   through `~/.<agent>/scripts/lib` when no root doc names it. A root-doc path that holds something
   else (your own file, a directory, a link outside the clone) is never touched by an update: it gets
-  a `NOTE` naming what kind of thing is there, and the exit code is unchanged. A repair keeps a
-  recorded `--no-sandbox` and a hook entry removed by hand, and `uninstall.sh` still treats a legacy
+  a `NOTE` naming what kind of thing is there, and the exit code is unchanged. A repair keeps
+  a hook entry removed by hand, and `uninstall.sh` still treats a legacy
   settings record as its own. `baseline adopt status`'s `harness` rung now checks each agent's whole
   install manifest, so a user's own `CLAUDE.md` no longer passes as the baseline's, and a healthy
   install's symlinked skill directories no longer fail it. `pinned-install.sh status` reports a

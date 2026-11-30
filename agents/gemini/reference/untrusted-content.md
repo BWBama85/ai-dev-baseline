@@ -85,16 +85,17 @@ call site.
 Say the boundary honestly, because a security posture that overstates itself is worse
 than none:
 
-- **This is prose, and nothing beside it contains the agent.** This file constrains how an
+- **This is prose, and the baseline adds nothing that contains the agent.** This file constrains how an
   agent is asked to treat text; it constrains nothing about what a dispatched CLI can
   read or reach. The baseline ships **no sandbox**: the one it shipped from #248 was
   withdrawn (#661), because it kept the framework's own git and gh calls failing. Two
   gaps are load-bearing:
 
-  - **An agent runs with the workstation's own privileges**, and so does a subagent or a
-    `codex exec` or `agy -p` dispatch it starts. A sandbox an operator turns on themselves
-    narrows that for the Claude session it covers, and on macOS neither CLI can start
-    inside it (#505).
+  - **What an agent can reach is whatever its own CLI's configuration allows** — its
+    sandbox, approval and permission settings, which are the operator's. Where those set
+    no limit, the agent, a subagent, or a `codex exec` or `agy -p` dispatch it starts has
+    the workstation's own privileges. On macOS neither CLI was able to start inside
+    Claude Code's sandbox (#505).
   - **An allowlisted command may not be judged at all.** Since #288 the Claude installer adds
     a curated `permissions.allow` list. A command one of its rules matches runs with no
     prompt and, in Auto Mode, no classifier review, whatever text led to it — unless an

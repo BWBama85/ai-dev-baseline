@@ -965,8 +965,9 @@ adb_claude_settings_withdrawn_note() { printf '%s/.claude/.adb-settings-withdraw
 adb_claude_settings_ships_nothing() {
   local body
   [ -f "$1" ] && [ -r "$1" ] || return 1
-  body="$(LC_ALL=C tr -d ' \t\r\n' < "$1")" || return 1
-  [ "$body" = '{}' ]   # ships-nothing-exact
+  # Through od, because a command substitution drops a NUL; the two bytes wanted plus one more decide.
+  body="$(LC_ALL=C tr -d ' \t\r\n' < "$1" | LC_ALL=C head -c 3 | LC_ALL=C od -An -tx1 | tr -d ' \n')"
+  [ "$body" = 7b7d ]   # ships-nothing-exact
 }
 
 # Where the receipt lives — beside the hook receipt, and read by exactly the same kind of

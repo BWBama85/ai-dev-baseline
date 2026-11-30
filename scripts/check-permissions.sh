@@ -1349,6 +1349,7 @@ if [ -z "${CP_MUTATION_CHILD:-}" ]; then
   mkdir -p "$FH/.claude/.adb-settings-owned"
   out="$(HOME="$FH" PATH="$STUB:$PATH" "$ROOT/install.sh" --agent claude --no-hooks 2>&1)"; no $? "an install whose sandbox step fails is a failure"
   eq "$(allow "$FH" | jq 'length')" "$((NSHIP + 1))" "the allowlist is written after a sandbox step that failed on its own record"
+  eq "$(allow "$FH" | jq 'index("Bash(ps:*)") != null')" "true" "…beside the operator's own entry"
   FH="$(mkhome e2e-settings-broken '{"permissions":')"
   out="$(HOME="$FH" PATH="$STUB:$PATH" "$ROOT/install.sh" --agent claude --no-hooks 2>&1)"; no $? "an install over an unparseable settings.json is a failure"
   eq "$(cat "$FH/.claude/settings.json")" '{"permissions":' "…and the allowlist's own merge leaves it alone"

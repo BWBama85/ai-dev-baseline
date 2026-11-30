@@ -376,6 +376,13 @@ _adb_wire_settings_locked() {
   [ -s "$payload" ] || {
     adb_info "  WARN   could not read $payload — sandbox settings NOT written"; return 1; }
 
+  # A PAYLOAD THAT SHIPS NO KEY IS NOT A POLICY unless it is the empty object. The merge reads one as
+  # "everything recorded was retired" and would remove it all, so a damaged clone stops here.
+  if [ "$withdraw" -eq 0 ] && [ -z "$(adb_claude_settings_leaves "$payload")" ]; then
+    adb_info "  WARN   $payload ships no key and is not the empty object, so it is damaged — nothing was written or removed."
+    return 1   # leafless-payload
+  fi
+
   # THE VERSION PROBE (D98). Three outcomes, three receipts — never one silent absence. Below the
   # floor, or unreadable, we write NOTHING: a key the running CLI ignores reports protection it
   # never applied, which is the failure decision 3 already ruled out.
@@ -892,13 +899,13 @@ _adb_wire_settings_locked() {
 # its recorded value, and the containers that emptied. What is left is to publish that document, when
 # it changed at all, and to delete the record.
 #
-# THE SETTINGS GO FIRST AND THE RECORD SECOND, as uninstall orders the same pair: a run killed between
-# the two leaves a record naming keys that are gone, which the next run finishes. The reverse leaves
-# live keys nothing records. That the record CAN be removed is proved before the settings change.
+# NOTE, THEN SETTINGS, THEN RECORD. A run killed at any point leaves the record, so the next run
+# finishes: it finds the keys gone and deletes it, and the note already says what happened. The record
+# is never moved aside first — a run killed then would leave live keys nothing records.
 # Usage: _adb_publish_withdrawal <merge-result> <settings> <receipt> <merged-against-a-synthetic-{}>
 _adb_publish_withdrawal() {
   local result="$1" settings="$2" receipt="$3" used_synth="$4"
-  local pruned kept note changed=0 cmprc probe="$3.adb.$$.probe" stage="$2.adb.$$.wd"
+  local pruned kept note stage changed=0 cmprc
   # The record is about to go, so this is the last thing that can name a key the operator edited.
   if ! pruned="$(_adb_result_field "$result" -r '.pruned | map(join(".")) | join(", ")')" \
      || ! kept="$(_adb_result_field "$result" -r '.kept | map(join(".")) | join(", ")')"; then
@@ -919,40 +926,32 @@ _adb_publish_withdrawal() {
     *) adb_info "  WARN   the withdrawal could not be compared with ~/.claude/settings.json — sandbox settings NOT withdrawn."
        return 1 ;;   # withdraw-compare-unanswerable
   esac
-  adb_settings_lock_defer_signals   # transaction: withdrawn settings + record removal
-  if ! mv "$receipt" "$probe" 2>/dev/null; then
-    adb_info "  WARN   $receipt cannot be removed, so the sandbox settings were NOT withdrawn. Fix that and re-run."
-    adb_settings_lock_resume_signals
-    return 1   # withdraw-record-fixed
-  fi
-  if ! mv "$probe" "$receipt" 2>/dev/null; then
-    adb_info "  ERROR  $receipt was moved aside to test that it can be removed and could not be put back."
-    adb_info "         It is at $probe — restore it by hand; nothing else was changed."
-    adb_settings_lock_resume_signals
-    return 1
+  adb_settings_lock_defer_signals   # transaction: the note + withdrawn settings + record removal
+  # UNATTENDED RUNS LEAVE A NOTE, because nobody sees the lines below: the session-start update drops
+  # this output, and the update that brings this release in is the previous release's own copy.
+  if [ "${OPTOUT_IF_RECORDED:-0}" -eq 1 ] && { [ "$changed" -eq 1 ] || [ -n "$kept" ]; }; then   # withdraw-note
+    note="$(adb_claude_settings_withdrawn_note "$HOME")"
+    if ! { printf 'withdrawn %s\nkept %s\n' "$pruned" "$kept" > "$note.$$" && mv -f "$note.$$" "$note"; } 2>/dev/null; then
+      rm -f "$note.$$" 2>/dev/null
+      adb_info "  WARN   could not write $note, which is what tells the next session about a withdrawal —"
+      adb_info "         sandbox settings NOT withdrawn. Fix that and re-run."
+      adb_settings_lock_resume_signals
+      return 1   # withdraw-note-unwritable
+    fi
   fi
   if [ "$changed" -eq 1 ]; then
-    rm -f "$stage"
-    if ! { ( umask 077; : > "$stage" ) && printf '%s' "$result" | jq '.settings' > "$stage" \
-           && [ -s "$stage" ] && adb_publish_json "$stage" "$settings"; }; then
-      rm -f "$stage"
+    stage="$(mktemp "$settings.adb.XXXXXX" 2>/dev/null)" || stage=""
+    if [ -z "$stage" ] || ! printf '%s' "$result" | jq '.settings' > "$stage" || [ ! -s "$stage" ] \
+       || ! adb_publish_json "$stage" "$settings" --strict; then
+      [ -z "$stage" ] || rm -f "$stage"
       adb_info "  WARN   could not rewrite ~/.claude/settings.json — sandbox settings NOT withdrawn, and the"
       adb_info "         record of them was kept. Fix that and re-run."
       adb_settings_lock_resume_signals
       return 1   # withdraw-not-published
     fi
-  fi
-  if [ "$changed" -eq 1 ]; then
     adb_info "  sandbox  no longer shipped — WITHDRAWN from ~/.claude/settings.json: ${pruned:-an empty object an earlier install created}"
   fi
   [ -z "$kept" ] || adb_info "  sandbox  KEPT (no longer shipped, and you edited it since we wrote it; remove it by hand if you want it gone): $kept"
-  # UNATTENDED RUNS LEAVE A NOTE, because nobody sees the lines above: the session-start update drops
-  # this output, and the update that brings this release in is the previous release's own copy.
-  if [ "${OPTOUT_IF_RECORDED:-0}" -eq 1 ] && { [ "$changed" -eq 1 ] || [ -n "$kept" ]; }; then   # withdraw-note
-    note="$(adb_claude_settings_withdrawn_note "$HOME")"
-    { rm -f "$note" && printf 'withdrawn %s\nkept %s\n' "$pruned" "$kept" > "$note"; } 2>/dev/null \
-      || adb_info "  WARN   could not write $note, so the next session will not be told about this withdrawal."
-  fi
   if ! rm -f "$receipt"; then
     adb_info "  WARN   the ownership record $receipt could not be deleted. Remove it by hand."
     adb_settings_lock_resume_signals

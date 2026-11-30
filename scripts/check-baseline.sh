@@ -1075,11 +1075,11 @@ for _d in installed skipped-optout skipped-unprobeable; do
   rhome "wd-$_d" --agent claude; h="$RH"; wplant "$h" "$_d"
   rupdate "$h"
   eq "$RRC" "12" "withdrawal ($_d) → update exits 12"
-  has "$RERR" "no longer shipped, and were withdrawn" "withdrawal ($_d) → ...and says so"
+  has "$RERR" "Withdrawn: sandbox.enabled" "withdrawal ($_d) → ...and names what went"
   jq -e '.sandbox == null' "$h/.claude/settings.json" >/dev/null && ok || bad "withdrawal ($_d) → the keys are gone"
   rupdate "$h"
   eq "$RRC" "0" "withdrawal ($_d) → the next update is nothing to do"
-  hasnt "$RERR" "withdrawn" "withdrawal ($_d) → ...and repeats nothing"
+  hasnt "$RERR" "no longer shipped" "withdrawal ($_d) → ...and repeats nothing"
 done
 # The release that brings the withdrawal in is applied by the PREVIOUS release's baseline, which cannot
 # report it: the note the installer left is reported by the next run, kept key named.
@@ -1088,6 +1088,12 @@ wplant "$h"; jq '.sandbox.enabled = "mine"' "$h/.claude/settings.json" > "$work/
 rupdate "$h"
 eq "$RRC" "12" "withdrawal the updater could not report → the next update exits 12"
 has "$RERR" "keep or remove: sandbox.enabled" "withdrawal the updater could not report → ...naming the key that was edited"
+hasnt "$RERR" "Withdrawn:" "...and claiming nothing was withdrawn, because nothing was"
+printf '' > "$h/.claude/.adb-settings-withdrawn"; rupdate "$h"
+eq "$RRC" "0" "an empty note is not a withdrawal"
+has "$RERR" "was damaged" "...and is named as damaged"
+mkdir "$h/.claude/.adb-settings-withdrawn"; rupdate "$h"
+eq "$RRC" "1" "a note that cannot be read fails the run"; rmdir "$h/.claude/.adb-settings-withdrawn"
 wplant "$h"
 out="$(renv "$h" env ADB_SESSION_UPDATE=auto ADB_SESSION_UPDATE_INTERVAL_SECS=0 bash "$h/.claude/scripts/lib/currency-lib.sh" check --trigger startup 2>/dev/null)"
 has "$out" "were withdrawn" "withdrawal → the startup currency check says so"
@@ -1095,13 +1101,16 @@ has "$out" "were withdrawn" "withdrawal → the startup currency check says so"
 : | adb_claude_settings_receipt_render skipped-optout - 2.1.187 > "$(adb_claude_settings_receipt "$h")"
 rupdate "$h"
 eq "$RRC" "8" "a rowless opt-out record → removed, and nothing is claimed repaired (exit 8)"
-hasnt "$RERR" "withdrawn" "a rowless opt-out record → ...and no withdrawal is reported"
+hasnt "$RERR" "no longer shipped" "a rowless opt-out record → ...and no withdrawal is reported"
 rupdate "$h"; eq "$RRC" "0" "a rowless opt-out record → the next update is nothing to do"
 # BOTH AT ONCE: an allowlist this heal refuses does not hide the withdrawal, nor the reverse.
 wplant "$h"; rm -f "$h/.claude/.adb-permissions-owned"
 jq '.permissions = "mine"' "$h/.claude/settings.json" > "$work/wp.json" && cp "$work/wp.json" "$h/.claude/settings.json"
 rupdate "$h"
 eq "$RRC" "13" "a withdrawal beside a refused allowlist → exit 13"
+printf 'withdrawn sandbox.enabled\nkept \n' > "$h/.claude/.adb-settings-withdrawn"; rupdate "$h"
+eq "$RRC" "13" "a note reported a run late, beside an allowlist that stands refused → exit 13"
+rupdate "$h"; eq "$RRC" "0" "...and neither is repeated"
 
 # THE MIXED SET, END TO END (#444): one hook entry removed by hand AND a hook shipped since the last
 # install — no entry, no link, no receipt line. `baseline update` alone must end with the new hook

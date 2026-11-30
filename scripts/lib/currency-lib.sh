@@ -455,8 +455,9 @@ CU_DIGEST
         "the sandbox settings an earlier install wrote to ~/.claude/settings.json are no longer shipped and were withdrawn. A 'sandbox' key still there is one you added or edited: keep it or remove it. Any clone update or link repair in the same run DID complete."
       ;;
     13)
-      _adb_cu_emit refused \
-        "the sandbox settings an earlier install wrote to ~/.claude/settings.json are no longer shipped and were withdrawn (a 'sandbox' key still there is one you added or edited). In the same run the command allowlist was refused — ~/.claude/settings.json holds a 'permissions' block the installer will not merge into. Run ./install.sh in $src to see what is in the way."
+      # `repaired`, like 12: the same run may have moved the clone, and only that reloads the skills.
+      _adb_cu_emit repaired \
+        "the sandbox settings an earlier install wrote to ~/.claude/settings.json are no longer shipped and were withdrawn (a 'sandbox' key still there is one you added or edited). The command allowlist stands refused — ~/.claude/settings.json holds a 'permissions' block the installer will not merge into. Run ./install.sh in $src to see what is in the way."
       ;;
     5)  _adb_cu_emit busy "another 'baseline update' is already running for the install-source." ;;
     20) _adb_cu_emit refused \

@@ -97,11 +97,55 @@ for _pn in '' ' ' '[]' 'null' '{}{}' '{"sandbox":{}}' '{"sandbox":' "$(cat "$PAY
   printf '%s' "$_pn" > "$work/pn.json"
   if adb_claude_settings_ships_nothing "$work/pn.json"; then bad "a payload of '${_pn:0:20}' must NOT read as shipping nothing"; else ok; fi
 done
+printf '{}\0' > "$work/pn.json"
+adb_claude_settings_ships_nothing "$work/pn.json" && bad "a payload with a trailing NUL must NOT read as shipping nothing" || ok
 adb_claude_settings_ships_nothing "$work/no-such-payload" && bad "a missing payload must NOT read as shipping nothing" || ok
 printf '{ \r\n\t}\n' > "$work/pn.json"
 adb_claude_settings_ships_nothing "$work/pn.json" && ok || bad "a reformatted empty object still ships nothing"
 
-# The fixture the write mechanism is tested with keeps the shape the mechanism was decided for.
+# The fixture the write mechanism is tested with keeps the shape v3 shipped, pinned by value: the rows
+# below derive what they expect from it, so a fixture that drifted would carry them with it.
+# The exact leaf set D96 decided. Listed rather than derived: deriving it from the payload would
+# make this assertion true of whatever the payload happens to say, which is not a test.
+want_leaves='["sandbox","enabled"]
+["sandbox","credentials","files"]
+["sandbox","credentials","envVars"]
+["sandbox","network","allowedDomains"]
+["sandbox","excludedCommands"]'
+got_leaves="$(adb_claude_settings_leaves "$PAYLOAD")"
+if [ "$(printf '%s\n' "$got_leaves" | sort)" = "$(printf '%s\n' "$want_leaves" | sort)" ]; then ok
+else bad "the fragment's owned leaves are not D96's set; got: $(printf '%s' "$got_leaves" | tr '\n' ' ')"; fi
+
+# NOT IN IT, and each for a stated reason (D96). A positive key-set check cannot catch an
+# ADDED key, and these two are the ones whose addition would be actively harmful rather than
+# merely unplanned.
+jq -e '.sandbox.filesystem.disabled == null' "$PAYLOAD" >/dev/null 2>&1 && ok \
+  || bad "the fragment must NOT ship sandbox.filesystem.disabled — it turns filesystem isolation OFF (the exact #214 error this issue records)"
+jq -e '.sandbox.network.strictAllowlist == null' "$PAYLOAD" >/dev/null 2>&1 && ok \
+  || bad "the fragment must NOT ship sandbox.network.strictAllowlist — it was not in decision 2's key set and converts the allowlist from pre-allow to deny"
+
+# The credential entries the owner named, in the vendor's ARRAY-of-objects shape (verified against
+# https://code.claude.com/docs/en/sandboxing on 2026-09-03 — one summarised rendering of the same
+# docs described these as an object map, which would be silently ignored).
+jq -e '(.sandbox.credentials.files | type) == "array"' "$PAYLOAD" >/dev/null 2>&1 && ok \
+  || bad "sandbox.credentials.files must be an ARRAY of {path,mode} objects"
+jq -e '(.sandbox.credentials.envVars | type) == "array"' "$PAYLOAD" >/dev/null 2>&1 && ok \
+  || bad "sandbox.credentials.envVars must be an ARRAY of {name,mode} objects"
+jq -e '[.sandbox.credentials.files[].path] | (index("~/.aws") != null) and (index("~/.ssh") != null)' "$PAYLOAD" >/dev/null 2>&1 && ok \
+  || bad "sandbox.credentials.files must deny ~/.aws and ~/.ssh (decision 2)"
+jq -e '[.sandbox.credentials.envVars[].name] | index("GITHUB_TOKEN") != null' "$PAYLOAD" >/dev/null 2>&1 && ok \
+  || bad "sandbox.credentials.envVars must deny GITHUB_TOKEN (decision 2)"
+jq -e '[.sandbox.credentials.files[].mode, .sandbox.credentials.envVars[].mode] | all(. == "deny")' "$PAYLOAD" >/dev/null 2>&1 && ok \
+  || bad "every credential entry must use mode \"deny\" — \"mask\" needs network.tlsTerminate and injectHosts, keys D96 did not ship"
+jq -e '.sandbox.enabled == true' "$PAYLOAD" >/dev/null 2>&1 && ok || bad "sandbox.enabled must be true"
+jq -e '(.sandbox.network.allowedDomains | type) == "array" and (.sandbox.network.allowedDomains | length) > 0' "$PAYLOAD" >/dev/null 2>&1 && ok \
+  || bad "sandbox.network.allowedDomains must be a non-empty array"
+# THE ONE KEY THAT WIDENS, pinned EXACTLY (#462, D129) — an added entry takes another command out of the
+# sandbox, so presence is not enough. Each ends in ` *` because the vendor matches a pattern with no
+# wildcard exactly (verified 2026-10-13, https://code.claude.com/docs/en/settings-reference.md
+# #sandbox-excludedcommands): the `["git","gh"]` the issue first named matched only the bare commands.
+jq -e '.sandbox.excludedCommands == ["git *", "gh *"]' "$PAYLOAD" >/dev/null 2>&1 && ok \
+  || bad "sandbox.excludedCommands must be exactly [\"git *\", \"gh *\"] — the owner decision on #462; anything more takes another command out of the sandbox"
 [ "$(adb_claude_settings_satisfiable | jq -cs .)" = '[["sandbox","excludedCommands"]]' ] && ok \
   || bad "adb_claude_settings_satisfiable must name exactly sandbox.excludedCommands (D129)"
 if jq -e '[.. | select(. == null)] | length == 0' "$PAYLOAD" >/dev/null 2>&1; then ok
@@ -4192,14 +4236,13 @@ if check_block the-withdrawal; then
 # Each home below is brought to its state by the REAL installer carrying v3's fragment, then visited
 # twice by the same clone once its fragment is empty — as a self-heal, which is how an adopter gets it.
 # The first visit must take out what was ours and the second must have nothing to do.
-wsrc="$work/wd-src"; wempty="$work/wd-nobin"; wbin="$work/wd-bin"; mkdir -p "$wempty" "$wbin"
+wsrc="$work/wd-src"; wbin="$work/wd-bin"; mkdir -p "$wbin"
 check_copy_worktree "$ROOT" "$wsrc" >/dev/null 2>&1 && ok || bad "precondition: the clone copy for the withdrawal must succeed"
-for _t in jq git; do ln -s "$(command -v "$_t")" "$wempty/$_t" 2>/dev/null; done
 wcli() { printf '#!/bin/sh\necho "%s"\n' "$1" > "$wbin/claude"; chmod +x "$wbin/claude"; }
 wnote() { adb_claude_settings_withdrawn_note "$1"; }
 wrcpt() { adb_claude_settings_receipt "$1"; }
 winst() { local h="$1"; shift; HOME="$h" PATH="$wbin:$PATH" bash "$wsrc/install.sh" --agent claude --no-hooks --no-permissions "$@" >"$work/wd.log" 2>&1; }
-wpend() { bash -c '. "$1/scripts/lib/common.sh"; eval "$(sed -n "/^adb_settings_pending() {/,/^}/p" "$1/bin/baseline")"
+wpend() { "$BASH" -c '. "$1/scripts/lib/common.sh"; eval "$(sed -n "/^adb_settings_pending() {/,/^}/p" "$1/bin/baseline")"
   HOME="$2"; PATH="$3:$PATH"; r=0; adb_settings_pending "$1" >/dev/null 2>&1 || r=$?; printf "%s" "$r"' _ "$wsrc" "$1" "$wbin"; }
 wv3() { cp "$PAYLOAD" "$wsrc/agents/claude/settings.fragment.json"; }
 wv4() { cp "$SHIPPED" "$wsrc/agents/claude/settings.fragment.json"; }
@@ -4283,7 +4326,7 @@ winst "$WH" --optout-if-recorded; { [ ! -e "$WH/.claude/settings.json" ] && [ ! 
   || bad "a withdrawal over an absent settings.json must drop the record and create nothing"
 wv3; whome link '{"model":"opus"}'; winst "$WH"; wplant skipped-optout
 printf '{"model":"opus"}\n' > "$WH/real.json"; ln -sf "$WH/real.json" "$WH/.claude/settings.json"; wv4
-winst "$WH" --optout-if-recorded; [ -L "$WH/.claude/settings.json" ] && ok || bad "a withdrawal that changes nothing must leave a symlinked settings.json a symlink"
+winst "$WH" --optout-if-recorded; { [ -L "$WH/.claude/settings.json" ] && [ ! -e "$(wrcpt "$WH")" ] && [ "$(cat "$WH/real.json")" = '{"model":"opus"}' ]; } && ok || bad "a withdrawal that changes nothing must leave a symlinked settings.json a symlink"
 
 # NO jq: nothing is withdrawn, the record stays, and the next run with jq finishes it.
 wv3; whome nojq '{"model":"opus"}'; winst "$WH"; wv4
@@ -4291,7 +4334,8 @@ wnj="$work/wd-nojq"; mkdir -p "$wnj"
 while IFS= read -r _t; do
   [ "${_t##*/}" = jq ] || ln -sf "$_t" "$wnj/${_t##*/}" 2>/dev/null
 done < <(find /bin /usr/bin "$(dirname "$BASH")" -maxdepth 1 ! -type d 2>/dev/null)
-HOME="$WH" PATH="$wnj" "$BASH" "$wsrc/install.sh" --agent claude --no-hooks --no-permissions >"$work/wd.log" 2>&1
+HOME="$WH" PATH="$wnj" "$BASH" "$wsrc/install.sh" --agent claude --no-hooks --no-permissions >"$work/wd.log" 2>&1 \
+  && ok || bad "without jq the install is a degraded success, not a failure"
 grep -q 'cannot withdraw the sandbox settings' "$work/wd.log" && ok || bad "without jq the install must say the withdrawal is waiting"
 jq -e '.sandbox.enabled' "$WH/.claude/settings.json" >/dev/null && ok || bad "without jq nothing may be withdrawn"
 wtwice "withdrawal after jq arrives" '{"model":"opus"}'
@@ -4307,16 +4351,26 @@ jq -e '.sandbox.enabled' "$WH/.claude/settings.json" >/dev/null && cmp -s "$work
 wv3; whome badjson '{"model":"opus"}'; winst "$WH"; wv4; printf '{"sandbox":' > "$WH/.claude/settings.json"
 winst "$WH" --optout-if-recorded && bad "an unparseable settings.json must fail the withdrawal" || ok
 [ -e "$(wrcpt "$WH")" ] && ok || bad "...and keep the record"
+[ "$(wpend "$WH")" = 22 ] && ok || bad "a settings.json that does not parse must answer 22 (got $(wpend "$WH"))"
+# A PAYLOAD WITH NO KEY THAT IS NOT THE EMPTY OBJECT is a damaged clone, and takes nothing out.
+for _pn in '{"sandbox":{}}' '{}{}' '[]'; do
+  wv3; whome leafless '{"model":"opus"}'; winst "$WH"; cp "$WH/.claude/settings.json" "$work/wd-before.json"
+  printf '%s' "$_pn" > "$wsrc/agents/claude/settings.fragment.json"
+  winst "$WH" && bad "a leafless payload '$_pn' must refuse the install" || ok
+  cmp -s "$work/wd-before.json" "$WH/.claude/settings.json" && [ -e "$(wrcpt "$WH")" ] && ok || bad "a leafless payload '$_pn' must remove nothing"
+done
+wv3; whome mode '{"model":"opus"}'; chmod 600 "$WH/.claude/settings.json"; winst "$WH"; wv4; winst "$WH"
+[ "$(adb_file_mode "$WH/.claude/settings.json")" = 600 ] && ok || bad "a withdrawal must keep the mode of settings.json"
 wv3; whome dang '{"model":"opus"}'; winst "$WH"; wv4; rm -f "$WH/.claude/settings.json"; ln -s "$WH/nowhere.json" "$WH/.claude/settings.json"
 [ "$(wpend "$WH")" = 22 ] && ok || bad "a settings.json that does not resolve must answer 22 (got $(wpend "$WH"))"
-_pub() { # <mv-fails|publish-fails|rm-fails> — the publication half with one operation stubbed to fail
-  bash -c '. "$1/scripts/lib/common.sh"; OPTOUT_IF_RECORDED=0
+_pub() { # <note-fails|publish-fails|rm-fails> — the publication half with one operation stubbed to fail
+  "$BASH" -c '. "$1/scripts/lib/common.sh"; OPTOUT_IF_RECORDED="$5"; HOME="$(dirname "$2")/pubhome"; mkdir -p "$HOME/.claude"
     for f in _adb_result_field _adb_publish_withdrawal; do eval "$(sed -n "/^${f}() {/,/^}/p" "$1/install.sh")"; done
-    case "$4" in mv-fails) mv() { case "$*" in *.rcpt*) return 1 ;; *) command mv "$@" ;; esac; } ;; publish-fails) adb_publish_json() { return 1; } ;;
+    case "$4" in note-fails) mv() { case "$*" in *.adb-settings-withdrawn*) return 1 ;; *) command mv "$@" ;; esac; } ;; publish-fails) adb_publish_json() { return 1; } ;;
       rm-fails) rm() { case "$*" in *.rcpt) return 1 ;; *) command rm "$@" ;; esac; } ;; esac
     r=0; _adb_publish_withdrawal "{\"settings\":{},\"pruned\":[[\"a\"]],\"kept\":[]}" "$2" "$3" 0 || r=$?; printf "%s" "$r"' \
-    _ "$REAL" "$work/pub.json" "$work/pub.rcpt" "$1" 2>/dev/null | tail -n 1; }
-for _f in mv-fails publish-fails rm-fails; do
+    _ "$REAL" "$work/pub.json" "$work/pub.rcpt" "$1" "${2:-1}" 2>/dev/null | tail -n 1; }
+for _f in note-fails publish-fails rm-fails; do
   printf '{"a":1}' > "$work/pub.json"; printf 'r\n' > "$work/pub.rcpt"
   _pr="$(_pub "$_f")"
   [ "${_pr##*$'\n'}" = 1 ] && [ -e "$work/pub.rcpt" ] && ok || bad "a withdrawal whose $_f must fail and keep the record (got '$_pr')"
@@ -5521,8 +5575,8 @@ if [ "$MUTATION" -eq 1 ]; then
     '{}' '{"sandbox":{"enabled":true}}' \
     'must be exactly one empty object'
   check_row 'a blank or doubled payload authorizes a withdrawal' 'scripts/lib/common.sh' 'the-payload-itself' \
-    '  [ "$body" = '"'{}'"' ]   # ships-nothing-exact' \
-    '  case "$body" in "{}"*|"") ;; *) return 1 ;; esac   # ships-nothing-exact' \
+    '  [ "$body" = 7b7d ]   # ships-nothing-exact' \
+    '  case "$body" in 7b7d*|"") ;; *) return 1 ;; esac   # ships-nothing-exact' \
     'must NOT read as shipping nothing'
   check_row 'a fresh install records an empty policy' 'install.sh' 'the-withdrawal' \
     '      empty|absent) return 0 ;;   # nothing-shipped-nothing-recorded' \
@@ -5559,6 +5613,15 @@ if [ "$MUTATION" -eq 1 ]; then
     '    return 0   # withdraw-pending' \
     '    :   # withdraw-pending' \
     'the withdrawal must be pending'
+  check_row 'a leafless damaged payload reaches the merge' 'install.sh' 'the-withdrawal' \
+    '    return 1   # leafless-payload' '    :   # leafless-payload' \
+    'must remove nothing'
+  check_row 'an unwritable note does not stop the withdrawal' 'install.sh' 'the-withdrawal' \
+    '      return 1   # withdraw-note-unwritable' '      :   # withdraw-note-unwritable' \
+    'must leave the settings as they were'
+  check_row 'an unparseable settings file is scheduled for withdrawal' 'bin/baseline' 'the-withdrawal' \
+    '>/dev/null 2>&1 || return 22 ;;   # withdraw-settings-unparseable' '>/dev/null 2>&1 || : ;;   # withdraw-settings-unparseable' \
+    'a settings.json that does not parse must answer 22'
   check_row 'a damaged record is scheduled for withdrawal' 'bin/baseline' 'the-withdrawal' \
     '    case "$_wrc" in 2[0-9]) return "$_wrc" ;; esac   # withdraw-record-unanswerable' \
     '    :   # withdraw-record-unanswerable' \
@@ -5566,7 +5629,7 @@ if [ "$MUTATION" -eq 1 ]; then
   check_row 'an unresolvable settings file is scheduled for withdrawal' 'bin/baseline' 'the-withdrawal' \
     '      dangling|inaccessible) return 22 ;;   # withdraw-settings-unanswerable' \
     '      __never__) return 22 ;;   # withdraw-settings-unanswerable' \
-    'must answer 22'
+    'that does not resolve must answer 22'
   check_mutation_rows "check-settings-fragment" "$work/mut" "scripts/check-settings-fragment.sh" prepare_root runner 6
 fi
 

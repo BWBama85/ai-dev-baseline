@@ -221,8 +221,8 @@ entry is different: that set is indistinguishable from an `install.sh --no-hooks
 The baseline **no longer ships Claude Code's sandbox** (#661, D163). Earlier releases wrote
 `sandbox.enabled`, read denials on `~/.aws` and `~/.ssh`, a `GITHUB_TOKEN` scrub, a network allowlist
 and `excludedCommands: ["git *", "gh *"]` into `~/.claude/settings.json`. The owner retired them: the
-vendor's `excludedCommands` matches only a plain `git …`/`gh …` call, so a loop, a `$(...)` or a
-library script stayed sandboxed and the framework's own git and gh work kept failing.
+vendor's `excludedCommands` matches a call by its text, so a loop, a `$(...)` or a library script that
+runs `git` or `gh` stayed sandboxed and the framework's own git and gh work kept failing.
 `agents/claude/settings.fragment.json` is now `{}`.
 
 **A fresh install writes nothing here.** It writes no `sandbox` key and no ownership record.
@@ -241,8 +241,9 @@ that is too old or cannot be found, do not delay it. Without `jq` it waits, and 
 is damaged or cannot be read is left alone, withdraws nothing, and fails the run by name.
 
 A withdrawal during an automatic update is reported at the **next** session that can say it:
-`baseline update` exits **12** and names any key you had edited (**13** when the same run also refused
-the [command allowlist](#command-allowlist)). `--no-sandbox` is still accepted, and does nothing.
+`baseline update` exits **12** and names any key you had edited (**13** while the
+[command allowlist](#command-allowlist) also stands refused). The session-start line says it happened;
+a `sandbox` key still in the file is one you added or edited. `--no-sandbox` is still accepted, and does nothing.
 
 To keep a sandbox, configure it yourself: put your own `sandbox` block in `~/.claude/settings.json`
 after the withdrawal. The installer never touches a key it has no record of writing.
@@ -251,8 +252,8 @@ after the withdrawal. The installer never touches a key it has no record of writ
 
 Then the framework's dispatches and its GitHub calls meet it, and they fail closed and say so.
 
-**Cross-model roles need an unsandboxed session.** On macOS neither `codex` nor `agy` can start inside
-Claude Code's sandbox (#505, D132; Linux and WSL2 are untested). Observed 2026-10-15 on macOS 26.6.2
+**Cross-model roles may need an unsandboxed session.** On macOS neither `codex` nor `agy` could start
+inside the configuration earlier releases shipped (#505, D132; Linux and WSL2 are untested). Observed 2026-10-15 on macOS 26.6.2
 with Claude Code 2.1.300, codex-cli 0.162.1 and agy 1.2.7 and 1.3.6:
 
 - **`codex exec` exits 1** with `Error: failed to initialize in-process app-server client:
@@ -269,7 +270,8 @@ approval policy.
 **`git` and `gh` inside it fail in ways that look like something else.** `gh` can fail TLS
 verification under Seatbelt (`x509: OSStatus -26276`), and `gh auth status` then reports `The token in
 keyring is invalid`: GitHub never saw the token, so do not re-authenticate. `git` over SSH is refused
-at the sandbox's proxy. Excluding `git *` and `gh *` covers only calls of exactly that text.
+at the sandbox's proxy. Excluding `git *` and `gh *` covers calls whose every command matches, and
+never a script that runs them internally.
 
 ### Command allowlist
 
@@ -415,7 +417,7 @@ tries again; update Claude Code. The audit below evaluates nothing there either 
 
 When your settings hold a `permissions` block the install will not merge into — `permissions.allow`
 is not a list of strings, say — the allowlist is refused whole. `./install.sh` names what is in the
-way; a `baseline update` whose heal ends that way exits 11, and the session-start update reports it
+way; a `baseline update` whose heal ends that way exits 11 (13 when it also reports a sandbox withdrawal), and the session-start update reports it
 once instead of staying silent. `--no-permissions` records an opt-out that
 `baseline update` keeps honouring; it does not take out entries an earlier install added, which
 `./uninstall.sh` does.

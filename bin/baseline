@@ -82,7 +82,7 @@
 # It exits 11 when its heal left the command allowlist REFUSED (#288): the installer would not
 # merge into the `permissions` already in settings.json, so no allow entry was written.
 # It exits 12 when the sandbox settings an earlier install wrote were WITHDRAWN (D163), by this run or
-# by one that could not report it, and 13 when its heal also left the command allowlist refused.
+# by one that could not report it, and 13 when the command allowlist also stands refused.
 # It exits 21 when the install is HELD ahead of the newest release (`--check` reports that as 20),
 # so the currency trigger can tell a held install from a clone that needs attention, and 40 on an
 # integrity refusal, as `--check` does.
@@ -326,26 +326,39 @@ adb_settings_downgraded_now() {
 # Report, once, that an unattended install WITHDREW the settings an earlier one wrote (D163). Read from
 # the note the installer leaves, not inferred from this run: the update that crosses into the release
 # that withdraws them runs the PREVIOUS release's copy of this script, which knows nothing about it, so
-# the next run is the one that can say so.
+# the next run is the one that can say so. The note is CLAIMED by a rename before it is read, so two
+# runs cannot both report it and a newer note is never deleted unread.
 # Usage: adb_settings_withdrawn_report
-# Returns: 0 reported (on stderr), and the note is gone; 1 there was none to report
+# Returns: 0 reported on stderr, and the note is gone; 1 there was none. A note that cannot be claimed
+#          or read ends the run (1), named, and is left for the next one.
 adb_settings_withdrawn_report() {
-  local note kept; note="$(adb_claude_settings_withdrawn_note "$HOME")"
-  [ -f "$note" ] && [ ! -L "$note" ] || return 1
-  kept="$(sed -n 's/^kept //p' "$note" 2>/dev/null | head -1)"
-  echo "baseline: the sandbox settings an earlier install wrote to ~/.claude/settings.json are no longer shipped, and were withdrawn." >&2
-  if [ -n "$kept" ]; then
-    echo "          You had edited these, so they are still there and yours to keep or remove: $kept" >&2
+  local note claim body withdrawn kept
+  note="$(adb_claude_settings_withdrawn_note "$HOME")"; claim="$note.claim.$$"
+  [ -e "$note" ] || [ -L "$note" ] || return 1
+  if [ ! -f "$note" ] || [ -L "$note" ] || ! body="$(cat "$note" 2>/dev/null)" || ! mv -f "$note" "$claim" 2>/dev/null; then
+    echo "baseline: $note could not be read and taken, so the sandbox withdrawal it records cannot be reported. Repair or remove it." >&2
+    exit 1   # withdrawn-note-unusable
   fi
-  rm -f "$note" || echo "baseline: $note could not be removed — remove it, or this is reported again." >&2
+  body="$(cat "$claim" 2>/dev/null)" || body=""
+  rm -f "$claim"
+  case "$body" in
+    "withdrawn "*$'\n'"kept"*) ;;   # withdrawn-note-shape
+    *) echo "baseline: the note about a sandbox withdrawal was damaged and has been removed; look at the 'sandbox' block in ~/.claude/settings.json." >&2
+       return 1 ;;
+  esac
+  withdrawn="${body%%$'\n'*}"; withdrawn="${withdrawn#withdrawn}"; withdrawn="${withdrawn# }"
+  kept="${body#*$'\n'}"; kept="${kept#kept}"; kept="${kept# }"
+  echo "baseline: the sandbox settings an earlier install wrote to ~/.claude/settings.json are no longer shipped." >&2
+  [ -z "$withdrawn" ] || echo "          Withdrawn: $withdrawn" >&2
+  [ -z "$kept" ] || echo "          You had edited these, so they are still there and yours to keep or remove: $kept" >&2
   return 0
 }
 
-# The exit code of a run that reported a withdrawal: 13 when its heal also left the command allowlist
-# refused, else 12. Each is said once only, so neither may hide the other.
-# Usage: adb_settings_withdrawn_exit <allowlist-receipt-sig-before>
+# The exit code of a run that reported a withdrawal: 13 while the command allowlist stands refused,
+# else 12. Asked of the record as it stands, not of this run: a note may be reported a run late, and
+# the run that refused the allowlist beside it could not say so either.
 adb_settings_withdrawn_exit() {
-  if adb_permissions_heal_refused "$HOME" "$1"; then exit 13; fi
+  [ "$(adb_permissions_disposition "$(adb_permissions_receipt "$HOME")" 2>/dev/null)" != skipped-blocked ] || exit 13
   exit 12
 }
 
@@ -496,12 +509,16 @@ adb_settings_pending() {
     case "$(adb_settings_doc_state "$receipt")" in
       absent|empty) return 1 ;;   # withdrawn-is-current
     esac
-    command -v jq >/dev/null 2>&1 || return 1   # withdraw-no-jq
+    if ! command -v jq >/dev/null 2>&1; then
+      echo "baseline: the sandbox settings an earlier install wrote are no longer shipped, but taking them out needs jq. Install it and re-run 'baseline update'." >&2
+      return 1   # withdraw-no-jq
+    fi
     local _wrc=0
     _adb_claude_settings_rows_complete "$receipt" "$payload" || _wrc=$?
     case "$_wrc" in 2[0-9]) return "$_wrc" ;; esac   # withdraw-record-unanswerable
     case "$(adb_settings_doc_state "$HOME/.claude/settings.json")" in
       dangling|inaccessible) return 22 ;;   # withdraw-settings-unanswerable
+      present) jq -es 'length == 1 and (.[0] | type == "object")' "$HOME/.claude/settings.json" >/dev/null 2>&1 || return 22 ;;   # withdraw-settings-unparseable
     esac
     return 0   # withdraw-pending
   fi
@@ -922,6 +939,7 @@ _bl_current_arm() {
     esac
     SETTINGS_ROWS_BEFORE="$(adb_settings_row_count)" || { adb_settings_unreadable_record 20; exit 1; }   # row-count-before-current
     SETTINGS_SIG_BEFORE="$(adb_settings_receipt_sig)"   # sig-before-current
+    SETTINGS_DOC_BEFORE="$(adb_sha256 "$HOME/.claude/settings.json" 2>/dev/null || printf none)"
     # ...and the command allowlist is pending on the same terms (#288): a version skip the CLI has
     # since cleared, or a payload a pull changed without moving a link.
     PERMISSIONS_PENDING=0; adb_permissions_pending "$SRC"; PPRC=$?
@@ -935,7 +953,7 @@ _bl_current_arm() {
               exit 1 ;;   # allowlist-pending-unanswerable
     esac
     if [ "$LINKS_OK" -eq 1 ] && [ "$SETTINGS_PENDING" -eq 0 ] && [ "$PERMISSIONS_PENDING" -eq 0 ]; then
-      if adb_settings_withdrawn_report; then exit 12; fi   # withdrawn-reported-late
+      if adb_settings_withdrawn_report; then adb_settings_withdrawn_exit; fi   # withdrawn-reported-late
       echo "baseline: all installed links resolve — nothing to do."
       exit 0
     fi
@@ -989,7 +1007,7 @@ _bl_current_arm() {
     }
     if adb_settings_withdrawn_report; then
       [ "$LINKS_OK" -eq 1 ] || echo "baseline: repaired the installed links." >&2
-      adb_settings_withdrawn_exit "$PERM_RCPT_BEFORE"
+      adb_settings_withdrawn_exit
     fi
     # THE ALLOWLIST CAME BACK REFUSED (#288). Nothing of it was applied, and the SessionStart caller
     # discards the line that says so, so the refusal chooses the code — after the sandbox's own two.
@@ -1012,9 +1030,9 @@ _bl_current_arm() {
           fi
           exit 8 ;;
         none)
-          # The record is gone and it had nothing left to take out: an opt-out or a skip that never
-          # owned a key, or keys somebody had already removed.
-          if [ "$PERM_CHANGED" -eq 0 ]; then
+          # The record is gone and nothing was taken out: an opt-out or a skip that never owned a key,
+          # or keys somebody had already removed. Said only when settings.json is what it was.
+          if [ "$(adb_sha256 "$HOME/.claude/settings.json" 2>/dev/null || printf none)" = "$SETTINGS_DOC_BEFORE" ]; then
             echo "baseline: removed the record of the retired sandbox settings; no link or setting was changed."
             exit 8   # withdrawn-nothing-owned
           fi ;;
@@ -1071,7 +1089,7 @@ _bl_after_move() {
       fi
       if adb_settings_withdrawn_report; then
         echo "baseline: the clone WAS updated and every link resolves." >&2
-        adb_settings_withdrawn_exit "$BEHIND_PERM_RCPT_BEFORE"
+        adb_settings_withdrawn_exit
       fi
       if adb_permissions_heal_refused "$HOME" "$BEHIND_PERM_RCPT_BEFORE"; then
         echo "baseline: the clone WAS updated and every link resolves; only the command allowlist was refused." >&2
