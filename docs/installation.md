@@ -227,30 +227,32 @@ runs `git` or `gh` stayed sandboxed and the framework's own git and gh work kept
 
 **A fresh install writes nothing here.** It writes no `sandbox` key and no ownership record.
 
-**An install that has those keys loses them on its next `baseline update` or `./install.sh`.** What
+**An install that recorded those keys loses them on its next `baseline update` or `./install.sh`.** What
 goes is what the record at `~/.claude/.adb-settings-owned` lists:
 
 | In your `settings.json` | What happens |
 |---|---|
 | A key an earlier install wrote, still holding the value it wrote | **Removed**, with any object that install created for it and that is now empty. |
 | A key it wrote that you have edited | **Kept**, and named. It is yours from here on. |
-| A key of your own (your `excludedCommands`, `filesystem.allowWrite`, an empty `{"sandbox": {}}`) | Untouched. |
+| A key the record does not list (your `excludedCommands`, `filesystem.allowWrite`, an empty `{"sandbox": {}}`) | Untouched. |
 
 Then the record is deleted. Every install is withdrawn alike. A recorded `--no-sandbox`, and a CLI
 that is too old or cannot be found, do not delay it. Without `jq` it waits, and says so. A record that
 is damaged or cannot be read is left alone, withdraws nothing, and fails the run by name.
 
-A withdrawal during an automatic update is reported at the **next** session that can say it:
-`baseline update` exits **12** and names any key you had edited (**13** while the
-[command allowlist](#command-allowlist) also stands refused). The session-start line says it happened;
-a `sandbox` key still in the file is one you added or edited. `--no-sandbox` is still accepted, and does nothing.
+A withdrawal made by an automatic update is reported once: `baseline update` exits **12**, and the
+session start says so. A run that has something else to report, a refused
+[command allowlist](#command-allowlist) for one, reports that and leaves this for the next run.
+A `sandbox` key still in the file afterwards is yours; run `./install.sh` yourself instead of waiting
+for the update to see each key named. `--no-sandbox` is still accepted, and does nothing.
 
 To keep a sandbox, configure it yourself: put your own `sandbox` block in `~/.claude/settings.json`
 after the withdrawal. The installer never touches a key it has no record of writing.
 
 #### If you turn the sandbox on yourself
 
-Then the framework's dispatches and its GitHub calls meet it, and they fail closed and say so.
+Then the framework's dispatches and its GitHub calls may run inside it. One that the OS refuses there
+is reported as that, not as an agent or GitHub error.
 
 **Cross-model roles may need an unsandboxed session.** On macOS neither `codex` nor `agy` could start
 inside the configuration earlier releases shipped (#505, D132; Linux and WSL2 are untested). Observed 2026-10-15 on macOS 26.6.2
@@ -269,9 +271,10 @@ approval policy.
 
 **`git` and `gh` inside it fail in ways that look like something else.** `gh` can fail TLS
 verification under Seatbelt (`x509: OSStatus -26276`), and `gh auth status` then reports `The token in
-keyring is invalid`: GitHub never saw the token, so do not re-authenticate. `git` over SSH is refused
-at the sandbox's proxy. Excluding `git *` and `gh *` covers calls whose every command matches, and
-never a script that runs them internally.
+keyring is invalid`: GitHub never saw the token, so do not re-authenticate. `git` over SSH was refused
+at the sandbox's proxy on the macOS machines tested. Excluding `git *` and `gh *` covers some calls and
+not others, by the vendor's matching rules (https://code.claude.com/docs/en/sandboxing), and never a
+script that runs them internally.
 
 ### Command allowlist
 
@@ -417,7 +420,7 @@ tries again; update Claude Code. The audit below evaluates nothing there either 
 
 When your settings hold a `permissions` block the install will not merge into — `permissions.allow`
 is not a list of strings, say — the allowlist is refused whole. `./install.sh` names what is in the
-way; a `baseline update` whose heal ends that way exits 11 (13 when it also reports a sandbox withdrawal), and the session-start update reports it
+way; a `baseline update` whose heal ends that way exits 11, and the session-start update reports it
 once instead of staying silent. `--no-permissions` records an opt-out that
 `baseline update` keeps honouring; it does not take out entries an earlier install added, which
 `./uninstall.sh` does.

@@ -313,7 +313,7 @@ unwire_settings() {
   # so such a path read as "no receipt, nothing to remove": the outer script went on to print
   # `Uninstalled` with every sandbox key still applied, and the node also stops a later installer
   # from publishing a replacement receipt, so no future run can clean up either. (PR review)
-  # A withdrawal nobody has been told about yet goes with the install that made it (D163).
+  # The marker of a withdrawal nobody has been told about yet goes with the install that made it (D163).
   if [ "$ours" = "1" ] && ! rm -f "$(adb_claude_settings_withdrawn_note "$HOME")"; then
     adb_info "  ERROR  could not remove $(adb_claude_settings_withdrawn_note "$HOME") — remove it by hand and re-run."
     return 1

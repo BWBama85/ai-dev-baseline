@@ -953,7 +953,8 @@ adb_settings_lock_drop() {
 # Usage: adb_claude_settings_payload <repo-root>
 adb_claude_settings_payload() { printf '%s/agents/claude/settings.fragment.json' "$1"; }
 
-# The note an unattended withdrawal leaves for the next `baseline update` to report once (D163).
+# The marker an unattended withdrawal leaves for a later `baseline update` to report once (D163). It
+# has no contents: that it exists is the whole message.
 # Usage: adb_claude_settings_withdrawn_note [home]
 adb_claude_settings_withdrawn_note() { printf '%s/.claude/.adb-settings-withdrawn' "${1:-${HOME:-/root}}"; }
 
@@ -966,7 +967,7 @@ adb_claude_settings_ships_nothing() {
   local body
   [ -f "$1" ] && [ -r "$1" ] || return 1
   # Through od, because a command substitution drops a NUL; the two bytes wanted plus one more decide.
-  body="$(LC_ALL=C tr -d ' \t\r\n' < "$1" | LC_ALL=C head -c 3 | LC_ALL=C od -An -tx1 | tr -d ' \n')"
+  body="$(set -o pipefail; LC_ALL=C tr -d ' \t\r\n' < "$1" | LC_ALL=C head -c 3 | LC_ALL=C od -An -tx1 | tr -d ' \n')" || return 1
   [ "$body" = 7b7d ]   # ships-nothing-exact
 }
 

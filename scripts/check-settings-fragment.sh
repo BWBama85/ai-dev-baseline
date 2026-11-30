@@ -146,6 +146,7 @@ jq -e '(.sandbox.network.allowedDomains | type) == "array" and (.sandbox.network
 # #sandbox-excludedcommands): the `["git","gh"]` the issue first named matched only the bare commands.
 jq -e '.sandbox.excludedCommands == ["git *", "gh *"]' "$PAYLOAD" >/dev/null 2>&1 && ok \
   || bad "sandbox.excludedCommands must be exactly [\"git *\", \"gh *\"] — the owner decision on #462; anything more takes another command out of the sandbox"
+[ "$(jq -cS . "$PAYLOAD" | cksum)" = "1992818895 368" ] && ok || bad "the fixture fragment must be exactly what v3 shipped"
 [ "$(adb_claude_settings_satisfiable | jq -cs .)" = '[["sandbox","excludedCommands"]]' ] && ok \
   || bad "adb_claude_settings_satisfiable must name exactly sandbox.excludedCommands (D129)"
 if jq -e '[.. | select(. == null)] | length == 0' "$PAYLOAD" >/dev/null 2>&1; then ok
@@ -4272,7 +4273,8 @@ for _d in installed skipped-optout skipped-below-floor skipped-unprobeable; do
   for _v in "9.9.9 (Claude Code)" "2.1.100 (Claude Code)" "no version"; do
     wv3; wcli "9.9.9 (Claude Code)"; whome d '{"model":"opus"}'; winst "$WH" || bad "precondition: the v3 install must succeed"
     jq -e '.sandbox.enabled' "$WH/.claude/settings.json" >/dev/null 2>&1 && ok || bad "precondition: v3 must have written the sandbox"
-    wplant "$_d"; wcli "$_v"; wv4
+    wplant "$_d"; [ "$(adb_claude_settings_disposition "$(wrcpt "$WH")")" = "$_d" ] && ok || bad "precondition: the record must read '$_d'"
+    wcli "$_v"; wv4
     wtwice "withdrawal from '$_d' with a CLI answering '$_v'" '{"model":"opus"}'
   done
 done
@@ -4295,7 +4297,7 @@ jq '.sandbox.network.allowedDomains += ["example.com"] | .sandbox.autoAllowBashI
 wantmix="$(jq -c 'del(.sandbox.enabled, .sandbox.credentials)' "$work/mix.json")"
 wv4; winst "$WH" --optout-if-recorded
 grep -q 'KEPT.*sandbox.network.allowedDomains' "$work/wd.log" && ok || bad "a withdrawal must NAME the key it kept because the operator edited it"
-grep -q '^kept sandbox.network.allowedDomains$' "$(wnote "$WH")" && ok || bad "...and the note must carry that name to the next update"
+{ [ -f "$(wnote "$WH")" ] && [ ! -s "$(wnote "$WH")" ]; } && ok || bad "...and leave the marker, which holds nothing"
 [ "$(jq -cS . "$WH/.claude/settings.json")" = "$(printf '%s' "$wantmix" | jq -cS .)" ] && ok \
   || bad "a withdrawal must take out exactly the unchanged leaves; got $(jq -c . "$WH/.claude/settings.json")"
 [ ! -e "$(wrcpt "$WH")" ] && ok || bad "...and the record goes with them"
@@ -4330,14 +4332,14 @@ winst "$WH" --optout-if-recorded; { [ -L "$WH/.claude/settings.json" ] && [ ! -e
 
 # NO jq: nothing is withdrawn, the record stays, and the next run with jq finishes it.
 wv3; whome nojq '{"model":"opus"}'; winst "$WH"; wv4
-wnj="$work/wd-nojq"; mkdir -p "$wnj"
-while IFS= read -r _t; do
-  [ "${_t##*/}" = jq ] || ln -sf "$_t" "$wnj/${_t##*/}" 2>/dev/null
-done < <(find /bin /usr/bin "$(dirname "$BASH")" -maxdepth 1 ! -type d 2>/dev/null)
+wnj="$work/wd-nojq"; check_mirror_without jq "$wnj" && ok || bad "precondition: a PATH without jq"
 HOME="$WH" PATH="$wnj" "$BASH" "$wsrc/install.sh" --agent claude --no-hooks --no-permissions >"$work/wd.log" 2>&1 \
   && ok || bad "without jq the install is a degraded success, not a failure"
 grep -q 'cannot withdraw the sandbox settings' "$work/wd.log" && ok || bad "without jq the install must say the withdrawal is waiting"
 jq -e '.sandbox.enabled' "$WH/.claude/settings.json" >/dev/null && ok || bad "without jq nothing may be withdrawn"
+_wkeep="$WH"; whome freshnj; HOME="$WH" PATH="$wnj" "$BASH" "$wsrc/install.sh" --agent claude --no-hooks --no-permissions >"$work/wd.log" 2>&1
+grep -qi sandbox "$work/wd.log" && bad "a fresh install without jq has nothing to say about sandbox settings" || ok
+WH="$_wkeep"
 wtwice "withdrawal after jq arrives" '{"model":"opus"}'
 
 # FAILURES KEEP THE RECORD. A damaged one is refused by name; a record that cannot be removed, or a
@@ -4363,17 +4365,18 @@ wv3; whome mode '{"model":"opus"}'; chmod 600 "$WH/.claude/settings.json"; winst
 [ "$(adb_file_mode "$WH/.claude/settings.json")" = 600 ] && ok || bad "a withdrawal must keep the mode of settings.json"
 wv3; whome dang '{"model":"opus"}'; winst "$WH"; wv4; rm -f "$WH/.claude/settings.json"; ln -s "$WH/nowhere.json" "$WH/.claude/settings.json"
 [ "$(wpend "$WH")" = 22 ] && ok || bad "a settings.json that does not resolve must answer 22 (got $(wpend "$WH"))"
-_pub() { # <note-fails|publish-fails|rm-fails> — the publication half with one operation stubbed to fail
-  "$BASH" -c '. "$1/scripts/lib/common.sh"; OPTOUT_IF_RECORDED="$5"; HOME="$(dirname "$2")/pubhome"; mkdir -p "$HOME/.claude"
+_pub() { # <publish-fails|rm-fails> — the publication half with one operation stubbed to fail
+  "$BASH" -c '. "$1/scripts/lib/common.sh"; OPTOUT_IF_RECORDED=1; HOME="$(dirname "$2")/pubhome"; rm -rf "$HOME"; mkdir -p "$HOME/.claude"
     for f in _adb_result_field _adb_publish_withdrawal; do eval "$(sed -n "/^${f}() {/,/^}/p" "$1/install.sh")"; done
-    case "$4" in note-fails) mv() { case "$*" in *.adb-settings-withdrawn*) return 1 ;; *) command mv "$@" ;; esac; } ;; publish-fails) adb_publish_json() { return 1; } ;;
+    case "$4" in publish-fails) adb_publish_json() { return 1; } ;;
       rm-fails) rm() { case "$*" in *.rcpt) return 1 ;; *) command rm "$@" ;; esac; } ;; esac
     r=0; _adb_publish_withdrawal "{\"settings\":{},\"pruned\":[[\"a\"]],\"kept\":[]}" "$2" "$3" 0 || r=$?; printf "%s" "$r"' \
-    _ "$REAL" "$work/pub.json" "$work/pub.rcpt" "$1" "${2:-1}" 2>/dev/null | tail -n 1; }
-for _f in note-fails publish-fails rm-fails; do
+    _ "$REAL" "$work/pub.json" "$work/pub.rcpt" "$1" 2>/dev/null | tail -n 1; }
+for _f in publish-fails rm-fails; do
   printf '{"a":1}' > "$work/pub.json"; printf 'r\n' > "$work/pub.rcpt"
   _pr="$(_pub "$_f")"
   [ "${_pr##*$'\n'}" = 1 ] && [ -e "$work/pub.rcpt" ] && ok || bad "a withdrawal whose $_f must fail and keep the record (got '$_pr')"
+  [ ! -e "$work/pubhome/.claude/.adb-settings-withdrawn" ] && ok || bad "a withdrawal whose $_f must leave no marker: it did not finish"
   [ "$_f" = rm-fails ] || { [ "$(cat "$work/pub.json")" = '{"a":1}' ] && ok || bad "a withdrawal whose $_f must leave the settings as they were"; }
 done
 printf '{"a":1}' > "$work/pub.json"; printf 'r\n' > "$work/pub.rcpt"
@@ -5581,7 +5584,7 @@ if [ "$MUTATION" -eq 1 ]; then
   check_row 'a fresh install records an empty policy' 'install.sh' 'the-withdrawal' \
     '      empty|absent) return 0 ;;   # nothing-shipped-nothing-recorded' \
     '      empty) return 0 ;;   # nothing-shipped-nothing-recorded' \
-    'a second visit must'
+    'has nothing to say about sandbox settings'
   check_row 'a recorded --no-sandbox stops the withdrawal' 'install.sh' 'the-withdrawal' \
     '  if [ "$withdraw" -eq 0 ] && [ "$WIRE_SETTINGS" -eq 0 ]; then' \
     '  if [ "$WIRE_SETTINGS" -eq 0 ]; then' \
@@ -5616,9 +5619,6 @@ if [ "$MUTATION" -eq 1 ]; then
   check_row 'a leafless damaged payload reaches the merge' 'install.sh' 'the-withdrawal' \
     '    return 1   # leafless-payload' '    :   # leafless-payload' \
     'must remove nothing'
-  check_row 'an unwritable note does not stop the withdrawal' 'install.sh' 'the-withdrawal' \
-    '      return 1   # withdraw-note-unwritable' '      :   # withdraw-note-unwritable' \
-    'must leave the settings as they were'
   check_row 'an unparseable settings file is scheduled for withdrawal' 'bin/baseline' 'the-withdrawal' \
     '>/dev/null 2>&1 || return 22 ;;   # withdraw-settings-unparseable' '>/dev/null 2>&1 || : ;;   # withdraw-settings-unparseable' \
     'a settings.json that does not parse must answer 22'

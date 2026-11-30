@@ -12,12 +12,13 @@ only by a release it upgrades to. These entries are the notes for both.
 ### Removed
 
 - **The Claude Code sandbox is no longer shipped, and earlier installs lose it (#661).** The next
-  `baseline update` or `./install.sh` removes every `sandbox` key an earlier release wrote that still
-  holds the value it wrote, whatever the recorded `--no-sandbox` choice or the CLI's version. A key it
-  wrote that you edited stays and is named; a key of your own is untouched. A fresh install writes no `sandbox` key and no record.
-  `baseline update` exits 12 once after an unattended withdrawal (13 while the command
-  allowlist also stands refused), and the session start says so. `--no-sandbox` is accepted and does nothing. The command
-  allowlist no longer depends on the sandbox step.
+  `baseline update` or `./install.sh` removes every `sandbox` key the install's record lists that still
+  holds the value recorded for it, whatever the recorded `--no-sandbox` choice or the CLI's version. A
+  recorded key you edited stays and is named; a key the record does not list is untouched. A fresh
+  install writes no `sandbox` key and no record. A withdrawal by an automatic update is reported once,
+  as `baseline update` exit 12. `--no-sandbox` is accepted and does nothing. `./install.sh` writes the
+  command allowlist even when the sandbox step fails. Entries below that describe the sandbox settings
+  being written or refused describe releases before this one.
 
 ### Added
 

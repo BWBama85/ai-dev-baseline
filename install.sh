@@ -899,9 +899,9 @@ _adb_wire_settings_locked() {
 # its recorded value, and the containers that emptied. What is left is to publish that document, when
 # it changed at all, and to delete the record.
 #
-# NOTE, THEN SETTINGS, THEN RECORD. A run killed at any point leaves the record, so the next run
-# finishes: it finds the keys gone and deletes it, and the note already says what happened. The record
-# is never moved aside first — a run killed then would leave live keys nothing records.
+# SETTINGS FIRST, RECORD SECOND. A run killed between the two leaves the record, so the next run
+# finishes: it finds the keys gone and deletes it. The record is never moved aside first — a run
+# killed then would leave live keys nothing records.
 # Usage: _adb_publish_withdrawal <merge-result> <settings> <receipt> <merged-against-a-synthetic-{}>
 _adb_publish_withdrawal() {
   local result="$1" settings="$2" receipt="$3" used_synth="$4"
@@ -926,19 +926,7 @@ _adb_publish_withdrawal() {
     *) adb_info "  WARN   the withdrawal could not be compared with ~/.claude/settings.json — sandbox settings NOT withdrawn."
        return 1 ;;   # withdraw-compare-unanswerable
   esac
-  adb_settings_lock_defer_signals   # transaction: the note + withdrawn settings + record removal
-  # UNATTENDED RUNS LEAVE A NOTE, because nobody sees the lines below: the session-start update drops
-  # this output, and the update that brings this release in is the previous release's own copy.
-  if [ "${OPTOUT_IF_RECORDED:-0}" -eq 1 ] && { [ "$changed" -eq 1 ] || [ -n "$kept" ]; }; then   # withdraw-note
-    note="$(adb_claude_settings_withdrawn_note "$HOME")"
-    if ! { printf 'withdrawn %s\nkept %s\n' "$pruned" "$kept" > "$note.$$" && mv -f "$note.$$" "$note"; } 2>/dev/null; then
-      rm -f "$note.$$" 2>/dev/null
-      adb_info "  WARN   could not write $note, which is what tells the next session about a withdrawal —"
-      adb_info "         sandbox settings NOT withdrawn. Fix that and re-run."
-      adb_settings_lock_resume_signals
-      return 1   # withdraw-note-unwritable
-    fi
-  fi
+  adb_settings_lock_defer_signals   # transaction: withdrawn settings + record removal
   if [ "$changed" -eq 1 ]; then
     stage="$(mktemp "$settings.adb.XXXXXX" 2>/dev/null)" || stage=""
     if [ -z "$stage" ] || ! printf '%s' "$result" | jq '.settings' > "$stage" || [ ! -s "$stage" ] \
@@ -956,6 +944,14 @@ _adb_publish_withdrawal() {
     adb_info "  WARN   the ownership record $receipt could not be deleted. Remove it by hand."
     adb_settings_lock_resume_signals
     return 1   # withdraw-record-kept
+  fi
+  # UNATTENDED RUNS LEAVE A MARKER, because nobody sees the lines above: the session-start update drops
+  # this output, and the update that brings this release in is the previous release's own copy. Best
+  # effort, and only once the withdrawal is done: a marker that cannot be written costs a message.
+  if [ "${OPTOUT_IF_RECORDED:-0}" -eq 1 ] && { [ "$changed" -eq 1 ] || [ -n "$kept" ]; }; then   # withdraw-note
+    note="$(adb_claude_settings_withdrawn_note "$HOME")"
+    [ -e "$note" ] || [ -L "$note" ] || ( umask 077; set -C; : > "$note" ) 2>/dev/null \
+      || adb_info "  WARN   could not write $note, so the next session will not be told about this withdrawal."
   fi
   adb_settings_lock_resume_signals
   return 0
@@ -1733,6 +1729,8 @@ if [ "$(adb_update_channel 2>/dev/null)" = release ] && git -C "$REPO" rev-parse
     _adb_rel_agents=""; _adb_rel_flags=""
     for _adb_a in "${AGENTS[@]}"; do _adb_rel_agents="$_adb_rel_agents --agent $(adb_display_value "$_adb_a")"; done
     [ "$WIRE_HOOKS" -eq 0 ] && _adb_rel_flags="$_adb_rel_flags --no-hooks"
+    # Forwarded although it does nothing here: the release that command checks out may still honour it.
+    [ "$WIRE_SETTINGS" -eq 0 ] && _adb_rel_flags="$_adb_rel_flags --no-sandbox"
     [ "$WIRE_PERMISSIONS" -eq 0 ] && _adb_rel_flags="$_adb_rel_flags --no-permissions"
     while IFS= read -r _adb_h; do
       [ -n "$_adb_h" ] && _adb_rel_flags="$_adb_rel_flags --skip-hook $(adb_display_value "$_adb_h")"

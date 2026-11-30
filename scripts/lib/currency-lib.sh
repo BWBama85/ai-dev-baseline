@@ -420,7 +420,7 @@ CU_DIGEST
       # and the visit relinquished them without applying any policy key. Something changed — the
       # ownership record — so this is not `silent`; no link and no setting was repaired, so it is
       # not the plain `repaired` line either, and saying so is the whole point of the distinct code.
-      _adb_cu_emit repaired "relinquished stale sandbox ownership rows; no link or setting was changed."
+      _adb_cu_emit repaired "updated or removed the sandbox ownership record; no link was changed."
       ;;
     9)
       # The CLI stopped clearing the version floor, or stopped being probeable, while the keys it
@@ -452,12 +452,7 @@ CU_DIGEST
       ;;
     12)
       _adb_cu_emit repaired \
-        "the sandbox settings an earlier install wrote to ~/.claude/settings.json are no longer shipped and were withdrawn. A 'sandbox' key still there is one you added or edited: keep it or remove it. Any clone update or link repair in the same run DID complete."
-      ;;
-    13)
-      # `repaired`, like 12: the same run may have moved the clone, and only that reloads the skills.
-      _adb_cu_emit repaired \
-        "the sandbox settings an earlier install wrote to ~/.claude/settings.json are no longer shipped and were withdrawn (a 'sandbox' key still there is one you added or edited). The command allowlist stands refused — ~/.claude/settings.json holds a 'permissions' block the installer will not merge into. Run ./install.sh in $src to see what is in the way."
+        "the sandbox settings are no longer shipped, and an update took back the ones it could prove it had written to ~/.claude/settings.json. A 'sandbox' key still there is yours to keep or remove. Any clone update or link repair in the same run DID complete."
       ;;
     5)  _adb_cu_emit busy "another 'baseline update' is already running for the install-source." ;;
     20) _adb_cu_emit refused \
