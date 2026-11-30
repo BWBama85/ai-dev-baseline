@@ -4351,6 +4351,9 @@ wv3; whome dmg '{"model":"opus"}'; winst "$WH"; wv4
 grep -v 'sandbox","enabled"' "$(wrcpt "$WH")" > "$work/wd-dmg" && cp "$work/wd-dmg" "$(wrcpt "$WH")"
 [ "$("$BASH" -c '. "$1/scripts/lib/common.sh"; eval "$(sed -n "/^adb_settings_pending() {/,/^}/p" "$1/bin/baseline")"; HOME="$2"; PATH="$3"; r=0; adb_settings_pending "$1" >/dev/null 2>&1 || r=$?; printf "%s" "$r"' _ "$wsrc" "$WH" "$wnj")" = 23 ] && ok \
   || bad "a record short of its own count must answer 23 without jq too"
+sed 's/^payload .*/payload -/' "$(wrcpt "$WH")" | sed "/^leaves /s/[0-9][0-9]*/$(grep -c "^leaf$ADB_TAB" "$work/wd-dmg")/" > "$work/wd-nodig" && cp "$work/wd-nodig" "$(wrcpt "$WH")"
+[ "$(wpend "$WH")" = 21 ] && ok || bad "an installed record with no digest must answer 21, not a withdrawal (got $(wpend "$WH"))"
+cp "$work/wd-dmg" "$(wrcpt "$WH")"
 [ "$(wpend "$WH")" = 23 ] && ok || bad "a record short of its own count must answer 23, not a withdrawal (got $(wpend "$WH"))"
 winst "$WH" --optout-if-recorded && bad "a damaged record must fail the install" || ok
 jq -e '.sandbox.enabled' "$WH/.claude/settings.json" >/dev/null && cmp -s "$work/wd-dmg" "$(wrcpt "$WH")" && ok \
@@ -5644,7 +5647,7 @@ if [ "$MUTATION" -eq 1 ]; then
   check_row 'a damaged record is scheduled for withdrawal' 'bin/baseline' 'the-withdrawal' \
     '    case "$_wrc" in 2[0-9]) return "$_wrc" ;; esac   # withdraw-record-unanswerable' \
     '    :   # withdraw-record-unanswerable' \
-    'must answer 23, not a withdrawal'
+    'an installed record with no digest must answer 21'
   check_row 'an unresolvable settings file is scheduled for withdrawal' 'bin/baseline' 'the-withdrawal' \
     '      dangling|inaccessible) return 22 ;;   # withdraw-settings-unanswerable' \
     '      __never__) return 22 ;;   # withdraw-settings-unanswerable' \
