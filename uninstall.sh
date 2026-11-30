@@ -314,7 +314,8 @@ unwire_settings() {
   # `Uninstalled` with every sandbox key still applied, and the node also stops a later installer
   # from publishing a replacement receipt, so no future run can clean up either. (PR review)
   # The marker of a withdrawal nobody has been told about yet goes with the install that made it (D163).
-  if [ "$ours" = "1" ] && ! rm -f "$(adb_claude_settings_withdrawn_note "$HOME")"; then
+  if [ "$ours" = "1" ] && adb_claude_settings_withdrawn_marker "$(adb_claude_settings_withdrawn_note "$HOME")" \
+     && ! rm -f "$(adb_claude_settings_withdrawn_note "$HOME")"; then
     adb_info "  ERROR  could not remove $(adb_claude_settings_withdrawn_note "$HOME") — remove it by hand and re-run."
     return 1
   fi

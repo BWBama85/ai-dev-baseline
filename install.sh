@@ -950,7 +950,7 @@ _adb_publish_withdrawal() {
   # effort, and only once the withdrawal is done: a marker that cannot be written costs a message.
   if [ "${OPTOUT_IF_RECORDED:-0}" -eq 1 ] && { [ "$changed" -eq 1 ] || [ -n "$kept" ]; }; then   # withdraw-note
     note="$(adb_claude_settings_withdrawn_note "$HOME")"
-    [ -e "$note" ] || [ -L "$note" ] || ( umask 077; set -C; : > "$note" ) 2>/dev/null \
+    adb_claude_settings_withdrawn_marker "$note" || ( umask 077; set -C; : > "$note" ) 2>/dev/null \
       || adb_info "  WARN   could not write $note, so the next session will not be told about this withdrawal."
   fi
   adb_settings_lock_resume_signals

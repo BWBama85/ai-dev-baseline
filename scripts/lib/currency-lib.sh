@@ -452,7 +452,7 @@ CU_DIGEST
       ;;
     12)
       _adb_cu_emit repaired \
-        "the sandbox settings are no longer shipped, and an update took back the ones it could prove it had written to ~/.claude/settings.json. A 'sandbox' key still there is yours to keep or remove. Any clone update or link repair in the same run DID complete."
+        "the sandbox settings are no longer shipped, and an update took back the ones it could prove it had written to ~/.claude/settings.json. A 'sandbox' key still there is yours to keep or remove."
       ;;
     5)  _adb_cu_emit busy "another 'baseline update' is already running for the install-source." ;;
     20) _adb_cu_emit refused \

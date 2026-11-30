@@ -238,11 +238,12 @@ goes is what the record at `~/.claude/.adb-settings-owned` lists:
 
 Then the record is deleted. Every install is withdrawn alike. A recorded `--no-sandbox`, and a CLI
 that is too old or cannot be found, do not delay it. Without `jq` it waits, and says so. A record that
-is damaged or cannot be read is left alone, withdraws nothing, and fails the run by name.
+cannot be read, or that disagrees with its own row count, is left alone, withdraws nothing, and fails
+the run by name.
 
 A withdrawal made by an automatic update is reported once: `baseline update` exits **12**, and the
-session start says so. A run that has something else to report, a refused
-[command allowlist](#command-allowlist) for one, reports that and leaves this for the next run.
+session start says so. A run that has something else to report (a clone update, a repaired link, a refused
+[command allowlist](#command-allowlist)) reports that and leaves this for the next run.
 A `sandbox` key still in the file afterwards is yours; run `./install.sh` yourself instead of waiting
 for the update to see each key named. `--no-sandbox` is still accepted, and does nothing.
 
@@ -331,7 +332,7 @@ be as narrow as the words before its `*`:
   (CLI 2.1.322, 2026-11-11: no log line separates a rule match from a classifier decision, and the
   decision times did not order the cases). A rule whose effect is unknown is not shipped. It would
   also approve a script by path, which is only as narrow as that script is unwritable. These calls
-  run as they did.
+  go through the ordinary permission flow.
 - **`codex` and `agy`.** They are reached through `role-dispatch.sh`, never as that text.
 - **`baseline update`, `baseline release`, `baseline repo apply`, `agent-init --force`.**
 

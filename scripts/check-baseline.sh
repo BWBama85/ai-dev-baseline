@@ -1076,7 +1076,7 @@ for _d in installed skipped-optout skipped-unprobeable; do
   rupdate "$h"
   eq "$RRC" "12" "withdrawal ($_d) → update exits 12"
   has "$RERR" "no longer shipped" "withdrawal ($_d) → ...and says so"
-  jq -e '.sandbox == null' "$h/.claude/settings.json" >/dev/null && ok || bad "withdrawal ($_d) → the keys are gone"
+  jq -e 'has("sandbox") | not' "$h/.claude/settings.json" >/dev/null && ok || bad "withdrawal ($_d) → the keys are gone"
   rupdate "$h"
   eq "$RRC" "0" "withdrawal ($_d) → the next update is nothing to do"
   hasnt "$RERR" "no longer shipped" "withdrawal ($_d) → ...and repeats nothing"
@@ -1105,6 +1105,19 @@ rupdate "$h"
 eq "$RRC" "11" "a withdrawal beside a refused allowlist → the refusal first (11)"
 rupdate "$h"; eq "$RRC" "12" "...and the withdrawal on the next run (12)"
 rupdate "$h"; eq "$RRC" "0" "...and neither is repeated"
+# The marker is a zero-byte regular file; anything else at its path is neither reported nor deleted.
+printf 'mine\n' > "$h/.claude/.adb-settings-withdrawn"; rupdate "$h"
+eq "$RRC|$(cat "$h/.claude/.adb-settings-withdrawn")" "0|mine" "a file of the operator's at the marker's path → left alone, nothing reported"
+( cd "$rsrc" && renv "$h" ./uninstall.sh --agent claude ) >/dev/null 2>&1
+eq "$(cat "$h/.claude/.adb-settings-withdrawn")" "mine" "...and by uninstall too"
+# A run that repaired a link says that (6) and keeps the marker for the next.
+rhome wd-link --agent claude; h="$RH"; wplant "$h"; rm -f "$h/.claude/skills/cleanup"
+rupdate "$h"; eq "$RRC" "6" "a withdrawal beside a repaired link → the repair first (6)"
+rupdate "$h"; eq "$RRC" "12" "...and the withdrawal on the next run (12)"
+wplant "$h"; : > "$h/.claude/.adb-settings-withdrawn"; chmod a-w "$h/.claude"
+renv "$h" bash -c '. "$1/scripts/lib/common.sh"; SRC="$1"; eval "$(sed -n "/^adb_settings_withdrawn_report() {/,/^}/p" "$1/bin/baseline")"; adb_settings_withdrawn_report; exit 7' _ "$rsrc" >/dev/null 2>&1
+eq "$?" "1" "a marker that cannot be removed fails the run"
+chmod u+w "$h/.claude"
 
 # THE MIXED SET, END TO END (#444): one hook entry removed by hand AND a hook shipped since the last
 # install — no entry, no link, no receipt line. `baseline update` alone must end with the new hook

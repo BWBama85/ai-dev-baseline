@@ -958,6 +958,10 @@ adb_claude_settings_payload() { printf '%s/agents/claude/settings.fragment.json'
 # Usage: adb_claude_settings_withdrawn_note [home]
 adb_claude_settings_withdrawn_note() { printf '%s/.claude/.adb-settings-withdrawn' "${1:-${HOME:-/root}}"; }
 
+# Is <path> that marker — a zero-byte regular file? Anything else there is not ours to report or delete.
+# Usage: adb_claude_settings_withdrawn_marker <path>
+adb_claude_settings_withdrawn_marker() { [ -f "$1" ] && [ ! -L "$1" ] && [ ! -s "$1" ]; }
+
 # Does <payload> ship NOTHING — is it exactly one empty JSON object (D163)? Asked of the bytes, so it
 # needs no jq, and it is strict on purpose: the answer authorizes withdrawing every key an earlier
 # install wrote, and an empty, blank, malformed or doubled payload is a damaged clone, not a policy.

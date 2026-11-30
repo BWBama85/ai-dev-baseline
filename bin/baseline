@@ -281,6 +281,7 @@ adb_hooks_wired() { [ "$(adb_claude_hooks_state "$HOME/.claude/settings.json")" 
 # Returns: 0 when this run should report a downgrade rather than a reconciliation
 adb_settings_downgraded_now() {
   [ "${1:-0}" -eq 1 ] || return 1   # downgrade-count-free
+  adb_claude_settings_ships_nothing "$(adb_claude_settings_payload "${SRC:-}")" && return 1   # downgrade-nothing-shipped
   # THE READ IS CHECKED, and a failed one ends the run loud. Substituted straight into the `case`,
   # a receipt the just-finished heal published but this process cannot READ (a directory default
   # ACL permits the rename and denies the read) became the empty string and "not downgraded" — so
@@ -334,8 +335,12 @@ adb_settings_downgraded_now() {
 adb_settings_withdrawn_report() {
   local note; note="$(adb_claude_settings_withdrawn_note "$HOME")"
   adb_agent_ours claude "$SRC" || return 1
-  { [ -f "$note" ] && [ ! -L "$note" ]; } || return 1   # withdrawn-marker
-  unlink "$note" 2>/dev/null || return 1   # withdrawn-claim
+  adb_claude_settings_withdrawn_marker "$note" || return 1   # withdrawn-marker
+  if ! unlink "$note" 2>/dev/null; then
+    [ -e "$note" ] || return 1   # another run claimed it
+    echo "baseline: $note records a sandbox withdrawal nobody has been told about, and could not be removed. Remove it by hand." >&2
+    exit 1   # withdrawn-claim
+  fi
   echo "baseline: the sandbox settings are no longer shipped, and an update took back the ones it could prove it had written to ~/.claude/settings.json." >&2
   if command -v jq >/dev/null 2>&1 && jq -e 'type == "object" and has("sandbox")' "$HOME/.claude/settings.json" >/dev/null 2>&1; then
     echo "          A 'sandbox' key is still there. It is yours to keep or remove." >&2
@@ -392,6 +397,7 @@ adb_settings_receipt_sig() {
 
 adb_settings_refused_now() {
   [ "${1:-0}" -eq 1 ] || return 1
+  adb_claude_settings_ships_nothing "$(adb_claude_settings_payload "${SRC:-}")" && return 1   # refused-nothing-shipped
   # The same read, the same failure, and exit 7 lost the same way — see adb_settings_downgraded_now.
   local _rd _rdrc
   _rd="$(adb_claude_settings_disposition "$(adb_claude_settings_receipt "$HOME")" 2>/dev/null)"; _rdrc=$?
@@ -990,10 +996,8 @@ _bl_current_arm() {
       [ "$LINKS_OK" -eq 1 ] || echo "baseline: repaired the installed links." >&2
       exit 11   # allowlist-refused-current
     fi
-    if adb_settings_withdrawn_report; then
-      [ "$LINKS_OK" -eq 1 ] || echo "baseline: repaired the installed links." >&2
-      exit 12
-    fi
+    # ...only when no link was repaired: that is exit 6's to say, and the marker keeps for the next run.
+    if [ "$LINKS_OK" -eq 1 ] && adb_settings_withdrawn_report; then exit 12; fi   # withdrawn-reported
     if [ "$SETTINGS_PENDING" -eq 1 ] && [ "$LINKS_OK" -eq 1 ]; then
       case "$(adb_claude_settings_disposition "$(adb_claude_settings_receipt "$HOME")" 2>/dev/null)" in
         skipped-optout|skipped-below-floor|skipped-unprobeable)
@@ -1069,10 +1073,6 @@ _bl_after_move() {
       if adb_permissions_heal_refused "$HOME" "$BEHIND_PERM_RCPT_BEFORE"; then
         echo "baseline: the clone WAS updated and every link resolves; only the command allowlist was refused." >&2
         exit 11   # allowlist-refused-behind
-      fi
-      if adb_settings_withdrawn_report; then
-        echo "baseline: the clone WAS updated and every link resolves." >&2
-        exit 12
       fi
       echo "baseline: update complete."
       exit 0
