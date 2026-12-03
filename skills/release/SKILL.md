@@ -41,8 +41,9 @@ In this order, since each can change the answer to the next:
 - **Waiting pull requests.** Look at the open ones. One that has passed every review and was
   meant for this release is merged first, the way `/implement` step 6 merges. Name any you leave
   out.
-- **A sound default branch.** Fetch. CI on the default branch's newest commit has passed; where
-  the project has no CI, run its check on that commit. Red: stop here. A release is not cut from
+- **A sound default branch.** Fetch. CI on the default branch's newest commit has passed. Where
+  no CI runs for that commit (a project without CI, or one whose CI runs on pull requests only),
+  run the project's check on it. Red: stop here. A release is not cut from
   a red branch, and fixing it is a task for `/implement`.
 - **The last release** is the newest version tag in the project's own scheme that is reachable
   from the default branch. Its existing tags show the scheme (`v1.2.3`, or `1.2.3` with no
@@ -103,7 +104,7 @@ that pull request. Otherwise:
     choosing the version afresh and not the one you were given. In step 4 the given-up version's
     number and changelog entry become the new version's: the changelog never lists a release
     that did not happen.
-- Wait for the commit's CI to pass, or run the project's check on it where there is no CI.
+- Wait for the commit's CI to pass, or run the project's check on it where no CI runs for it.
 - Tag it and push the tag, nothing else:
 
   ```bash
