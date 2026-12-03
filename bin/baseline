@@ -919,7 +919,7 @@ project_line() {
   if grep -q 'baseline:start' "$top/AGENTS.md" 2>/dev/null &&
      { [ "$top/CLAUDE.md" -ef "$top/AGENTS.md" ] || grep -qE '^@AGENTS\.md[[:space:]]*$' "$top/CLAUDE.md" 2>/dev/null; }; then
     # A release that adds a line to the block finds the projects that do not have it yet.
-    for want in Check Reviewers Versions Merge "PR review"; do
+    for want in Check Reviewers Versions Merge "PR review" Release; do
       ( cd "$top" && project_block ) | grep -q "^- $want:" || missing="$missing, $want"
     done
     if [ -z "$missing" ]; then echo "ok       project $top: set up"

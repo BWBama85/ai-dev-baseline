@@ -26,7 +26,7 @@ machine and every project uses. README.md says what it does for a user.
 |---|---|
 | `rules/baseline.md` | The rules loaded in every session of every project |
 | `rules/lessons.md` | Lessons that hold in every project; loaded by Claude and shown to reviewers |
-| `skills/<name>/SKILL.md` | `/plan`, `/implement`, `/peer-review`, `/adopt` |
+| `skills/<name>/SKILL.md` | `/plan`, `/implement`, `/peer-review`, `/adopt`, `/release` |
 | `prompts/review.md`, `prompts/reply.schema.json` | What a reviewer is told, and the shape of its reply |
 | `reviewers/<name>` | One adapter per reviewer: `codex`, `gemini` |
 | `bin/baseline` | `ready`, `review`, `approved`, `pr`, `answer`, `update`, `doctor` |
@@ -42,8 +42,11 @@ The majority rule counts however many reviewers there are.
 
 ## Releasing
 
-Installs follow the newest `v*` tag, not `main`. To release: bump `VERSION` and add the
-`CHANGELOG.md` entry in a pull request, merge it, tag the merge commit `vX.Y.Z`, push the tag.
+Installs follow the newest `v*` tag that has no hyphen, not `main`: that tag is what "a new
+release" means, and every project picks it up the next time work starts there. `/release` cuts
+one (`Release: tag` in the block below): it bumps `VERSION` and adds the `CHANGELOG.md` entry in
+a pull request, and tags the merge commit once that has merged. A tag with a hyphen
+(`v4.1.0-rc.1`) is a pre-release that no install follows.
 An issue titled `lesson: ...` is a lesson some project found that holds everywhere: fold it into
 `rules/lessons.md` in the next release.
 
@@ -55,6 +58,7 @@ An issue titled `lesson: ...` is a lesson some project found that holds everywhe
 - Versions: latest stable
 - Merge: manual
 - PR review: codex
+- Release: tag
 
 ### Lessons
 
@@ -68,5 +72,5 @@ An issue titled `lesson: ...` is a lesson some project found that holds everywhe
 - A reviewer's files and the copy it reads live outside the repository and apart from the other reviewers': its CLI loads instruction files from the directories above it, and can read what sits beside its prompt.
 - A claim about Claude Code or a reviewer CLI ("a trailing ` *` matches the bare command") is settled by a headless probe, not by argument.
 - Read-only means every tool, not the filesystem alone: a reviewer CLI started with the owner's config carries connectors that write to outside services. Ask it for its tool list when its launch flags change.
-- Review: do not flag a setup or a sequence nobody has: a remote not named `origin`, a default branch that is neither `main` nor `master`, a git directory that turns read-only in the middle of a run, another person pushing to or rearranging a stack between two commands, a rebase backwards. A finding needs a way to reach the failure from the documented workflow.
+- Review: do not flag a setup or a sequence nobody has: a remote not named `origin`, a default branch that is neither `main` nor `master`, a git directory that turns read-only in the middle of a run, another person pushing to or rearranging a stack between two commands, a rebase backwards, a run killed between two of its own commands. A finding needs a way to reach the failure from the documented workflow.
 <!-- baseline:end -->
