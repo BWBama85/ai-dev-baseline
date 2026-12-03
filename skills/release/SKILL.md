@@ -58,7 +58,8 @@ In this order, since each can change the answer to the next:
 ## 3. Choose the version
 
 - With nothing between the last release and the candidate, there is nothing to release: say so
-  and stop.
+  and stop. The one exception is a release that was tagged and then cut short, which the last
+  paragraph of step 7 finishes.
 - Use the version you were given, or decide one in the project's scheme from what changed,
   reading the merged pull requests and the diff, not only titles: something that breaks a
   user's setup or data is a major version, new behaviour is a minor one, fixes alone are a
@@ -91,9 +92,13 @@ that pull request. Otherwise:
   nothing to prepare. Fetch, so that the commit is here, and confirm it is on the default branch
   (`git merge-base --is-ancestor <commit> origin/<default>`).
 - Read again what it holds beyond the last release, as in step 2: that is this release,
-  including anything that merged while it was being prepared. If the version or the notes no
-  longer fit it, do not tag. That version is given up, which costs nothing since it has no tag:
-  start again at step 2 and prepare a release with the version that fits.
+  including anything that merged while it was being prepared.
+  - The version still fits it: go on. Notes that miss something are no reason to stop, since
+    step 6 writes the published notes from what this commit holds; complete the changelog file
+    afterwards through an ordinary change.
+  - The version no longer fits it (a breaking change landed under a patch number): do not tag.
+    That version is given up, which costs nothing since it has no tag. Start again at step 2,
+    choosing the version afresh and not the one you were given.
 - Wait for the commit's CI to pass, or run the project's check on it where there is no CI.
 - Tag it and push the tag, nothing else:
 
@@ -113,7 +118,8 @@ that pull request. Otherwise:
 ## 6. Publish it
 
 - Where the host has releases, publish this one from the tag. Its notes are the changelog entry,
-  or, where the project keeps no changelog, the merged pull requests since the last release. On
+  completed with anything step 5 found that it misses, or, where the project keeps no
+  changelog, the merged pull requests since the last release. On
   GitHub: `gh release create vX.Y.Z --verify-tag --title vX.Y.Z --notes-file <file>`
   (`--generate-notes` in place of the file where there is no changelog), with `--prerelease`
   for a pre-release, so that it is not shown as the latest release.

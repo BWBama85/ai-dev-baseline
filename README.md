@@ -188,7 +188,8 @@ keeps its own procedure in its own repository. `/adopt` records it as `see <file
 exactly as it is.
 
 The baseline is released the same way. "A new release" of it is a `v*` tag with no hyphen on
-this repository, and each install moves to the newest one the next time work starts.
+this repository, and each install moves to the newest one when work next starts on its machine
+(`baseline ready`), after any review in flight there has finished.
 
 ## Current by default
 
