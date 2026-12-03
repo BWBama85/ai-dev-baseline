@@ -663,10 +663,14 @@ pr_reviewer_of() {
 
 # The pull-request reviewer of the project in the current directory. The block on the remote's
 # default branch decides when it has one, so that a change cannot switch off its own reviewer.
+# Where that block has no such line yet (the change that adds it), the working tree's block does.
 project_pr_reviewer() {
-  local ref
-  ref=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null) || ref=""
-  { { [ -n "$ref" ] && project_block "$ref"; } || project_block || true; } | pr_reviewer_of
+  local top ref line
+  top=$(git rev-parse --show-toplevel 2>/dev/null) || return 0
+  ref=$(git -C "$top" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null) || ref=""
+  line=$(cd "$top" && { { [ -n "$ref" ] && project_block "$ref" | grep -m 1 '^- PR review:'; } ||
+                        project_block | grep -m 1 '^- PR review:'; }) || line=""
+  printf '%s\n' "$line" | pr_reviewer_of
 }
 
 # Codex on GitHub keeps one comment on a pull request and edits it in place. The comment carries
@@ -712,7 +716,7 @@ codex_threads() {
 }
 
 cmd_pr() {
-  local n="" again=0 who top note pull head="" state draft line when st asked="" asked_at="" start now failures=0 limit poll grace threads
+  local n="" again=0 who top note pull head="" state draft line when st asked="" asked_at="" start now failures=0 ok limit poll grace threads
   while [ $# -gt 0 ]; do
     case "$1" in
       --again) again=1; shift ;;
@@ -743,30 +747,33 @@ cmd_pr() {
     if pull=$(gh api "repos/{owner}/{repo}/pulls/$n" --jq '"\(.state) \(.draft) \(.head.sha)"' 2>/dev/null) &&
        read -r state draft head <<<"$pull" && [ -n "${head:-}" ] &&
        line=$(codex_state "$n" "$head" 2>/dev/null) && [ -n "$line" ]; then
-      failures=0
       [ "$state" = open ] || die "pull request $n is $state, so there is nothing to wait for"
       [ "$draft" = false ] || die "pull request $n is a draft, which $who does not review. Mark it ready: gh pr ready $n"
       when=${line%% *}; st=${line#* }
       if [ "$(sed -n 1p "$note" 2>/dev/null)" = "$head" ]; then asked=$head; asked_at=$(sed -n 2p "$note"); else asked=""; asked_at=""; fi
       # A verdict from before the review that was asked for is the old one, still on display.
-      if [ -n "$asked" ] && { [ "$st" = pass ] || [ "$st" = findings ]; } && [ "$when" \< "$asked_at" ]; then st=running; fi
+      if [ -n "$asked" ] && { [ "$st" = pass ] || [ "$st" = findings ]; } && ! [ "$when" \> "$asked_at" ]; then st=running; fi
       now=$(( $(date +%s) - start ))
+      ok=1
       if [ -z "$asked" ] && { [ "$again" -eq 1 ] || [ "$st" = stale ] || { [ "$st" = none ] && [ "$now" -ge "$grace" ]; }; }; then
         if asked_at=$(gh api "repos/{owner}/{repo}/issues/$n/comments" -f body='@codex review' --jq .created_at 2>/dev/null) && [ -n "$asked_at" ]; then
           printf '%s\n%s\n' "$head" "$asked_at" > "$note"
           echo "baseline pr: asked $who to review $head"
         else
-          failures=$((failures + 1))
+          # A request that is refused counts with the reads that fail: three in a row end the wait.
+          ok=0; failures=$((failures + 1))
         fi
         st=running
       fi
+      [ "$ok" -eq 0 ] || failures=0
       case "$st" in
         pass)
           printf 'baseline pr: PASS. %s passed commit %s of pull request %s.\n' "$who" "$head" "$n"; return 0 ;;
         findings)
           printf 'baseline pr: pull request %s, commit %s\n\n== %s: FINDINGS\n' "$n" "$head" "$who"
-          threads=$(codex_threads "$n" 2>/dev/null) || threads=""
-          if [ -n "$threads" ]; then printf '%s\n' "$threads"
+          if ! threads=$(codex_threads "$n" 2>/dev/null); then
+            printf '   Its review threads could not be listed just now. Read them on the pull request (gh pr view %s --comments), or run this again.\n' "$n"
+          elif [ -n "$threads" ]; then printf '%s\n' "$threads"
           else printf '   No open review thread carries them: read its newest comment on the pull request (gh pr view %s --comments).\n' "$n"; fi
           printf '\n== result: FAIL\n   Fix a finding and take the fix through the review again, or reply to it and resolve it with\n   baseline answer <thread-id> <reply-file>. Then run baseline pr %s again, with --again if no commit changed.\n' "$n"
           return 1 ;;
@@ -774,7 +781,7 @@ cmd_pr() {
     else
       failures=$((failures + 1))
     fi
-    [ "$failures" -lt 3 ] || { printf 'baseline pr: FAIL. GitHub could not be read three times in a row (gh auth status; gh pr view %s).\n' "$n"; return 2; }
+    [ "$failures" -lt 3 ] || { printf 'baseline pr: FAIL. GitHub refused or could not be reached three times in a row (gh auth status; gh pr view %s).\n' "$n"; return 2; }
     if [ $(( $(date +%s) - start )) -ge "$limit" ]; then
       printf 'baseline pr: FAIL. %s gave no verdict on commit %s within %ss.\n   Check that it reviews this repository, then run the same command again.\n' "$who" "${head:-?}" "$limit"
       return 2

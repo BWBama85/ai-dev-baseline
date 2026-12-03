@@ -87,9 +87,10 @@ changed after the pass: commit it and start a new review, as `/peer-review` step
   resolves.
 - If the project has CI, wait for its result. Red is diagnosed and fixed, and a fix goes back
   through step 5.
-- The pull request has a reviewer of its own when the block says `PR review: codex`. It reviews
-  on the host, and it decides too. Wait for its verdict with exactly this call, as a background
-  task, and act when it finishes:
+- The pull request may have a reviewer of its own: `PR review: codex` in the block. It reviews
+  on the host, and it decides too. Run exactly this call for every pull request, as a background
+  task, and act when it finishes. It waits for the verdict, and passes at once where the project
+  names no such reviewer:
 
   ```bash
   ~/.claude/baseline/bin/baseline pr <number>
