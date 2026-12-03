@@ -29,7 +29,7 @@ machine and every project uses. README.md says what it does for a user.
 | `skills/<name>/SKILL.md` | `/implement`, `/peer-review`, `/adopt` |
 | `prompts/review.md`, `prompts/reply.schema.json` | What a reviewer is told, and the shape of its reply |
 | `reviewers/<name>` | One adapter per reviewer: `codex`, `gemini` |
-| `bin/baseline` | `ready`, `review`, `update`, `doctor` |
+| `bin/baseline` | `ready`, `review`, `approved`, `update`, `doctor` |
 | `hooks/session-start.sh` | Calls `baseline update`, throttled |
 | `install.sh`, `uninstall.sh` | Links and settings entries, and their removal |
 | `test.sh` | Every test |

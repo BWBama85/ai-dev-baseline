@@ -28,7 +28,8 @@ you ──▶ Claude: ready ▶ understand ▶ build ▶ check ──▶ Codex �
    it. It is dropped only when a majority of all agents says it is not an issue: two of three
    today, six of ten with nine reviewers. Otherwise Claude fixes it.
 5. **Until every reviewer passes.** There is no round limit and nothing ships with a finding
-   open. Later rounds show the reviewers what changed since the last one.
+   open. Later rounds show the reviewers what changed since the last one. A pass is for one exact
+   tree, and `baseline approved` confirms the commit being shipped is that tree.
 6. **Claude learns**, and so do the reviewers (see "Learning").
 
 The outcome of a review is `PASS` or `FAIL`. A reviewer that gives an unusable reply is asked
@@ -44,15 +45,15 @@ like any other failure. It is never counted as a pass.
 | `/implement` | `~/.claude/skills/implement` | A task, from request to merged change |
 | `/peer-review` | `~/.claude/skills/peer-review` | The review loop and the learning step, usable alone |
 | `/adopt` | `~/.claude/skills/adopt` | Sets a project up |
-| `baseline` | `~/.claude/baseline/bin/baseline` | `ready`, `review`, `update`, `doctor` |
+| `baseline` | `~/.claude/baseline/bin/baseline` | `ready`, `review`, `approved`, `update`, `doctor` |
 | Settings | `~/.claude/settings.json` | One update hook, and the entries that let `baseline` run with no prompt |
 
 The files are symlinks into one clone of this repository. Nothing is installed for Codex or
 Gemini: they are handed a prompt when a review runs.
 
 **No prompts.** The reviewers' CLIs cannot start inside Claude Code's Bash sandbox. The installer
-therefore adds `baseline ready|review|doctor` to `sandbox.excludedCommands` and to
-`permissions.allow`, so those three commands run outside the sandbox without asking, in default
+therefore adds `baseline ready|review|approved|doctor` to `sandbox.excludedCommands` and to
+`permissions.allow`, so those four commands run outside the sandbox without asking, in default
 and in auto mode. Nothing else is opened up.
 
 The baseline cannot pre-approve a project's own commands (its check, `git push`, the host's CLI),

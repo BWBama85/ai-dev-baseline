@@ -292,7 +292,11 @@ t "codex runs read-only"                has "$STUB/codex.args" "--sandbox read-o
 t "codex runs without the owner's config, apps or plugins" has "$STUB/codex.args" "--ignore-user-config --disable apps --disable plugins"
 t "but with the owner's choice of model" has "$STUB/codex.args" 'model="owner-model-9"'
 t "and reasoning effort"                has "$STUB/codex.args" 'model_reasoning_effort="high"'
-t "and not a model from a profile"      not has "$STUB/codex.args" "not-this-one"
+cp "$HOME/.codex/config.toml" "$T/codex-config.keep"
+printf '  [profiles.other]\nmodel = "not-this-one"\n' > "$HOME/.codex/config.toml"
+fresh; review --task "$T/task"
+t "a model set only inside a profile is not passed on" not has "$STUB/codex.args" "not-this-one"
+cp "$T/codex-config.keep" "$HOME/.codex/config.toml"
 t "gemini is denied its MCP tools"      has "$STUB/agy.args" 'mcp(*)'
 t "codex is held to the reply schema"   has "$STUB/codex.args" "--output-schema"
 t "gemini is denied the shell"          has "$STUB/agy.args" 'command(*)'
@@ -333,6 +337,14 @@ t "the reviewers were told what the author says is fixed" has "$STUB/codex.promp
 t "by id"                               has "$STUB/agy.prompt" "- R1-codex-1"
 t "and were shown what changed since the last round" sh -c 'sed -n "/BEGIN DELTA/,/END DELTA/p" "$1" | grep -qF "+four"' _ "$STUB/codex.prompt"
 t "it says which round passed"          has "$T/review.out" "PASS (round 2, every reviewer)"
+approved() { ( cd "$PROJ" && "$BASELINE" approved ) > "$T/approved.out" 2>&1; }
+t "it names the approved tree"          has "$T/review.out" "approved tree: "
+t "uncommitted work is not approved: exit 1" rc_is 1 approved
+git -C "$PROJ" commit -q -am "what was reviewed"
+t "the commit of exactly what passed is approved" approved
+echo "one more line" >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "an edit after the pass"
+t "a commit that differs from what passed is not: exit 1" rc_is 1 approved
+t "and it says to review again"         has "$T/approved.out" "Run a new review"
 
 fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
 echo "R1-codex-1: the task asks for exactly this" > "$T/disputes"
@@ -561,6 +573,8 @@ PROJ=$SOLO; echo '@AGENTS.md.local' > "$SOLO/CLAUDE.md"; ready
 t "a CLAUDE.md that imports some other file needs a refresh" has "$T/ready.out" "NOT SET UP as this release expects"
 git -C "$SOLO" rm -q -f CLAUDE.md; ready
 t "and so does a block with no CLAUDE.md at all" has "$T/ready.out" "NOT SET UP as this release expects"
+ln -s AGENTS.md "$SOLO/CLAUDE.md"; ready
+t "a CLAUDE.md that is a link to AGENTS.md is set up" has "$T/ready.out" "solo: set up"
 PROJ=$PROJ_KEEP
 jq '.permissions.defaultMode = "default"' "$S" > "$T/settings.tmp" && cat "$T/settings.tmp" > "$S"
 t "ready refuses a permission mode that can prompt: exit 1" rc_is 1 ready

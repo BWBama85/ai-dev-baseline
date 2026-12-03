@@ -18,7 +18,8 @@ one thing: Claude builds, the reviewers decide, and what the review teaches is k
   that cannot be used is asked for again. The result is PASS or FAIL.
 - Consensus: a finding the author disputes is ruled on by every reviewer and is dropped only when
   a majority of all agents says it is not an issue. Rounds continue until every reviewer passes;
-  there is no round limit.
+  there is no round limit. A pass names the exact tree it covers, and `baseline approved` checks
+  the commit being shipped against it.
 - `baseline ready`, run before new work: moves the install to the newest release, proves each
   reviewer with a real question (again whenever a reviewer's CLI changes version), and says
   whether the project is set up.

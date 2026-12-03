@@ -32,46 +32,40 @@ Run it as a background task and act when it finishes. Do not poll it. In a repos
 remote whose default branch is not `main` or `master`, add `--base <that branch>` to the first
 round.
 
-- **Exit 0, `PASS`**: every reviewer passed. Go to step 4.
+- **Exit 0, `PASS`**: every reviewer passed this exact tree. Go to step 4.
 - **Exit 1, `FAIL`**: findings, each with an id such as `R1-codex-2`. Go to step 3.
 - **Exit 2, `FAIL`**: a reviewer could not answer even after three attempts, and nothing was
   recorded. This is a fault to fix, not a result. Run `~/.claude/baseline/bin/baseline doctor
   --probe`, do what it names, and run the same review command again. Only a cause you cannot act
   on (signing in to an account, an exhausted quota) goes to the owner, with the exact command.
 
-## 3. Handle the findings
+## 3. Handle the findings, and learn as you go
 
 The reviewers decide whether the change passes. For each finding:
 
 - **You agree.** Fix it, and look for the same mistake elsewhere in the change and fix that too.
-  Where a test, a lint rule, a type or an assertion can catch this class of mistake, add it now,
-  with the fix, so that the reviewers see it in the next round.
+  Then make it hard to repeat, in the same commit. Where a test, a lint rule, a type or an
+  assertion can catch this class of mistake, add it. Where none can, and the same kind of mistake
+  could happen in this project again, add one line under `### Lessons` in the project's baseline
+  block: the rule for the class of mistake, not the story of this one ("Escape user input in
+  every `$wpdb` query", not "the search form had an injection bug"). A one-off slip with no
+  general rule teaches nothing: write nothing.
 - **You believe it is wrong, or outside the task.** Do not change the code. Add a line
   `ID: your reason` to a disputes file. In the next round every reviewer rules on it, including
   the one who did not raise it. You count as one vote for "not an issue". It is dropped only when
   a majority of all agents says so (two of three with two reviewers); otherwise it comes back
   `UPHELD`, and then you fix it. An upheld finding cannot be disputed again.
+- **A finding the majority dropped** was a reviewer's mistake. If the same kind was dropped
+  before in this project, or plainly will come up again, add a lesson that starts with `Review:`
+  and says what not to flag here. Reviewers are shown the lessons in every review.
 
 Then run the project's check if you changed anything, commit, and run step 2 again. Every finding
-you did not dispute is presented to the reviewers as fixed, and they check that it is.
+you did not dispute is presented to the reviewers as fixed, and they check that it is. Checks and
+lessons go in before the round that passes, so that the reviewers have seen them.
 
 Keep going until `PASS`. Do not stop to ask the owner, and never ship with a finding open.
 
-## 4. Learn
-
-Do this after `PASS`, for what the review taught.
-
-**Each finding you fixed.** If you added a check for it in step 3, that is the lesson, and it
-needs no words. Otherwise, if the same kind of mistake could happen in this project again, add one
-line under `### Lessons` in the project's baseline block. Write the rule for the class of mistake,
-not the story of this one: "Escape user input in every `$wpdb` query", not "the search form had
-an injection bug". A one-off slip with no general rule teaches nothing: write nothing.
-
-**Each finding the majority dropped.** That was a reviewer's mistake. If the same kind was
-dropped before in this project, or plainly will come up again, add a lesson that starts with
-`Review:` and says what not to flag here. Reviewers are shown the lessons in every review.
-
-**Keep the list short enough to be read every time:**
+**Keeping the lessons short enough to be read every time:**
 
 - Merge a new lesson into an existing one when they overlap.
 - Delete a lesson once a check enforces it, or once the code it was about is gone.
@@ -80,8 +74,17 @@ dropped before in this project, or plainly will come up again, add a lesson that
   baseline's repository titled `lesson: <the rule>`. It reaches every project with the next
   release.
 
-A lesson line is the only thing that may change after `PASS`. `PASS` closes the review, so any
-other edit after it starts a new one: run step 2 again with `--task`.
+## 4. Ship exactly what passed
+
+`PASS` is for one tree, which it names. Commit what was reviewed, then check:
+
+```bash
+~/.claude/baseline/bin/baseline approved
+```
+
+Exit 0: the commit checked out is exactly what the reviewers passed. Any other answer means the
+content changed after the pass, by a single line or a staged leftover: commit it and run another
+round. Nothing is pushed or merged before `approved` exits 0.
 
 ## 5. Report
 

@@ -13,6 +13,9 @@
 #       disputes (a line "ID: reason" in the disputes file) is ruled on by every reviewer, and is
 #       dropped only when a majority of all agents, the author included, says it is not an issue.
 #       Exit 0 PASS · 1 FAIL, findings to fix · 2 FAIL, a reviewer could not answer · 3 usage.
+#   baseline approved
+#       Is the commit checked out here exactly what the last review in this worktree passed?
+#       Exit 0 yes · 1 no, or nothing has passed.
 #   baseline update     Move this install to the newest release tag. Fast-forward only.
 #                       Exit 0 current or updated · 3 skipped or deferred (reason given) · 4 failed.
 #   baseline doctor [--probe]   Report on the install and the reviewers. --probe asks each one.
@@ -509,10 +512,28 @@ cmd_review() {
   jq -r '[.[] | select(.status == "dismissed")] | if length == 0 then empty else
       "   dropped by majority during this review (a reviewer lesson if the same kind comes back):",
       (.[] | "     \(.id) from \(.by): \(.problem)") end' "$S/ledger.json"
+  # PASS is for one tree. `baseline approved` holds the commit that ships to it.
+  git rev-parse "$snap^{tree}" > "$S/tree"
   rm -rf "$S.last"; mv "$S" "$S.last"
   [ -z "$mark" ] || rm -f "$mark"
-  printf '   record: %s\n' "$S.last"
+  printf '   approved tree: %s\n   record: %s\n' "$(cat "$S.last/tree")" "$S.last"
   return 0
+}
+
+cmd_approved() {
+  local top last want have
+  top=$(git rev-parse --show-toplevel 2>/dev/null) || die "approved needs a git repository"
+  last=$(gitpath "$top" baseline-review.last) || die "cannot find the git directory"
+  want=$(cat "$last/tree" 2>/dev/null) || want=""
+  have=$(git -C "$top" rev-parse --verify --quiet 'HEAD^{tree}') || have=""
+  if [ -z "$want" ]; then echo "NOT APPROVED: no review has passed in this worktree"; return 1; fi
+  if [ -n "$(git -C "$top" status --porcelain --untracked-files=no)" ]; then
+    echo "NOT APPROVED: there are uncommitted changes. Commit what was reviewed, then ask again."; return 1
+  fi
+  if [ "$want" != "$have" ]; then
+    echo "NOT APPROVED: the commit here is not the content the reviewers passed (its tree is $have, they passed $want). Run a new review."; return 1
+  fi
+  echo "APPROVED: this commit is exactly what the reviewers passed ($want)"
 }
 
 # --- ready and doctor -------------------------------------------------------------------------
@@ -520,7 +541,9 @@ cmd_review() {
 project_line() {
   local top
   top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "note     this directory is not a git repository: NOT SET UP. Do the /adopt steps before any other work here."; return 0; }
-  if grep -q 'baseline:start' "$top/AGENTS.md" 2>/dev/null && grep -qE '^@AGENTS\.md[[:space:]]*$' "$top/CLAUDE.md" 2>/dev/null; then
+  # Claude reads the block when CLAUDE.md imports AGENTS.md, or when the two are one file.
+  if grep -q 'baseline:start' "$top/AGENTS.md" 2>/dev/null &&
+     { [ "$top/CLAUDE.md" -ef "$top/AGENTS.md" ] || grep -qE '^@AGENTS\.md[[:space:]]*$' "$top/CLAUDE.md" 2>/dev/null; }; then
     echo "ok       project $top: set up"
   elif ( cd "$top" && project_block > /dev/null ); then
     echo "note     project $top: NOT SET UP as this release expects (the block belongs in AGENTS.md, imported by CLAUDE.md). Do the /adopt steps, as a refresh, before any other work here."
@@ -605,10 +628,11 @@ main() {
   case "$cmd" in
     ready)   cmd_ready ;;
     review)  cmd_review "$@" ;;
+    approved) cmd_approved ;;
     update)  cmd_update ;;
     doctor)  cmd_doctor "$@" ;;
     version|--version) version ;;
-    help|-h|--help) sed -n '2,20p' "$ROOT/bin/baseline" | sed 's/^# \{0,1\}//' ;;
+    help|-h|--help) sed -n '2,23p' "$ROOT/bin/baseline" | sed 's/^# \{0,1\}//' ;;
     *) die "unknown command '$cmd' (try: baseline help)" ;;
   esac
 }

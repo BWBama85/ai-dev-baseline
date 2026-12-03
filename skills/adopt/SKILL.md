@@ -64,7 +64,9 @@ hand. Do not invent a test suite as part of adoption. Say in your report that it
   block in place and never add a second one. A block that sits in `CLAUDE.md` moves to
   `AGENTS.md` with its lessons.
 - `CLAUDE.md` must import it. Add the line `@AGENTS.md` to an existing `CLAUDE.md` that lacks it,
-  or create `CLAUDE.md` holding only that line. Touch nothing else in either file.
+  or create `CLAUDE.md` holding only that line. Where `CLAUDE.md` and `AGENTS.md` are already one
+  file (one is a link to the other), leave that as it is: they share their instructions already.
+  Touch nothing else in either file.
 
 ## 4. v3 leftovers
 

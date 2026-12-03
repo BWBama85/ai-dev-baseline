@@ -69,12 +69,19 @@ A failure is diagnosed to its cause and fixed. Do not re-run hoping for green.
 
 Commit the work, then follow `/peer-review` from its step 1 to its step 4 (read
 `~/.claude/skills/peer-review/SKILL.md` if it is not loaded), with the task file from step 1.
-It ends only on `PASS`. Commit every fix and every check the loop produces: what you ship is the
-commit the reviewers passed.
+It ends only on `PASS`, and `PASS` is for one exact tree. What you ship is that tree:
+
+```bash
+~/.claude/baseline/bin/baseline approved
+```
+
+Exit 0 says the commit checked out is exactly what the reviewers passed. Anything else means
+something changed afterwards: commit it and run another round.
 
 ## 6. Ship
 
-- Push the branch and open a pull request, or whatever the host calls it. The body says what
+- Only after `baseline approved` exits 0: push the branch and open a pull request, or whatever
+  the host calls it. The body says what
   changed, how it was checked, and the review result: reviewers, rounds, and any finding the
   majority dropped. Use a closing keyword such as `Closes #n` only for an issue the change fully
   resolves.
