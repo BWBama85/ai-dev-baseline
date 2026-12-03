@@ -123,14 +123,15 @@ that pull request. Otherwise:
 
 ## 6. Publish it
 
-- Where the host has releases, publish this one from the tag. Its notes are the changelog entry,
-  completed with anything step 5 found that it misses, or, where the project keeps no
-  changelog, the merged pull requests since the last release. On
-  GitHub: `gh release create vX.Y.Z --verify-tag --title vX.Y.Z --notes-file <file>`
+- If the tag starts a workflow (a build, a deploy), wait for it first. A failure is diagnosed,
+  not re-run; its fix is a change through `/implement` and a new patch release.
+- Where the host has releases and the tag has none yet (`gh release view vX.Y.Z`; the project's
+  workflow may have published it), publish this one from the tag. Its notes are the changelog
+  entry, completed with anything step 5 found that it misses, or, where the project keeps no
+  changelog, the merged pull requests since the last release. On GitHub:
+  `gh release create vX.Y.Z --verify-tag --title vX.Y.Z --notes-file <file>`
   (`--generate-notes` in place of the file where there is no changelog), with `--prerelease`
   for a pre-release, so that it is not shown as the latest release.
-- If the tag starts a workflow (a build, a deploy), wait for it. A failure is diagnosed, not
-  re-run; its fix is a change through `/implement` and a new patch release.
 
 ## 7. Verify and report
 
