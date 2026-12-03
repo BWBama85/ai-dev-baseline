@@ -353,13 +353,24 @@ snapshot() {
   else git commit-tree "$tree" -p HEAD -m "baseline review snapshot"; fi
 }
 
+# True when gh has a stack extension with the options this workflow uses.
+stack_tool() {
+  gh stack view --help 2>/dev/null | grep -q -- '--json' && gh stack submit --help 2>/dev/null | grep -q -- '--open' &&
+    gh stack merge --help 2>/dev/null | grep -q -- '--yes' && gh stack rebase --help 2>/dev/null | grep -q -- '--upstack'
+}
+
 # The branch below $1 in its stack of pull requests, or nothing when $1 is not in a stack or is
-# the lowest layer still to merge.
+# the lowest layer still to merge. Fails when gh stack is there and cannot say, so that a layer is
+# never reviewed against the wrong base by default.
 stack_parent() {
-  command -v gh >/dev/null 2>&1 || return 0
-  gh stack view --json 2>/dev/null | jq -r --arg me "$1" '
+  local out rc=0
+  stack_tool || return 0
+  out=$(gh stack view --json 2>/dev/null) || rc=$?
+  [ "$rc" -ne 2 ] || return 0   # gh stack's own answer for "this branch is in no stack"
+  [ "$rc" -eq 0 ] || return 1
+  printf '%s\n' "$out" | jq -r --arg me "$1" '
     ([.branches[] | select(.isMerged != true) | .name]) as $n | ($n | index($me)) as $i
-    | if $i == null or $i == 0 then empty else $n[$i - 1] end' 2>/dev/null
+    | if $i == null or $i == 0 then empty else $n[$i - 1] end'
 }
 
 # Where passes are kept: one empty file per approved tree, named after it. It is shared by every
@@ -423,13 +434,16 @@ cmd_review() {
       # Stored as an object id, so that a later commit cannot move it.
       base=$(git rev-parse --verify --quiet "$base^{commit}" || git rev-parse --verify --quiet "$base^{tree}") ||
         die "--base '$base' is not a commit or tree here"
-    elif cand=$(stack_parent "$branch") && [ -n "$cand" ]; then
-      # A layer of a stack is reviewed against the layer below it, so each review is one layer.
-      base=$(git rev-parse --verify --quiet "$cand^{commit}") || die "the layer below, '$cand', is not a branch here"
-      git merge-base --is-ancestor "$base" HEAD ||
-        die "this layer is not on top of '$cand' as it is now. Run gh stack rebase --upstack from '$cand', then review again."
     else
-      for cand in "$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)" \
+      # A layer of a stack is reviewed against the layer below it, so each review is one layer.
+      cand=$(stack_parent "$branch") ||
+        die "gh stack could not say whether '$branch' is a layer of a stack (gh stack view --json). Fix that, or pass --base <ref>."
+      if [ -n "$cand" ]; then
+        base=$(git rev-parse --verify --quiet "$cand^{commit}") || die "the layer below, '$cand', is not a branch here"
+        git merge-base --is-ancestor "$base" HEAD ||
+          die "this layer is not on top of '$cand' as it is now. Run gh stack rebase --upstack from '$cand', then review again."
+      fi
+      [ -n "$base" ] || for cand in "$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)" \
                   origin/main origin/master main master "$(git config --get init.defaultBranch)"; do
         [ -n "$cand" ] || continue
         base=$(git merge-base "$cand" HEAD 2>/dev/null) && break
@@ -454,9 +468,7 @@ cmd_review() {
          sort | uniq -d | tr '\n' ' ')
   [ -z "$bad" ] || die "staged and unstaged changes differ in: $bad. Stage or unstage them, so that what is reviewed is what gets committed."
   snap=$(snapshot) || die "git could not snapshot the working tree. Check that user.name and user.email are set."
-  # A review of this content supersedes an earlier pass of it, whatever becomes of the review.
   A=$(approved_dir) && [ -n "$A" ] || die "cannot find the git directory"
-  rm -f "$A/$(git rev-parse "$snap^{tree}")"
   # A submodule moving to another commit is part of the change, whatever diff.ignoreSubmodules says.
   git diff --ignore-submodules=none "$base" "$snap" -- > "$R/change.patch" || die "could not build the patch for this change"
   if [ ! -s "$R/change.patch" ]; then
@@ -558,6 +570,9 @@ cmd_review() {
     return 2
   fi
 
+  # From here the reviewers are looking at this content again, which supersedes an earlier pass
+  # of it, whatever becomes of this round.
+  rm -f "$A/$(git rev-parse "$snap^{tree}")"
   for r in $names; do ask "$r" "$R/prompt.md" "$W/$r" "$must" & done
   wait
   # Keep each reviewer's prompt, reply and log with the session; the copy of the files goes.
@@ -634,8 +649,9 @@ cmd_review() {
   fi
   # PASS is for one tree, and is announced only once that is on record. `baseline approved`
   # holds the commit that ships to it.
-  git rev-parse "$snap^{tree}" > "$S/tree" && [ -s "$S/tree" ] && mkdir -p "$A" && : > "$A/$(cat "$S/tree")" &&
-    rm -rf "$S.last" && mv "$S" "$S.last" || {
+  # The pass goes on record for every worktree only once this review's own record is saved.
+  git rev-parse "$snap^{tree}" > "$S/tree" && [ -s "$S/tree" ] && rm -rf "$S.last" && mv "$S" "$S.last" &&
+    mkdir -p "$A" && : > "$A/$(cat "$S.last/tree")" || {
     printf '\n== result: FAIL. Every reviewer passed, but the result could not be saved in %s.\n   Free the space or fix the permissions, then run baseline review again.\n' "$S"
     return 1
   }
@@ -918,8 +934,8 @@ cmd_ready() {
 
   # Larger work is built as a stack of pull requests, which on GitHub is the gh stack extension.
   case "$(git config --get remote.origin.url 2>/dev/null)" in *github.com*)
-    gh stack --help > /dev/null 2>&1 ||
-      { echo "FIX      stacked pull requests need the gh CLI and its stack extension. Run: gh extension install github/gh-stack"; bad=1; } ;;
+    stack_tool ||
+      { echo "FIX      stacked pull requests need the gh CLI and a current stack extension. Run: gh extension install github/gh-stack, or gh extension upgrade stack if it is installed"; bad=1; } ;;
   esac
 
   mode_line || bad=1
@@ -958,7 +974,7 @@ main() {
     update)  cmd_update ;;
     doctor)  cmd_doctor "$@" ;;
     version|--version) version ;;
-    help|-h|--help) sed -n '2,33p' "$ROOT/bin/baseline" | sed 's/^# \{0,1\}//' ;;
+    help|-h|--help) sed -n '2,32p' "$ROOT/bin/baseline" | sed 's/^# \{0,1\}//' ;;
     *) die "unknown command '$cmd' (try: baseline help)" ;;
   esac
 }

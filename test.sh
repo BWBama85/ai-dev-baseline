@@ -723,8 +723,8 @@ for a in "$@"; do
 done
 case "$*" in
   "auth status"*) exit "$(cat "$STUB/gh.auth" 2>/dev/null || echo 0)" ;;
-  "stack --help"*) exit "$(cat "$STUB/gh.nostack" 2>/dev/null || echo 0)" ;;
-  "stack view --json"*) [ -f "$STUB/gh.stack" ] || exit 2; src=$(cat "$STUB/gh.stack") ;;
+  stack*--help*) [ ! -f "$STUB/gh.nostack" ] || exit 1; cat "$STUB/gh.stackhelp" 2>/dev/null || echo "--json --auto --open --yes --upstack"; exit 0 ;;
+  "stack view --json"*) [ ! -f "$STUB/gh.stackrc" ] || exit "$(cat "$STUB/gh.stackrc")"; [ -f "$STUB/gh.stack" ] || exit 2; src=$(cat "$STUB/gh.stack") ;;
   *addPullRequestReviewThreadReply*) src='{}' ;;
   *resolveReviewThread*) src="{\"data\":{\"resolveReviewThread\":{\"thread\":{\"isResolved\":$(cat "$STUB/gh.resolved" 2>/dev/null || echo true)}}}}" ;;
   *reviewThreads*)   # gh.nothreads holds how many more lookups fail
@@ -950,6 +950,11 @@ t "it is approved"                       sapproved
 t "and the layer above still is, by name" sapproved layer2
 t "a branch nobody reviewed is not: exit 1" rc_is 1 sapproved main
 t "nor a name that is no commit: exit 1" rc_is 1 sapproved no-such-branch
+t "a review that never starts leaves the pass in place" sh -c 'cd "$1" && PATH="$2:$3" "$4" review --task /no/such/file; "$4" approved' _ "$STK" "$BIN" "$SYS" "$BASELINE"
+echo '{"verdict":"MAYBE"}' > "$STUB/codex.reply"
+BASELINE_REVIEW_ATTEMPTS=1 sreview --task "$T/task"
+t "one that reaches the reviewers withdraws it, whatever comes of it: exit 1" rc_is 1 sapproved work
+stack; sreview --task "$T/task"
 finding "counts wrong" > "$STUB/codex.reply"; sreview --task "$T/task"
 t "a review in progress on one layer does not unapprove another" sapproved layer2
 t "but it does unapprove its own: exit 1" rc_is 1 sapproved work
@@ -963,6 +968,11 @@ t "with the command that fixes it"       has "$T/review.out" "gh stack rebase --
 stack true
 t "once the layer below has merged, the next one is reviewed against the default branch" sreview --task "$T/task"
 t "and its patch holds what the stack still has to land" sh -c 'sed -n "/BEGIN PATCH/,/END PATCH/p" "$1" | grep -qxF "+two"' _ "$STUB/codex.prompt"
+stack; echo 4 > "$STUB/gh.stackrc"
+t "when gh stack cannot say which layer this is, nothing is reviewed: exit 3" rc_is 3 sreview --task "$T/task"
+t "and it says to fix that or name the base" has "$T/review.out" "pass --base"
+stack; echo '{"trunk":"main"' > "$STUB/gh.stack"
+t "nor when its answer cannot be read: exit 3" rc_is 3 sreview --task "$T/task"
 stubs
 t "a branch that is in no stack is reviewed as before" sreview --task "$T/task"
 t "against the default branch"           has "$STUB/codex.prompt" "Base: $(git -C "$STK" rev-parse main)"
@@ -971,6 +981,9 @@ git -C "$STK" config remote.origin.url https://github.com/example/project.git
 stubs; echo 1 > "$STUB/gh.nostack"
 ( cd "$STK" && PATH="$BIN:$SYS" "$BASELINE" ready ) > "$T/ready.out" 2>&1
 t "ready names a missing gh stack extension on a GitHub project" has "$T/ready.out" "gh extension install github/gh-stack"
+stubs; echo "an old extension: --short only" > "$STUB/gh.stackhelp"
+( cd "$STK" && PATH="$BIN:$SYS" "$BASELINE" ready ) > "$T/ready.out" 2>&1
+t "and an outdated one, with the upgrade command" has "$T/ready.out" "gh extension upgrade stack"
 stubs
 ( cd "$STK" && PATH="$BIN:$SYS" "$BASELINE" ready ) > "$T/ready.out" 2>&1
 t "and is content when it is there"      not has "$T/ready.out" "gh extension install"

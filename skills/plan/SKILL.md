@@ -15,8 +15,9 @@ issue under `Assumptions`.
 
 ## 1. Understand
 
-- Read the request, or the issue you were asked to split (`gh issue view <n>`), and confirm it
-  describes this repository.
+- Read the request, or the issue you were asked to split, and confirm it describes this
+  repository. The commands here are GitHub's (`gh issue view <n>`); on another host use its own
+  tracker (`glab issue view <n>` on GitLab) for each step.
 - Read the code or system it changes. A plan made without reading it is a guess.
 - Search the tracker before filing anything, so that nothing is filed twice:
   `gh issue list --state open --search "<key words>"`.
@@ -64,9 +65,11 @@ Do not describe the solution. The reviewers judge the change against this text.
 - **One layer:** file the issue.
   `gh issue create --title "<outcome>" --body-file <file>`
 - **More than one:** first a parent issue that holds the whole request in the owner's words and
-  the order of the layers. Then each layer as its sub-issue, bottom layer first, each blocked by
-  the one before it:
+  the order of the layers. Then each layer as its sub-issue, bottom layer first, each from the
+  second on blocked by the one before it:
   `gh issue create --parent <parent> --blocked-by <previous layer> --title "<outcome>" --body-file <file>`
+  Where the host's tracker has no sub-issues or blocking links, list the layers in order in the
+  parent issue and name the parent in each layer's issue.
 - **An issue you were asked to split** becomes the parent: leave its text as it is and file the
   layers under it.
 - **No tracker** (no remote, or a host without issues): write the same plan into a file, one
