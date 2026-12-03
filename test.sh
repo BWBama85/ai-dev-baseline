@@ -931,6 +931,7 @@ STK="$T/stack"
 project "$STK" "codex"
 git -C "$STK" switch -q -c layer2
 echo layer-two >> "$STK/app.txt"; git -C "$STK" commit -q -am third
+git -C "$STK" config remote.origin.url https://github.com/example/project.git
 stack() { stubs; printf '{"trunk":"main","currentBranch":"x","branches":[{"name":"work","isMerged":%s},{"name":"layer2","isMerged":false}]}\n' "${1:-false}" > "$STUB/gh.stack"; }
 sreview()   { ( cd "$STK" && PATH="$BIN:$SYS" "$BASELINE" review "$@" ) > "$T/review.out" 2>&1; }
 sapproved() { ( cd "$STK" && "$BASELINE" approved "$@" ) > "$T/approved.out" 2>&1; }
@@ -950,6 +951,9 @@ t "it is approved"                       sapproved
 t "and the layer above still is, by name" sapproved layer2
 t "a branch nobody reviewed is not: exit 1" rc_is 1 sapproved main
 git -C "$STK" branch copy work
+git -C "$STK" tag layer2 main
+t "a tag with a branch's name does not stand in for it" sh -c 'cd "$1" && "$2" approved layer2 | grep -q "$(git rev-parse refs/heads/layer2)"' _ "$STK" "$BASELINE"
+git -C "$STK" tag -d layer2 > /dev/null
 t "nor one that merely has the same content as a branch that passed: exit 1" rc_is 1 sapproved copy
 t "nor a name that is no commit: exit 1" rc_is 1 sapproved no-such-branch
 t "a review that never starts leaves the pass in place" sh -c 'cd "$1" && PATH="$2:$3" "$4" review --task /no/such/file; "$4" approved' _ "$STK" "$BIN" "$SYS" "$BASELINE"
@@ -961,6 +965,10 @@ finding "counts wrong" > "$STUB/codex.reply"; sreview --task "$T/task"
 t "a review in progress on one layer does not unapprove another" sapproved layer2
 t "but it does unapprove its own: exit 1" rc_is 1 sapproved work
 find "$STK/.git" -maxdepth 1 -name 'baseline-review' -exec rm -rf {} +
+git -C "$STK" switch -q layer2
+stack; sreview --restart --task "$T/task" --base work
+git -C "$STK" switch -q work
+t "a layer reviewed with the layer below named as its base is approved" sapproved layer2
 
 echo four > "$STK/other.txt"; git -C "$STK" add other.txt; git -C "$STK" commit -q -m "the layer below moved on"
 t "a layer whose layer below has moved on is no longer approved: exit 1" rc_is 1 sapproved layer2
@@ -989,6 +997,9 @@ stubs
 t "a branch that is in no stack is reviewed as before" sreview --task "$T/task"
 t "against the default branch"           has "$STUB/codex.prompt" "Base: $(git -C "$STK" rev-parse main)"
 
+git -C "$STK" config remote.origin.url https://gitlab.example/project.git
+stack; echo 4 > "$STUB/gh.stackrc"
+t "on another host gh stack is not asked, and the review runs" sreview --restart --task "$T/task"
 git -C "$STK" config remote.origin.url https://github.com/example/project.git
 stubs; echo 1 > "$STUB/gh.nostack"
 ( cd "$STK" && PATH="$BIN:$SYS" "$BASELINE" ready ) > "$T/ready.out" 2>&1

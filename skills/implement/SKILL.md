@@ -178,7 +178,7 @@ again.
 
     (`--merge` or `--rebase` in place of `--squash` where the repository does not allow it.)
 
-    Every layer lands as its own commit, bottom first, or none does. Never merge part of a stack,
+    With a squash every layer lands as its own commit, bottom first, or none does. Never merge part of a stack,
     and never use `gh pr merge` on a layer. Where the default branch merges through a queue, the
     stack would be queued and could land in parts: do not merge, leave it ready and say so. If
     the default branch has moved and GitHub asks for a rebase, `gh stack rebase` brings the stack
@@ -190,7 +190,9 @@ again.
     left open, naming the pull request (`gh issue close <n> --comment "Done in #<pr>"`), and the
     parent issue once all its sub-issues are closed.
 - `Merge: manual`: stop with every pull request ready, and give the owner the merge command.
-- With no remote: leave the commits on the branch and say so.
+- With no remote: leave the commits on the branch and say so. Further layers are then built one
+  on the other locally: branch the next from the approved commit of the one before, pass that
+  branch as `--base` to its review, and report the branches in order at the end.
 
 ## 7. Report
 

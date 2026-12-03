@@ -154,7 +154,8 @@ something different every round and the review does not settle. So larger work i
   request's reviewer, and CI and branch rules apply to every layer as if it targeted the default
   branch.
 - **The stack merges whole**, bottom first, in one step, once every layer has passed its review,
-  its pull request's reviewer and CI. Each layer lands as its own commit and its issue is closed.
+  its pull request's reviewer and CI. Squashed, each layer lands as its own commit, and its issue
+  is closed.
 - A fix to a lower layer is made on that layer. `gh stack` then rebases the layers above it and
   force-pushes them with a lease, which is the one force push the rules allow. Their content has
   changed, so they are reviewed again.

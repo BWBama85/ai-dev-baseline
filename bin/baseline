@@ -364,7 +364,9 @@ stack_tool() {
 # never reviewed against the wrong base by default.
 stack_parent() {
   local out rc=0
-  gh stack view --help > /dev/null 2>&1 || return 0   # no gh, or no stack extension: no stacks
+  # Stacks of pull requests are GitHub's. Elsewhere, or with no gh stack, a branch is just a branch.
+  case "$(git config --get remote.origin.url 2>/dev/null)" in *github.com*) ;; *) return 0 ;; esac
+  gh stack view --help > /dev/null 2>&1 || return 0
   out=$(gh stack view --json 2>/dev/null) || rc=$?
   [ "$rc" -ne 2 ] || return 0   # gh stack's own answer for "this branch is in no stack"
   [ "$rc" -eq 0 ] || return 1
@@ -437,13 +439,16 @@ cmd_review() {
       # Stored as an object id, so that a later commit cannot move it.
       base=$(git rev-parse --verify --quiet "$base^{commit}" || git rev-parse --verify --quiet "$base^{tree}") ||
         die "--base '$base' is not a commit or tree here"
+      # A base that is the layer below is recorded as that, so that the pass lapses when it moves.
+      cand=$(stack_parent "$branch" 2>/dev/null) || cand=""
+      [ -z "$cand" ] || [ "$(git rev-parse --verify --quiet "refs/heads/$cand^{commit}")" != "$base" ] || parent=$cand
     else
       # A layer of a stack is reviewed against the layer below it, so each review is one layer.
       cand=$(stack_parent "$branch") ||
         die "gh stack could not say whether '$branch' is a layer of a stack (gh stack view --json). Fix that, or pass --base <ref>."
       if [ -n "$cand" ]; then
         parent=$cand
-        base=$(git rev-parse --verify --quiet "$cand^{commit}") || die "the layer below, '$cand', is not a branch here"
+        base=$(git rev-parse --verify --quiet "refs/heads/$cand^{commit}") || die "the layer below, '$cand', is not a branch here"
         git merge-base --is-ancestor "$base" HEAD ||
           die "this layer is not on top of '$cand' as it is now. Run gh stack rebase --upstack from '$cand', then review again."
       fi
@@ -465,7 +470,7 @@ cmd_review() {
   # A review of a layer is of that layer on the layer below as it was. If that has moved, the
   # findings and rulings so far are about another change.
   parent=$(cat "$S/parent" 2>/dev/null) || parent=""
-  [ -z "$parent" ] || [ "$(git rev-parse --verify --quiet "$parent^{commit}")" = "$base" ] ||
+  [ -z "$parent" ] || [ "$(git rev-parse --verify --quiet "refs/heads/$parent^{commit}")" = "$base" ] ||
     die "the layer below, '$parent', has changed since this review began. Bring this layer onto it (gh stack rebase --upstack from '$parent'), then start the review again: --restart --task <file>"
   round=$(( $(cat "$S/round") + 1 ))
   R="$S/r$round"
@@ -680,12 +685,16 @@ cmd_approved() {
   cd "$top" || die "cannot enter $top"
   S=$(gitpath "$top" baseline-review) || die "cannot find the git directory"
   # The commit is read once: the commit that is checked is the commit that is named.
-  head=$(git rev-parse --verify --quiet "$ref^{commit}") || { echo "NOT APPROVED: '$ref' is not a commit here"; return 1; }
+  # A name is a branch's name, never a tag's that happens to match.
+  if [ "$ref" = HEAD ]; then head=$(git rev-parse --verify --quiet 'HEAD^{commit}') || head=""
+  else head=$(git rev-parse --verify --quiet "refs/heads/$ref^{commit}") || head=""; fi
+  [ -n "$head" ] || { echo "NOT APPROVED: '$ref' is not a branch here"; return 1; }
   have=$(git rev-parse --verify --quiet "$head^{tree}") || have=""
   branch=$ref
   [ "$ref" != HEAD ] || branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || branch="(detached)"
   A=$(approval_of "$branch") || die "cannot find the git directory"
-  if [ -d "$S" ] && [ "$(cat "$S/branch" 2>/dev/null)" = "$branch" ]; then
+  # A review that has reached the reviewers is in progress. One that never started holds nothing.
+  if [ -d "$S" ] && [ "$(cat "$S/branch" 2>/dev/null)" = "$branch" ] && [ "$(cat "$S/round" 2>/dev/null)" != 0 ]; then
     echo "NOT APPROVED: a newer review of $branch is in progress here and has not passed"; return 1
   fi
   if [ "$ref" = HEAD ]; then
@@ -701,7 +710,7 @@ cmd_approved() {
     echo "NOT APPROVED: commit $head is not the content the reviewers passed for $branch (its tree is $have, they passed $want). Run a new review."; return 1
   fi
   # A pass is for this content on the base it was reviewed against.
-  if [ -n "$parent" ] && [ "$(git rev-parse --verify --quiet "$parent^{commit}")" != "$base" ]; then
+  if [ -n "$parent" ] && [ "$(git rev-parse --verify --quiet "refs/heads/$parent^{commit}")" != "$base" ]; then
     echo "NOT APPROVED: the layer below, $parent, has changed since $branch passed. Bring $branch onto it and run a new review."; return 1
   fi
   if git rev-parse --verify --quiet "$base^{commit}" > /dev/null && ! git merge-base --is-ancestor "$base" "$head"; then
