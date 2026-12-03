@@ -538,6 +538,19 @@ t "and nothing was started"             not test -e "$STUB/codex.prompt"
 BAD="$T/comma"; project "$BAD" ","; echo three >> "$BAD/app.txt"; PROJ=$BAD
 t "a Reviewers line that names nobody is refused: exit 3" rc_is 3 review --task "$T/task"
 
+SUBREPO="$T/subrepo"; mkdir -p "$SUBREPO"; git -C "$SUBREPO" init -q -b main
+echo v1 > "$SUBREPO/lib.txt"; git -C "$SUBREPO" add -A; git -C "$SUBREPO" commit -q -m one
+WITHSUB="$T/withsub"; project "$WITHSUB" "codex"; git -C "$WITHSUB" switch -q main
+git -C "$WITHSUB" -c protocol.file.allow=always submodule --quiet add "$SUBREPO" dep
+git -C "$WITHSUB" commit -q -m "add the dependency"; git -C "$WITHSUB" switch -q -c bump
+echo v2 > "$SUBREPO/lib.txt"; git -C "$SUBREPO" commit -q -am two; NEWDEP=$(git -C "$SUBREPO" rev-parse HEAD)
+git -C "$WITHSUB/dep" -c protocol.file.allow=always pull -q origin main
+git -C "$WITHSUB" add dep; echo three >> "$WITHSUB/app.txt"; git -C "$WITHSUB" commit -q -am "bump the dependency"
+git -C "$WITHSUB" config diff.ignoreSubmodules all
+PROJ=$WITHSUB; stubs
+t "a submodule update is reviewed" review --task "$T/task"
+t "even when git is configured to ignore submodules in diffs" has "$STUB/codex.prompt" "$NEWDEP"
+
 TRUNK="$T/trunk"; mkdir -p "$TRUNK"; git -C "$TRUNK" init -q -b trunk
 echo hello > "$TRUNK/first.txt"; PROJ=$TRUNK; stubs
 t "before the first commit: exit 3"     rc_is 3 review --task "$T/task"

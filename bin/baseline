@@ -395,7 +395,8 @@ cmd_review() {
   bad=$( { git diff --name-only; git diff --cached --name-only; } | sort | uniq -d | tr '\n' ' ')
   [ -z "$bad" ] || die "staged and unstaged changes differ in: $bad. Stage or unstage them, so that what is reviewed is what gets committed."
   snap=$(snapshot) || die "git could not snapshot the working tree. Check that user.name and user.email are set."
-  git diff "$base" "$snap" -- > "$R/change.patch" || die "could not build the patch for this change"
+  # A submodule moving to another commit is part of the change, whatever diff.ignoreSubmodules says.
+  git diff --ignore-submodules=none "$base" "$snap" -- > "$R/change.patch" || die "could not build the patch for this change"
   if [ ! -s "$R/change.patch" ]; then
     rm -rf "$R"; [ "$round" -gt 1 ] || rm -rf "$S"
     die "nothing to review: no tracked difference from $(git rev-parse --short "$base"). Pass --base <ref> for another base; git add new files."
@@ -463,7 +464,7 @@ cmd_review() {
             + ($dismissed | map(line) | join("\n")) + "\n" else "" end)' "$R/ledger.json"
       if [ -n "$prev" ] && git cat-file -e "$prev^{commit}" 2>/dev/null; then
         printf '\n### What changed since the last round\n\nRead this closely. You may still report a serious defect anywhere in the change.\n\n----- BEGIN DELTA -----\n'
-        git diff "$prev" "$snap" --
+        git diff --ignore-submodules=none "$prev" "$snap" --
         printf -- '----- END DELTA -----\n'
       fi
     fi
