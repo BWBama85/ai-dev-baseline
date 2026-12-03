@@ -91,7 +91,8 @@ changed after the pass: commit it and start a new review, as `/peer-review` step
   passed, and only the commit `baseline approved` named. Wait until everything the host requires
   is satisfied, then ask for an immediate merge that is conditional on that commit. On GitHub:
   `gh pr merge --squash --match-head-commit <that commit>`, which refuses if anyone has pushed to
-  the branch since. Do not arm a merge for later (`--auto`): the head can move before it fires.
+  the branch since. Where the repository does not allow squash merges, use the method it does
+  allow (`--merge` or `--rebase`) with the same condition. Do not arm a merge for later (`--auto`): the head can move before it fires.
   Where an immediate, conditional merge is not available (a host that cannot condition a merge
   on a commit, or a branch that merges through a queue), do not merge: leave the pull request
   ready and say so. If the head has moved, the new head is reviewed first. Afterwards ask the host
