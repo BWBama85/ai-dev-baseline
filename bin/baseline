@@ -353,6 +353,12 @@ snapshot() {
   else git commit-tree "$tree" -p HEAD -m "baseline review snapshot"; fi
 }
 
+# The object id a --base argument names: a branch of that name first, then any commit, then a tree.
+resolve_base() {
+  git rev-parse --verify --quiet "refs/heads/$1^{commit}" || git rev-parse --verify --quiet "$1^{commit}" ||
+    git rev-parse --verify --quiet "$1^{tree}"
+}
+
 # True when gh has a stack extension with the options this workflow uses.
 stack_tool() {
   gh stack view --help 2>/dev/null | grep -q -- '--json' && gh stack submit --help 2>/dev/null | grep -q -- '--open' &&
@@ -428,8 +434,7 @@ cmd_review() {
 
   # A review in progress keeps the base it started with. Asking for another one is not ignored.
   if [ -d "$S" ] && [ -n "$base" ]; then
-    cand=$(git rev-parse --verify --quiet "$base^{commit}" || git rev-parse --verify --quiet "$base^{tree}") ||
-      die "--base '$base' is not a commit or tree here"
+    cand=$(resolve_base "$base") || die "--base '$base' is not a branch, commit or tree here"
     [ "$cand" = "$(cat "$S/base")" ] ||
       die "the review in progress compares against $(cat "$S/base"). To review against '$base', start over with --restart --task <file> --base $base"
   fi
@@ -438,17 +443,14 @@ cmd_review() {
     [ -n "$task" ] || die "the first round needs --task <file>: what was asked and what done means"
     if [ -n "$base" ]; then
       # Stored as an object id, so that a later commit cannot move it.
-      # A base that is the layer below is recorded as that, so that the pass lapses when it moves:
-      # a branch named here that is not the default branch, or what gh stack says is below.
-      cand=$base
-      if base=$(git rev-parse --verify --quiet "refs/heads/$cand^{commit}"); then
-        case " $(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||') main master $(git config --get init.defaultBranch) " in
-          *" $cand "*) ;; *) parent=$cand ;; esac
-      else
-        base=$(git rev-parse --verify --quiet "$cand^{commit}" || git rev-parse --verify --quiet "$cand^{tree}") ||
-          die "--base '$cand' is not a commit or tree here"
-        cand=$(stack_parent "$branch" 2>/dev/null) || cand=""
-        [ -z "$cand" ] || [ "$(git rev-parse --verify --quiet "refs/heads/$cand^{commit}")" != "$base" ] || parent=$cand
+      base=$(resolve_base "$base") || die "--base '$base' is not a branch, commit or tree here"
+      # On a layer of a stack the base is the layer below as it is now, and nothing else.
+      cand=$(stack_parent "$branch") ||
+        die "gh stack could not say whether '$branch' is a layer of a stack (gh stack view --json). Fix that first."
+      if [ -n "$cand" ]; then
+        [ "$(git rev-parse --verify --quiet "refs/heads/$cand^{commit}")" = "$base" ] ||
+          die "'$branch' is a layer on top of '$cand', which is not at the base given. Review it without --base, after gh stack rebase --upstack from '$cand' if that has moved."
+        parent=$cand
       fi
     else
       # A layer of a stack is reviewed against the layer below it, so each review is one layer.

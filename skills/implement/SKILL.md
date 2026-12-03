@@ -134,7 +134,8 @@ again.
   That pushes every layer and opens or updates their pull requests as one stack, each based on
   the layer below. Give a new pull request its title and body with `gh pr edit <number>`.
 - The body says what changed, how it was checked, and the review result: reviewers, rounds, and
-  any finding the majority dropped. It ends with `Closes #<the layer's issue>`.
+  any finding the majority dropped. Where the layer has an issue it ends with
+  `Closes #<the layer's issue>`.
 - If the project has CI, wait for its result. Red is diagnosed and fixed, and a fix goes back
   through step 5.
 - The pull request may have a reviewer of its own: `PR review: codex` in the block. It reviews
@@ -187,7 +188,7 @@ again.
     up to date locally; each layer whose content changed with it is reviewed again before
     `gh stack submit` pushes anything.
   - Afterwards ask the host whether each pull request is merged, and report it as merged only
-    when the host says so. Then see that each issue is closed. A closing keyword does not fire
+    when the host says so. Then, where the layers have issues, see that each one is closed. A closing keyword does not fire
     for a pull request that was opened against another layer's branch, so close what the host
     left open, naming the pull request (`gh issue close <n> --comment "Done in #<pr>"`), and the
     parent issue once all its sub-issues are closed.

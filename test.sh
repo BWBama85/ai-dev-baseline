@@ -969,6 +969,10 @@ git -C "$STK" switch -q layer2
 stack; sreview --restart --task "$T/task" --base work
 git -C "$STK" switch -q work
 t "a layer reviewed with the layer below named as its base is approved" sapproved layer2
+git -C "$STK" switch -q layer2; stack
+t "a layer of a stack cannot be reviewed against any other base: exit 3" rc_is 3 sreview --restart --task "$T/task" --base main
+t "and it says to leave --base out"      has "$T/review.out" "Review it without --base"
+git -C "$STK" switch -q work
 
 echo four > "$STK/other.txt"; git -C "$STK" add other.txt; git -C "$STK" commit -q -m "the layer below moved on"
 t "a layer whose layer below has moved on is no longer approved: exit 1" rc_is 1 sapproved layer2
