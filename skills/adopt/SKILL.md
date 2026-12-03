@@ -73,7 +73,7 @@ hand. Do not invent a test suite as part of adoption. Say in your report that it
 - `Release` says how the project ships a version, which `/release` follows. Write `see <file>`
   when the project has its own release procedure (a release skill under `.claude/skills/`, a
   documented release script): name that file and leave it exactly as it is. Write `tag` when
-  it has version tags (`git tag --list 'v[0-9]*'`) and no procedure of its own. Write `none`
+  it has version tags (`git tag --list 'v[0-9]*' '[0-9]*.[0-9]*'`) and no procedure of its own. Write `none`
   when a merge is how it ships.
 - Append the block to `AGENTS.md`, creating the file if needed. On a refresh, edit the existing
   block in place and never add a second one. A block that sits in `CLAUDE.md` moves to

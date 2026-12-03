@@ -37,32 +37,32 @@ Read the `Release:` line of the project's baseline block.
 
 ## 2. What is being released
 
-Do these in order. Each one can change the answer to the next.
+**First, a release already under way.** Its pull request is titled `Release <version>` (step 4
+gives it that title), so look for one before choosing anything:
+
+- One is open: it is this release. Carry on from step 4's last point with it.
+- One has merged and its version has no tag yet: go to step 5 with that version and that pull
+  request.
+- One has merged and its tag exists: go to step 5's last point, which finishes what is missing.
+
+Otherwise, in this order, since each can change the answer to the next:
 
 - **Waiting pull requests.** Look at the open ones. One that has passed every review and was
   meant for this release is merged first, the way `/implement` step 6 merges. Name any you leave
   out.
-- **A green default branch.** Fetch. CI on the default branch's newest commit has passed. Red:
-  stop here. A release is not cut from a red branch, and fixing it is a task for `/implement`.
-- **The last release** is the newest version tag in the project's scheme that is reachable from
-  the default branch, for example
-  `git tag --merged origin/<default> --list 'v[0-9]*' --sort=-v:refname`. Tags that are not
-  versions do not count. For a full release, pre-release tags (those with a hyphen) do not count
-  either, so that it covers everything since the last full release. No such tag: this is the
-  first release, and it covers the whole history.
-- **The candidate** is the default branch's newest commit now. Write its id down: the version,
-  the notes and the tag are all decided for this commit, whatever merges afterwards.
-- Nothing between the last release and the candidate: say so and stop, unless a release is
-  already under way (below).
-
-**A release already under way.** Before choosing anything, look for one:
-
-- An open pull request that sets a version nobody has tagged: it is the release's own. Report
-  where it stands (its reviews, its CI, that it waits for the owner under `Merge: manual`) and
-  stop.
-- The default branch already records a version that has no tag: its preparation has merged. Find
-  that pull request, take its merge commit, and go to step 5 with that version.
-- The tag for that version exists: go to step 5's last point.
+- **A sound default branch.** Fetch. CI on the default branch's newest commit has passed; where
+  the project has no CI, run its check on that commit. Red: stop here. A release is not cut from
+  a red branch, and fixing it is a task for `/implement`.
+- **The last release** is the newest version tag in the project's own scheme that is reachable
+  from the default branch. Its existing tags show the scheme (`v1.2.3`, or `1.2.3` with no
+  prefix); use it wherever this page writes `vX.Y.Z`. For example
+  `git -c versionsort.suffix=- tag --merged origin/<default> --list 'v[0-9]*' --sort=-v:refname`.
+  Tags that are not versions do not count. For a full release, pre-release tags (those with a
+  hyphen) do not count either, so that it covers everything since the last full release. No such
+  tag: this is the first release, and it covers the whole history.
+- **The candidate** is the default branch's newest commit now. Write its id down: the version
+  and the notes are decided for what is in it.
+- Nothing between the last release and the candidate: say so and stop.
 
 ## 3. Choose the version
 
@@ -79,18 +79,22 @@ Say which you chose and why.
   (a `VERSION` file, `package.json`, `Cargo.toml`, a plugin header, a constant).
 - Add the changelog entry, if the project keeps a changelog: what changed for someone who uses
   the project, grouped by kind, taken from the merged pull requests. Not a list of commits.
-- This is a change like any other. Run the check, take it through `/peer-review`, open the pull
-  request, and merge it the way `/implement` step 6 does. With `Merge: manual`, stop with the
-  pull request ready and say that `/release` is to be run again once it is merged; step 2 picks
-  the release up from there.
-- A project with no version file and no changelog has nothing to prepare: go on.
+- A project with no version file and no changelog has nothing to prepare: go to step 5.
+- This is a change like any other. Run the check, take it through `/peer-review`, and open the
+  pull request with the title `Release <version>`.
+- Merge it the way `/implement` step 6 does. With `Merge: manual`, stop with the pull request
+  ready and say that `/release` is to be run again once it is merged.
 
 ## 5. Tag the exact commit
 
 - The commit to tag is the merge of step 4's pull request
   (`gh pr view <n> --json mergeCommit --jq .mergeCommit.oid`), or the candidate when step 4 had
-  nothing to prepare. Fetch, so that the commit is here. Confirm it is on the default branch
-  (`git merge-base --is-ancestor <commit> origin/<default>`) and wait for its CI to pass.
+  nothing to prepare. Fetch, so that the commit is here, and confirm it is on the default branch
+  (`git merge-base --is-ancestor <commit> origin/<default>`).
+- Read what else it holds: `git log <candidate>..<commit>`. Anything beyond the release's own
+  change merged in the meantime and is now part of this release. If it changes the version or
+  belongs in the notes, correct them through one more reviewed pull request and tag that merge.
+- Wait for the commit's CI to pass, or run the project's check on it where there is no CI.
 - Tag it and push the tag, nothing else:
 
   ```bash
@@ -100,9 +104,11 @@ Say which you chose and why.
 
 - A tag that exists is a release that happened. Never move one and never delete one. If a
   release turns out wrong, fix it through `/implement` and cut the next patch.
-- If the tag is already on the host (`git ls-remote --tags origin vX.Y.Z`): when it points at
-  this commit, the tagging is done, so carry on with whatever of step 6 and 7 is missing. When
-  it points anywhere else, stop and say so.
+- If the tag already exists, here or on the host, find the commit it names: fetch it
+  (`git fetch origin tag vX.Y.Z`) and read `git rev-parse 'vX.Y.Z^{commit}'`, which looks through
+  an annotated tag to its commit. When that is this commit, the tagging is done: push the tag if
+  the host lacks it, and carry on with whatever of steps 6 and 7 is missing. When it is any
+  other commit, stop and say so.
 
 ## 6. Publish it
 
