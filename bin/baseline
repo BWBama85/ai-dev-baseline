@@ -340,7 +340,12 @@ cmd_review() {
   R="$S/r$round"
   rm -rf "$R"; mkdir -p "$R" || die "cannot create $R"
 
-  snap=$(snapshot) || die "git could not snapshot the working tree. Resolve any unmerged files, and check that user.name and user.email are set."
+  # The review reads the working tree. A file whose staged content differs from it would let a
+  # plain `git commit` ship something the reviewers never saw.
+  [ -z "$(git ls-files -u)" ] || die "there are unmerged files: resolve the merge before a review"
+  bad=$( { git diff --name-only; git diff --cached --name-only; } | sort | uniq -d | tr '\n' ' ')
+  [ -z "$bad" ] || die "staged and unstaged changes differ in: $bad. Stage or unstage them, so that what is reviewed is what gets committed."
+  snap=$(snapshot) || die "git could not snapshot the working tree. Check that user.name and user.email are set."
   git diff "$base" "$snap" -- > "$R/change.patch" || die "could not build the patch for this change"
   if [ ! -s "$R/change.patch" ]; then
     rm -rf "$R"; [ "$round" -gt 1 ] || rm -rf "$S"
@@ -515,7 +520,7 @@ cmd_review() {
 project_line() {
   local top
   top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "note     this directory is not a git repository: NOT SET UP. Do the /adopt steps before any other work here."; return 0; }
-  if grep -q 'baseline:start' "$top/AGENTS.md" 2>/dev/null && grep -q '^@AGENTS\.md' "$top/CLAUDE.md" 2>/dev/null; then
+  if grep -q 'baseline:start' "$top/AGENTS.md" 2>/dev/null && grep -qE '^@AGENTS\.md[[:space:]]*$' "$top/CLAUDE.md" 2>/dev/null; then
     echo "ok       project $top: set up"
   elif ( cd "$top" && project_block > /dev/null ); then
     echo "note     project $top: NOT SET UP as this release expects (the block belongs in AGENTS.md, imported by CLAUDE.md). Do the /adopt steps, as a refresh, before any other work here."

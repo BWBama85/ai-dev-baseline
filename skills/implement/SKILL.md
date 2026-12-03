@@ -40,9 +40,11 @@ Run this first, exactly as written, with nothing else in the call:
 
 ## 2. Branch
 
-Start a branch from the up-to-date default branch. Never work on the default branch. If the tree
-holds uncommitted work that is not yours, leave it exactly as it is and do this task in a separate
-git worktree.
+Start a branch from the up-to-date default branch, or from the reviewed adoption commit when
+step 0 sent you there; in that case the adoption commit is also the `--base` of this task's first
+review round, so that the adoption is not reviewed twice. Never work on the default branch. If
+the tree holds uncommitted work that is not yours, leave it exactly as it is and do this task in
+a separate git worktree.
 
 ## 3. Build
 

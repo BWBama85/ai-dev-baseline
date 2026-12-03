@@ -11,8 +11,8 @@ command -v codex >/dev/null 2>&1 || { echo "the codex CLI is not on PATH. Instal
 cfg="${CODEX_HOME:-$HOME/.codex}/config.toml"
 set -- "$@" --
 for key in model model_reasoning_effort; do
-  value=$(sed '/^\[/q' "$cfg" 2>/dev/null |
-    sed -nE "s/^${key}[[:space:]]*=[[:space:]]*[\"']([A-Za-z0-9._-]+)[\"'][[:space:]]*(#.*)?$/\1/p" | head -n 1)
+  value=$(sed '/^[[:space:]]*\[/q' "$cfg" 2>/dev/null |
+    sed -nE "s/^[[:space:]]*${key}[[:space:]]*=[[:space:]]*[\"']([A-Za-z0-9._-]+)[\"'][[:space:]]*(#.*)?$/\1/p" | head -n 1)
   [ -z "$value" ] || set -- "$@" -c "$key=\"$value\""
 done
 prompt=$1 schema=$2 reply=$3 view=$4

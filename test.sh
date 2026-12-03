@@ -279,7 +279,7 @@ fresh() {
 }
 project "$PROJ" "codex, gemini"
 mkdir -p "$HOME/.codex"
-printf 'model = "owner-model-9" # the team default\nmodel_reasoning_effort = \047high\047\n\n[profiles.other]\nmodel = "not-this-one"\n' > "$HOME/.codex/config.toml"
+printf '  model = "owner-model-9" # the team default\nmodel_reasoning_effort = \047high\047\n\n  [profiles.other]\nmodel = "not-this-one"\n' > "$HOME/.codex/config.toml"
 printf 'Make it count to three.\n\nAssumptions\n- none\n' > "$T/task"
 
 # --- review: one clean round ------------------------------------------------------------------
@@ -423,6 +423,10 @@ unset BASELINE_REVIEW_ATTEMPTS
 
 # --- review: the edges -----------------------------------------------------------------------
 
+fresh; git -C "$PROJ" add app.txt; echo "and a later correction" >> "$PROJ/app.txt"
+t "a file staged in one state and edited to another is refused: exit 3" rc_is 3 review --task "$T/task"
+t "and the file is named"               has "$T/review.out" "staged and unstaged changes differ in: app.txt"
+
 fresh; echo "$PROJ/app.txt" > "$STUB/codex.edit"
 t "files that change during the review: exit 1" rc_is 1 review --task "$T/task"
 t "and that is what it says"            has "$T/review.out" "changed while the reviewers were reading"
@@ -469,7 +473,7 @@ git -C "$PROJ" switch -q -c left; echo left >> "$PROJ/app.txt"; git -C "$PROJ" c
 git -C "$PROJ" switch -q work; echo right >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am right
 git -C "$PROJ" merge -q left > /dev/null 2>&1
 t "an unresolved merge cannot be reviewed: exit 3" rc_is 3 review --task "$T/task"
-t "and it says why"                     has "$T/review.out" "could not snapshot"
+t "and it says why"                     has "$T/review.out" "there are unmerged files"
 git -C "$PROJ" merge --abort; git -C "$PROJ" reset -q --hard HEAD~1; git -C "$PROJ" branch -q -D left
 echo five >> "$PROJ/app.txt"; stubs
 t "a first round that failed is retried from its arguments, base included" review --task "$T/task" --base HEAD
@@ -553,8 +557,10 @@ t "ready in a project with no block still passes" ready
 t "and says the project is not set up"  has "$T/ready.out" "NOT SET UP"
 PROJ="$T/elsewhere"; ready
 t "a directory that is not a repository is not set up either" has "$T/ready.out" "not a git repository: NOT SET UP"
-PROJ=$SOLO; git -C "$SOLO" rm -q -f CLAUDE.md; ready
-t "a block that CLAUDE.md does not import needs a refresh" has "$T/ready.out" "NOT SET UP as this release expects"
+PROJ=$SOLO; echo '@AGENTS.md.local' > "$SOLO/CLAUDE.md"; ready
+t "a CLAUDE.md that imports some other file needs a refresh" has "$T/ready.out" "NOT SET UP as this release expects"
+git -C "$SOLO" rm -q -f CLAUDE.md; ready
+t "and so does a block with no CLAUDE.md at all" has "$T/ready.out" "NOT SET UP as this release expects"
 PROJ=$PROJ_KEEP
 jq '.permissions.defaultMode = "default"' "$S" > "$T/settings.tmp" && cat "$T/settings.tmp" > "$S"
 t "ready refuses a permission mode that can prompt: exit 1" rc_is 1 ready
