@@ -1,0 +1,97 @@
+---
+name: adopt
+description: Set a project up for the baseline workflow, or refresh its setup. New or existing project, any stack. Adds one marked block to AGENTS.md and one import line to CLAUDE.md.
+argument-hint: [path]
+---
+
+# /adopt
+
+Adoption is one block in the project's `AGENTS.md`. Claude, Codex and Gemini all read that file,
+so the check, the reviewers and the lessons are shared by every agent. The rules, the skills and
+the reviewers themselves are installed once per machine and update themselves, so a project
+carries nothing else. Do this without asking; it lands as a pull request like any change.
+
+## 1. Look (read-only)
+
+- What the project is: language and tooling, or the system it manages.
+- How a change is verified today: test and lint commands, build scripts, CI, or by hand.
+- Whether it is a git repository with a remote. If it is not a repository, run `git init`. If it
+  has no commit yet, whoever initialised it, give its default branch an empty first commit that
+  leaves anything already staged exactly as it is:
+  `git update-ref HEAD "$(git commit-tree "$(git mktree < /dev/null)" -m Start)"`.
+  Then work on a branch from there, so that a review has a base to compare against.
+- Whether the working tree holds staged or uncommitted work. If it does, that work is not yours:
+  leave the tree exactly as it is and do the whole adoption in a separate git worktree, so that
+  none of it is committed or sent to a reviewer.
+- Whether a baseline block already exists (in `AGENTS.md`, or `CLAUDE.md` from an older setup).
+  If it does, this is a refresh: change only what is out of date, and keep its lessons.
+- Leftovers from baseline v3: `agents.toml`, `.ai-dev-baseline/`,
+  `.claude/scripts/precommit-gate.sh`, `.claude/state/`, and hooks in `.claude/settings.json`
+  that call baseline scripts.
+
+## 2. Choose the check
+
+The check is the one command that says "this change did not break the project", cheap enough to
+run once per task. Take it from what the project already has (`npm test`, `cargo test`,
+`composer test`, `make check`, `ansible-playbook --check site.yml`, and so on). A v3 `agents.toml`
+names it under `[gates]`.
+
+If the project has no automated check, write `Check: none` followed by how a change is verified by
+hand. Do not invent a test suite as part of adoption. Say in your report that it has none.
+
+## 3. Write the block
+
+```markdown
+<!-- baseline:start -->
+## Baseline
+
+- Check: `<command>`
+- Reviewers: codex, gemini
+- Versions: latest stable
+- Merge: auto
+
+### Lessons
+
+<!-- One line per lesson, twenty at most. "Review:" lines are for the reviewers. -->
+<!-- baseline:end -->
+```
+
+- `Versions` is `latest stable` unless the project has to hold back: write `LTS`, or name the pin
+  and why, when its own files or the request say so.
+- `Merge: auto` lets `/implement` merge once the reviewers and CI have passed. Write `manual` if
+  the project's own instructions reserve merging for a person.
+- Append the block to `AGENTS.md`, creating the file if needed. On a refresh, edit the existing
+  block in place and never add a second one. A block that sits in `CLAUDE.md` moves to
+  `AGENTS.md` with its lessons.
+- `CLAUDE.md` must import it. Add the line `@AGENTS.md` to an existing `CLAUDE.md` that lacks it,
+  or create `CLAUDE.md` holding only that line. Where `CLAUDE.md` and `AGENTS.md` are already one
+  file (one is a link to the other), leave that as it is: they share their instructions already.
+  Touch nothing else in either file.
+
+## 4. v3 leftovers
+
+Nothing in v4 reads them. Before removing `.ai-dev-baseline/`, carry over what is still worth
+having: a rule in `patterns.md` that still applies becomes a lesson. Then remove, with `git rm`,
+the leftover files that are tracked and unmodified; those stay in git history. Leave anything
+untracked, ignored or locally modified where it is (`.claude/state/` usually is), and list it in
+your report. `.claude/settings.json` is the project's own file: never remove it. Edit it in place,
+taking out only the hook entries that call a baseline v3 script, and keep every other hook,
+permission and setting.
+
+One exception: if `.ai-dev-baseline/upstream.toml` says `mode = "pinned"`, the project carries a
+vendored v3 install with its own uninstaller (`.claude/adb/lib/pinned-install.sh`). Leave it,
+finish the rest, and tell the owner; that uninstaller is theirs to run.
+
+## 5. Verify and land
+
+- Run the check once. If it fails before you changed any code, report that; it is not yours to
+  fix here.
+- Commit on a branch and take it through `/peer-review`, which starts with `baseline ready`.
+- Land it before any other work starts from the default branch. With a remote: open a pull
+  request, and with `Merge: auto` merge it exactly as `/implement` step 6 does: only the commit
+  `baseline approved` named, at once and conditional on that commit. With `Merge: manual`, stop
+  there and say that the adoption is waiting for the owner to merge it. With no
+  remote: fast-forward the default branch to the reviewed adoption commit, unless the default
+  branch is checked out with work in progress, in which case leave it and say which branch holds
+  the adoption.
+- Report what was added, what was removed, and anything left for a person.

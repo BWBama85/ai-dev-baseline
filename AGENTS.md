@@ -1,24 +1,70 @@
-# ai-dev-baseline — for Codex (and other agents) working on this repo
+# Working on ai-dev-baseline
 
-You are developing the **framework itself**. The full guide is in
-[`CLAUDE.md`](CLAUDE.md) and [`CONTRIBUTING.md`](CONTRIBUTING.md) — read them. The
-non-negotiables:
+This repository is the baseline itself: the rules, skills and scripts that one install puts on a
+machine and every project uses. README.md says what it does for a user.
 
-- **Never edit generated root docs** — `agents/codex/AGENTS.md`,
-  `agents/claude/CLAUDE.md`, `agents/gemini/GEMINI.md` are generated from
-  `base/practices/*.md`. Edit the practices, then run `bash scripts/build.sh`.
-  (This repo-root `AGENTS.md` is hand-written and is not one of the generated docs.)
-- **Run `bash scripts/selfcheck.sh` before pushing** — it mirrors most of CI's *offline* checks.
-  Three things a local green does **not** predict: the two **live** steps (the `repo-settings`
-  job's `required-drift` read, #122, and the claim lint's `--live` half, #212); the **other
-  platform** (CI runs the offline suite on `ubuntu-26.04` *and* `macos-latest`, #257); and
-  `check-bash-floor.sh --runtime`, which is offline and runs in every CI job but is omitted
-  locally on purpose — what it adds beyond #256's entry gate is an assertion about the machine and
-  about `command -v bash`, i.e. a CI-image question. See Golden Rule #3 in [`CLAUDE.md`](CLAUDE.md), D13/D24/D29 in
-  `.ai-dev-baseline/decisions.md`, and [`docs/ci-runners.md`](docs/ci-runners.md).
-- **Shellcheck-clean shell on bash >= 5.3** (the runtime floor, #255 — every entry point
-  calls `adb_require_bash`; `scripts/lib/common.sh` and `check-bash-floor.sh` are the two
-  documented exemptions, D30/D31); **feature branch + PR
-  only**; **file a tracked issue for deferred work that clears the bar** — name who does
-  it and what breaks if nobody does (`base/practices/issues-and-scope.md`); either
-  unanswerable, file nothing.
+## What must stay true
+
+- **Small.** The whole repository should be readable in fifteen minutes. Before adding a file, a
+  flag or a mechanism, ask whether one sentence in a skill would do the job. Shell is only for
+  what has to be deterministic: installing, updating, and running the review protocol.
+- **Add nothing for a failure that has not happened.** v3 reached 207,000 lines by guarding
+  hypotheticals, and each guard then needed tests, and those tests needed guards.
+- **Neutral.** Nothing in `rules/` or `skills/` may assume a language, a framework, a host such as
+  GitHub, or that the project has tests.
+- **Claude builds; the reviewers decide.** A reviewer is one executable in `reviewers/`. It is
+  handed a prompt, must reply in `prompts/reply.schema.json`, and must be unable to write.
+  `baseline ready` proves both for real.
+- **Runs to the end.** Nothing a skill tells Claude to do may need a permission prompt or an
+  answer from the owner, short of the two cases in "Run to the end" in `rules/baseline.md`.
+- **One footprint per project:** the block `/adopt` writes into its AGENTS.md.
+- **The installer owns only** symlinks into this clone, its hook entry, and its no-prompt entries.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `rules/baseline.md` | The rules loaded in every session of every project |
+| `rules/lessons.md` | Lessons that hold in every project; loaded by Claude and shown to reviewers |
+| `skills/<name>/SKILL.md` | `/implement`, `/peer-review`, `/adopt` |
+| `prompts/review.md`, `prompts/reply.schema.json` | What a reviewer is told, and the shape of its reply |
+| `reviewers/<name>` | One adapter per reviewer: `codex`, `gemini` |
+| `bin/baseline` | `ready`, `review`, `approved`, `update`, `doctor` |
+| `hooks/session-start.sh` | Calls `baseline update`, throttled |
+| `install.sh`, `uninstall.sh` | Links and settings entries, and their removal |
+| `test.sh` | Every test |
+
+## Adding a reviewer
+
+Add an executable `reviewers/<name>` that honours the contract in the header of
+`reviewers/codex`, its name in lower-case letters, digits and hyphens, name it in a project's `Reviewers:` line, and run `baseline doctor --probe`.
+The majority rule counts however many reviewers there are.
+
+## Releasing
+
+Installs follow the newest `v*` tag, not `main`. To release: bump `VERSION` and add the
+`CHANGELOG.md` entry in a pull request, merge it, tag the merge commit `vX.Y.Z`, push the tag.
+An issue titled `lesson: ...` is a lesson some project found that holds everywhere: fold it into
+`rules/lessons.md` in the next release.
+
+<!-- baseline:start -->
+## Baseline
+
+- Check: `./test.sh && shellcheck --severity=warning install.sh uninstall.sh bin/baseline hooks/session-start.sh reviewers/codex reviewers/gemini test.sh`
+- Reviewers: codex, gemini
+- Versions: latest stable
+- Merge: manual
+
+### Lessons
+
+- A script an update can replace while it runs (`bin/baseline`, the hook) is all functions and ends in `main "$@"; exit`, because bash reads a script from disk as it goes.
+- A test that needs a temporary directory exits when `mktemp` fails; an empty path turns every `git -C "$dir"` into a write to the real checkout.
+- A new check is finished only after it has been seen failing on input it should reject.
+- Paths can hold spaces and non-ASCII characters: read file lists from git with `-z`, and quote a path wherever a shell will parse it again.
+- For `agy`, neither `--mode plan` nor `--sandbox` is containment: plan mode ends the run on a refused command, and a sandboxed command is retried with the sandbox bypassed. The deny rules in `reviewers/gemini` are what hold.
+- Claude Code matches a sandbox exclusion or allow rule against the text of the call, so both the `~/` and the full-path spelling are installed, and a `cd`, pipe or redirect in the call defeats them.
+- A reviewer CLI can update itself between two runs on the same day. Behaviour that matters is proven by `baseline ready`, not remembered.
+- A reviewer's files and the copy it reads live outside the repository and apart from the other reviewers': its CLI loads instruction files from the directories above it, and can read what sits beside its prompt.
+- A claim about Claude Code or a reviewer CLI ("a trailing ` *` matches the bare command") is settled by a headless probe, not by argument.
+- Read-only means every tool, not the filesystem alone: a reviewer CLI started with the owner's config carries connectors that write to outside services. Ask it for its tool list when its launch flags change.
+<!-- baseline:end -->

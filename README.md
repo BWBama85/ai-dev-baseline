@@ -1,159 +1,180 @@
 # ai-dev-baseline
 
-**One source of truth for how AI coding agents work — across every project, every
-stack, and every agent.**
+One development workflow for every project on your machine: **Claude builds, Codex and Gemini
+decide whether it passes, and what the review teaches is kept.** You start the work. It runs to
+the end without asking you anything.
 
-Your engineering practices shouldn't be re-typed into every repo, and they
-shouldn't be tied to one AI. `ai-dev-baseline` holds your baseline **once** —
-agent-neutral — and installs it at the **user level** so it applies in every
-project automatically. Each project can then layer its own rules on top, and each
-project decides **which** AI is primary (drives implementation) and which handle
-reviews, debugging, or other roles.
+It is deliberately small: one page of rules, three skills, one script, two reviewer adapters and
+one hook, about 2,000 lines in all with its tests.
 
-- **Agent-neutral.** The practices and workflows are written once and rendered into
-  each agent's native config: Claude (`~/.claude/CLAUDE.md` + skills + gates),
-  Codex (`~/.codex/AGENTS.md`), Gemini/Antigravity (`~/.gemini/GEMINI.md`). Adding
-  another AI is one new adapter.
-- **Global, with per-project override.** Installed into your home config so it's on
-  in every repo; a repo's own doc/skills/gates always win where they differ.
-- **Role-based multi-agent.** A repo's `agents.toml` declares who is `primary`, who
-  does `gap_analysis`, who does `review`, who `debug`s — swap `primary = "codex"`
-  and Codex drives while Claude reviews, with no change to the workflows.
-- **Single source of truth, released.** Payloads are **symlinked** into one clone, and
-  that clone follows the newest stable release — so each published release reaches every
-  project on the machine at once (or `main`, if you opt in).
+## The loop
 
-## Quickstart
-
-```bash
-git clone git@github.com:BWBama85/ai-dev-baseline.git ~/Code/ai-dev-baseline
-cd ~/Code/ai-dev-baseline
-# the newest stable release, then install it — one chain, so nothing installs if a step fails
-tag="$(bin/baseline latest-release)" && git checkout --detach "refs/tags/$tag" \
-  && ./install.sh --agent claude       # add --agent codex --agent gemini as needed
-export PATH="$HOME/Code/ai-dev-baseline/bin:$PATH"   # for `agent-init`
+```
+you ──▶ Claude: ready ▶ understand ▶ build ▶ check ──▶ Codex ──┐
+                                 ▲                     Gemini ─┤
+                                 │                             ▼
+                                 └── fix, or dispute ◀── findings ── PASS ▶ merge ▶ learn
 ```
 
-In any repo:
+1. **Ready.** Before any work, the install moves to the newest release and each reviewer is
+   proven to answer and to be unable to write.
+2. **Claude** reads the task and the code, makes the smallest change that meets the goal, and
+   runs the project's check once.
+3. **The reviewers** are the quality gate. Each reviews the change independently and read-only,
+   working from a copy of the tracked files, and replies in a fixed JSON shape: `PASS`, or a list
+   of findings.
+4. **Claude fixes or disputes.** A finding Claude agrees with is fixed. A finding Claude believes
+   is wrong is disputed, and then every reviewer rules on it, including the one who did not raise
+   it. It is dropped only when a majority of all agents says it is not an issue: two of three
+   today, six of ten with nine reviewers. Otherwise Claude fixes it.
+5. **Until every reviewer passes.** There is no round limit and nothing ships with a finding
+   open. Later rounds show the reviewers what changed since the last one. A pass is for one exact
+   tree, and `baseline approved` confirms the commit being shipped is that tree.
+6. **Claude learns**, and so do the reviewers (see "Learning").
 
-```bash
-agent-init          # writes agents.toml (roles), gitignores runtime state, prints the role map
-```
+The outcome of a review is `PASS` or `FAIL`. A reviewer that gives an unusable reply is asked
+again, three times. If it still cannot answer, that is a `FAIL` with its cause named, to be fixed
+like any other failure. It is never counted as a pass.
 
-Existing files are backed up to `~/.claude/backups/ai-dev-baseline-*`; re-running is
-idempotent; `./uninstall.sh` reverses everything. See [docs/installation.md](docs/installation.md).
+## What gets installed
 
-Keep the install on the newest stable release without remembering anything (a `SessionStart`
-hook and `/cleanup` run this for you; `[updates] channel = "main"` follows `main` instead):
-
-```bash
-baseline update            # move the install-source clone to the newest stable release + self-heal links
-baseline update --check    # report currency only (for a lifecycle hook); changes nothing
-```
-
-## The roles model
-
-A repo drops an [`agents.toml`](templates/agents.toml) at its root:
-
-```toml
-[roles]
-primary      = "claude"             # drives /implement-issue
-gap_analysis = "codex"              # adversarial pre-implementation pass
-survey       = "claude"             # bounded pre-implementation repo survey (#435)
-review       = ["codex", "gemini"]  # independent code review before merge
-debug        = "claude"
-```
-
-Note `review` names agents that are **not** `primary`. A reviewer that is the same model
-as the implementer is that model checking its own work — still run, but reported as *not
-independent*. A reviewer whose CLI isn't installed is reported too, never faked (#211).
-
-| Role | Job | Default |
+| Piece | Where | What it is |
 |---|---|---|
-| `primary` | Drives implementation end-to-end | required |
-| `gap_analysis` | Adversarial pre-implementation read of the issue | `codex` (or skip) |
-| `survey` | Bounded pre-implementation repo survey (#435) | primary (`""` skips) |
-| `review` | Independent code review before merge, and each pass of the local convergence loop that re-reviews fix code before it is pushed (`[reviewers] local_passes`, default 3, or `"until-clean"`; #491, #618) | `["codex"]` *(shipped manifest; the resolver's fallback for an unset value is the primary)* |
-| `debug` | Root-cause investigations | primary |
-| `issue_author` / `release` | File issues / cut releases | primary |
+| Rules | `~/.claude/rules/baseline.md` | The page Claude follows in every project |
+| Shared lessons | `~/.claude/rules/baseline-lessons.md` | Lessons that hold in every project |
+| `/implement` | `~/.claude/skills/implement` | A task, from request to merged change |
+| `/peer-review` | `~/.claude/skills/peer-review` | The review loop and the learning step, usable alone |
+| `/adopt` | `~/.claude/skills/adopt` | Sets a project up |
+| `baseline` | `~/.claude/baseline/bin/baseline` | `ready`, `review`, `approved`, `update`, `doctor` |
+| Settings | `~/.claude/settings.json` | One update hook, and the entries that let `baseline` run with no prompt |
 
-Unset roles fall back to your global default manifest, then to the built-in
-default. Full model: [docs/roles-and-agents.md](docs/roles-and-agents.md).
+The files are symlinks into one clone of this repository. Nothing is installed for Codex or
+Gemini: they are handed a prompt when a review runs.
 
-## What's inside
+**No prompts.** The reviewers' CLIs cannot start inside Claude Code's Bash sandbox. The installer
+therefore adds `baseline ready|review|approved|doctor` to `sandbox.excludedCommands` and to
+`permissions.allow`, so those four commands run outside the sandbox without asking, in default
+and in auto mode. Nothing else is opened up.
 
-**Practices** ([`base/practices/`](base/practices)) — the agent-neutral law, one
-concern per file. Each practice's rule is rendered into every agent's root doc; its
-procedure — the how — into a file the agent reads when the practice applies:
+The baseline cannot pre-approve a project's own commands (its check, `git push`, the host's CLI),
+because it does not know them. A run with no prompts at all therefore needs Claude Code's auto
+mode as the default permission mode, and `baseline ready` refuses to start work without it.
 
-- **Shell** — portable, single-purpose commands (no zsh/bash footguns).
-- **Git & PRs** — feature-branch-only, no destructive git, and a real branch
-  cleanup sweep (all merged branches, named explicitly).
-- **CI discipline** — diagnose before you re-run; never gamble on a flaky green.
-- **Issues & scope** — deferred work is tracked when it clears the bar: who does it,
-  and what breaks if nobody does.
-- **Repo scope** — confirm work belongs to *this* repo before starting.
-- **Debugging** — evidence-backed root cause, not guesses.
-- **Self-review** — a mandatory pre-PR pass that catches real bugs.
-- **Logging & secrets** — structured logs; never log secrets.
+What a reviewer is sent is the patch and a copy of the tracked files, placed outside the project.
+Untracked and ignored files are never sent. The baseline does not fence a reviewer's CLI off from
+the rest of your disk, any more than it does Claude's: Codex runs in its own read-only sandbox,
+without your apps, plugins or MCP servers, and Gemini runs with its shell, file-writing and MCP
+tools denied. Neither can change anything, here or in a connected service, but both can read what
+your account can read.
 
-**Skills** ([`agents/claude/skills/`](agents/claude/skills)) — invokable workflows,
-generated from the agent-neutral sources in [`base/workflows/`](base/workflows):
+## Install
 
-| Skill | What it does |
+You need Claude Code, `git`, `jq`, and the reviewers' CLIs signed in: `codex`, and `agy` (the
+Antigravity CLI, which is how Gemini is reached). Works on macOS and Linux (WSL included), with
+any bash from 3.2.
+
+```bash
+git clone https://github.com/BWBama85/ai-dev-baseline ~/Code/ai-dev-baseline
+cd ~/Code/ai-dev-baseline
+./install.sh
+~/.claude/baseline/bin/baseline doctor --probe
+```
+
+`doctor` also checks that Claude Code is configured to start in auto mode
+(`"permissions": {"defaultMode": "auto"}` in `~/.claude/settings.json`). The installer does not
+change that setting for you: how much Claude may do unasked is your decision.
+
+A file of yours at a path the installer wants is reported and left alone. `./uninstall.sh` removes
+exactly what was added.
+
+## Projects
+
+**A new project.** Open it in Claude Code and run `/implement <what to build>`. Its first step
+sees the project is not set up and runs `/adopt`, which adds one block to `AGENTS.md`:
+
+```markdown
+<!-- baseline:start -->
+## Baseline
+
+- Check: `npm test`
+- Reviewers: codex, gemini
+- Versions: latest stable
+- Merge: auto
+
+### Lessons
+
+<!-- baseline:end -->
+```
+
+That block, plus an `@AGENTS.md` line in `CLAUDE.md`, is the whole footprint. `AGENTS.md` is the one instruction file Claude, Codex and Gemini all read. No config
+file, state directory, per-project hook or CI is added, so adopting cannot break a project, and
+removing the block undoes it.
+
+**An existing project.** The same thing happens the first time work starts there. A project that
+used baseline v3 also has its v3 files removed in that change (`agents.toml`,
+`.ai-dev-baseline/`, `.claude/scripts/`), with the check command carried over.
+
+**Every project, every time work starts.** `/implement` begins with `baseline ready`. In a few
+seconds it fetches the newest release of the baseline and installs it, re-proves this project's
+reviewers if anything about one has changed or twelve hours have passed, and reports whether the
+project's setup is current. Work in progress is not interrupted: the check happens when new work
+begins, and while a review is between rounds anywhere on the machine, a new release waits.
+
+`Check` is whatever tells you a change did not break this project:
+
+| Project | Check |
 |---|---|
-| `/implement-issue` | Issue → repo-scope check → role-assigned gap-analysis → implement → auto-detected gates → self-review + assigned review → PR |
-| `/create-issue` | File a well-scoped issue via an 11-axis adversarial gap-analysis pass |
-| `/resolve-pr-threads` | Address + resolve bot review threads so branch protection unblocks |
-| `/cleanup` | Sweep **all** merged branches (local + remote, incl. squash/rebase merges) and resolved run-state, naming each explicitly |
-| `/debug` | Evidence-first root-cause investigation and fix |
-| `/roadmap` | Reconcile the roadmap artifact and emit the next `/implement-issue` batch |
-| `/new-release` | Review an **upstream** CLI's release notes and apply what affects you |
-| `/adopt` | Bring the baseline into a project that already has its own config — inventory it keep / remove / move, propose an `agents.toml` covering every section (its `[reviewers]` read from the repo's pull-request history) and confirm it in a short interview with the owner, emit an ordered migration plan. Read-only: it never deletes or moves anything |
+| Rust game | `cargo test && cargo clippy -- -D warnings` |
+| PHP website | `composer test` |
+| Android app | `./gradlew testDebugUnitTest lint` |
+| iOS app | `xcodebuild test -scheme App -destination 'platform=iOS Simulator,name=iPhone 16'` |
+| Servers with Ansible | `ansible-lint && ansible-playbook --check site.yml` |
+| A server managed by hand | `none: state the change, dry-run it, verify the service afterwards` |
 
-There is deliberately **no `/release`.** Cutting your own project's release is the
-project-owned [`release` role](docs/roles-and-agents.md#release-is-project-owned--the-baseline-ships-no-release):
-release schemes (SemVer vs CalVer, changelog vs none, tag vs image vs zip) vary too
-much for a generic skeleton to be right. `/new-release` is the opposite direction —
-it reacts to *someone else's* release, and never touches your version or tags.
+## Current by default
 
-**Gates** ([`agents/claude/scripts/`](agents/claude/scripts)) — Stop-hook quality
-gates that **auto-detect** the toolchain (pnpm/npm/yarn/bun, cargo, go, python) and
-**skip any repo that ships its own gate**, so project-specific gates keep winning.
+Every language, runtime, framework and package is the latest stable release unless the project's
+block says `Versions: LTS` or pins something. Claude looks a version up when it adds or upgrades
+one (the package registry, endoflife.date, the ecosystem's own outdated command) and never takes
+it from memory. Every review prompt carries today's date, and the reviewers check the change for
+anything outdated, deprecated or superseded.
 
-## Layout
+## Learning
 
+- **From Claude's mistakes.** For each finding it fixed, Claude adds a check when a check can
+  catch that class of mistake, and otherwise one line under `Lessons` in the project's block.
+- **From the reviewers' mistakes.** A finding the majority dropped was a reviewer's error. When
+  the same kind comes back, it becomes a lesson that starts with `Review:`.
+- **Shared with every agent.** The lessons sit in `AGENTS.md`, and every review prompt includes
+  them, so the reviewers work from the same list Claude does.
+- **Shared with every project.** A lesson that holds everywhere is filed as an issue on this
+  repository, lands in `rules/lessons.md`, and reaches every project with the next release.
+- **Kept short.** Twenty lines per list. A lesson is merged, or deleted once a check enforces it.
+
+## Testing, on purpose light
+
+- The project's own check runs once per task, before review. Nothing runs at the end of every
+  turn.
+- The baseline adds no CI to your projects. Whatever CI a project has, Claude waits for it and
+  diagnoses a failure.
+- Review is done by other models, not by more test machinery. They are asked for concrete defects
+  only: no style notes and no wording debates.
+
+## Upgrading from v3
+
+v4 replaces v3 entirely. In the clone your install points at:
+
+```bash
+git switch main && git pull --ff-only
+./install.sh
 ```
-base/practices/     agent-neutral practices (single source of truth for the root docs)
-base/workflows/     agent-neutral workflows (single source of truth for the skills)
-base/roles.md       the multi-agent role registry
-agents/<agent>/     per-agent rendering: root doc + procedures (reference/, Claude rules/) + skills + scripts + adapter
-scripts/build.sh    renders base/practices → root docs + procedures, base/workflows → every agent's skills
-templates/          the per-project agents.toml
-install.sh          global installer (per --agent, symlinks + wires gates + least-privilege sandbox settings + command allowlist)
-bin/agent-init      per-project role setup
-bin/baseline        keep the installed baseline current; also `baseline release init|status|roll` (opt-in release-goal convention) `baseline repo apply` (required checks + auto-merge) and `baseline permissions audit` (what would still prompt)
-docs/               installation, roles, per-project overrides, release-goal convention, repo settings, roadmap acceptance, adding an agent
-```
 
-## Status
+The v4 installer removes v3's symlinks under `~/.claude`, `~/.codex` and `~/.gemini`, and v3's
+five hook entries in `~/.claude/settings.json`, saving the previous settings beside the file as
+`settings.json.baseline-backup`. It does not remove anything else v3 wrote. If you applied v3's
+command allowlist or sandbox settings and want them taken out as well, run v3's own
+`./uninstall.sh` before you pull.
 
-Claude is fully wired (practices, six skills, auto-detecting gates). The Codex and
-Gemini/Antigravity adapters install the shared practices into each agent's root
-doc today; deeper per-agent workflow parity is tracked as issues. See
-[docs/adding-an-agent.md](docs/adding-an-agent.md).
+## Working on the baseline itself
 
-## Contributing
-
-Dev guide: [CONTRIBUTING.md](CONTRIBUTING.md) (agents working on the repo start at
-[CLAUDE.md](CLAUDE.md) / [AGENTS.md](AGENTS.md)). The one rule to remember: edit
-`base/practices/*.md`, **never** the generated `agents/*/…` root docs, and run
-`scripts/selfcheck.sh` before pushing — it runs the offline checks your change touches, and every
-lint (`--all` runs every one of them, as CI's ubuntu jobs do on each pull request).
-(CI runs that suite on both `ubuntu-26.04` and `macos-latest`, each proving bash ≥ 5.3; the
-per-job interpreter assertion is CI-only —
-[docs/ci-runners.md](docs/ci-runners.md).)
-
-## License
-
-MIT — see [LICENSE](LICENSE).
+See [AGENTS.md](AGENTS.md). `./test.sh` is the whole test suite and takes about half a minute.
