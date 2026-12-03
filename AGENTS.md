@@ -37,7 +37,7 @@ machine and every project uses. README.md says what it does for a user.
 ## Adding a reviewer
 
 Add an executable `reviewers/<name>` that honours the contract in the header of
-`reviewers/codex`, name it in a project's `Reviewers:` line, and run `baseline doctor --probe`.
+`reviewers/codex`, its name in lower-case letters, digits and hyphens, name it in a project's `Reviewers:` line, and run `baseline doctor --probe`.
 The majority rule counts however many reviewers there are.
 
 ## Releasing

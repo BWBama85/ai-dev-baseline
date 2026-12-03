@@ -34,8 +34,15 @@ version() { cat "$ROOT/VERSION" 2>/dev/null || echo unknown; }
 abspath() { printf '%s/%s\n' "$(cd "$(dirname "$1")" && pwd -P)" "$(basename "$1")"; }
 gitpath() { local p; p=$(git -C "$1" rev-parse --git-path "$2") || return 1; case "$p" in /*) echo "$p" ;; *) echo "$1/$p" ;; esac; }
 
-# Every reviewer there is: one executable per reviewer in reviewers/.
-all_reviewers() { local f; for f in "$ROOT"/reviewers/*; do [ -x "$f" ] && printf '%s ' "${f##*/}"; done; }
+# Every reviewer there is: one executable per reviewer in reviewers/. A reviewer's name is
+# lower-case letters, digits and hyphens, which is what a finding's id and a dispute are built on.
+all_reviewers() {
+  local f
+  for f in "$ROOT"/reviewers/*; do
+    case "${f##*/}" in *[!a-z0-9-]*) continue ;; esac
+    [ -x "$f" ] && printf '%s ' "${f##*/}"
+  done
+}
 
 # The baseline block of the project in the current directory. With a commit as $1 it is read from
 # that commit, so a review uses only what is tracked.
@@ -437,7 +444,7 @@ cmd_review() {
   d='{}'
   if [ -n "$disputes" ]; then
     d=$(jq -R -n '[inputs | select(test("\\S"))] as $lines
-        | [$lines[] | capture("^\\s*(?<id>[A-Za-z0-9_.-]+):\\s*(?<reason>.+)$")] as $c
+        | [$lines[] | capture("^\\s*(?<id>[A-Za-z0-9-]+):\\s*(?<reason>.+)$")] as $c
         | if ($c | length) != ($lines | length) then error("bad line") else ($c | map({(.id): .reason}) | add // {}) end' \
         "$disputes" 2>/dev/null) || die "every line of the disputes file must read: ID: reason"
   fi
@@ -560,6 +567,9 @@ cmd_review() {
           | .status = (if $no >= (($voters / 2 | floor) + 1) then "dismissed" else "upheld" end)
         else . end)' "$R/next.json" > "$R/counted.json" || die "could not count the rulings"
   jq -e 'type == "array"' "$R/counted.json" > /dev/null || die "the record of this round is not valid; nothing was saved"
+  # What is left to fix decides between PASS and FAIL, so it is read before anything is saved.
+  tofix=$(jq -r '[.[] | select(.status == "open" or .status == "upheld") | .id] | join(" ")' "$R/counted.json") ||
+    die "the record of this round could not be read back; nothing was saved"
   mv "$R/counted.json" "$S/ledger.json" || die "could not save the session"
   echo "$round" > "$S/round"; echo "$snap" > "$S/snap"
 
@@ -576,8 +586,6 @@ cmd_review() {
     printf '\n== not reviewed, because untracked (git add a file to include it):\n%s\n' "$left_out"
   fi
 
-  tofix=$(jq -r '[.[] | select(.status == "open" or .status == "upheld") | .id] | join(" ")' "$S/ledger.json") ||
-    die "the session ledger could not be read back; nothing was approved"
   if [ -n "$tofix" ]; then
     printf '\n== result: FAIL\n   to fix: %s\n' "$tofix"
     printf '   Fix each one, or dispute one with a line "ID: reason" in a file passed as --disputes. Then run baseline review again.\n'
