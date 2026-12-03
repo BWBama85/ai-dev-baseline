@@ -18,8 +18,9 @@ set -u
 ROOT=$(cd "$(dirname "$0")" && pwd -P) || exit 1
 CLAUDE="$HOME/.claude"
 SETTINGS="$CLAUDE/settings.json"
-# Claude Code hands a hook command to a shell, so the path is stored quoted.
-HOOK_CMD="\"$CLAUDE/baseline/hooks/session-start.sh\""
+# Claude Code hands a hook command to a shell. Stored literally, with $HOME left for that shell
+# to expand, it survives any character a home directory can hold.
+HOOK_CMD='"$HOME/.claude/baseline/hooks/session-start.sh"'
 MODE=install
 QUIET=0
 PROBLEMS=0
@@ -71,7 +72,7 @@ prune() {
   local keep=$1 link dir
   for dir in "$CLAUDE" "$HOME/.codex" "$HOME/.gemini"; do
     [ -d "$dir" ] || continue
-    find "$dir" -maxdepth 3 -type l 2>/dev/null
+    find -H "$dir" -maxdepth 3 -type l 2>/dev/null
   done | while IFS= read -r link; do
     ours "$link" || continue
     if [ "$keep" -eq 1 ] && wanted | cut -f2 | grep -qxF "$link"; then continue; fi

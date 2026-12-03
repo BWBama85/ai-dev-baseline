@@ -84,7 +84,8 @@ cat > "$HOME/.claude/settings.json" <<EOF
 EOF
 S="$HOME/.claude/settings.json"
 HOOK="$HOME/.claude/baseline/hooks/session-start.sh"
-HOOK_CMD="\"$HOOK\""
+# shellcheck disable=SC2016
+HOOK_CMD='"$HOME/.claude/baseline/hooks/session-start.sh"'
 
 t "install accepts v3's options and exits 0" "$CLONE/install.sh" --agent claude --agent codex --optout-if-recorded
 t "links the clone"            test "$HOME/.claude/baseline" -ef "$CLONE"
@@ -211,7 +212,14 @@ exit "$(cat "$STUB/agy.rc" 2>/dev/null || echo 0)"
 EOF
 chmod +x "$BIN/codex" "$BIN/agy"
 cp "$BIN/codex" "$T/bin-codex/codex"
-SYS="/usr/bin:/bin:$(dirname "$(command -v git)")"
+# The system tools without any real reviewer CLI, so "not installed" cannot find one and no test
+# can start a live review.
+SYS="$T/sys"
+mkdir "$SYS"
+for d in /bin /usr/bin "$(dirname "$(command -v git)")" "$(dirname "$(command -v jq)")"; do
+  ln -s "$d"/* "$SYS/" 2>/dev/null
+done
+rm -f "$SYS/codex" "$SYS/agy" "$SYS/gemini"
 
 mkdir -p "$PROJ"
 git -C "$PROJ" init -q -b main
@@ -293,10 +301,11 @@ t "a reviewer that edits a tracked file: exit 2" rc_is 2 review
 
 stubs; head -c 150000 /dev/zero | tr '\0' 'x' > "$PROJ/big.txt"
 git -C "$PROJ" add big.txt
-t "a change too large to inline is still reviewed" review
-t "the prompt then points at the patch file" has "$STUB/codex.prompt" "/change.patch"
-t "and does not carry the patch"       not has "$STUB/codex.prompt" "+brand-new-file"
-t "gemini is given the directory that holds it" has "$STUB/agy.args" "--add-dir"
+t "a change too large for one argument is still reviewed" review
+t "codex still gets the whole patch"   has "$STUB/codex.prompt" "+brand-new-file"
+t "gemini is pointed at the prompt file" has "$STUB/agy.prompt" "/prompt.md"
+t "and is not handed the patch as an argument" not has "$STUB/agy.prompt" "+brand-new-file"
+t "and is given the directory that holds it" has "$STUB/agy.args" "--add-dir"
 git -C "$PROJ" rm -q -f big.txt
 
 stubs
@@ -335,6 +344,13 @@ t "uninstall removes the hook"         not grep -q session-start.sh "$S"
 t "uninstall keeps the owner's hook"   test "$(jq -r '.hooks.Stop[0].hooks[0].command' "$S")" = "echo mine"
 t "uninstall keeps the owner's skill"  has "$HOME/.claude/skills/mine/SKILL.md" mine
 t "--check fails after uninstall"      rc_is 1 "$CLONE/install.sh" --check
+
+# --- ~/.claude that is itself a symlink -------------------------------------------------------
+
+mv "$HOME/.claude" "$T/dotfiles-claude"
+ln -s "$T/dotfiles-claude" "$HOME/.claude"
+t "install works through a symlinked ~/.claude" "$CLONE/install.sh"
+t "and uninstall finds its links there" sh -c '"$1/uninstall.sh" && ! test -e "$2/.claude/skills/adopt"' _ "$CLONE" "$HOME"
 
 if [ "$FAIL" -eq 0 ]; then echo "all passed"; else echo "FAILED"; fi
 exit "$FAIL"

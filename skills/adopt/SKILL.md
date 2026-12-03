@@ -44,7 +44,8 @@ hand. Do not invent a test suite as part of adoption. You may suggest one.
 <!-- baseline:end -->
 ```
 
-After the owner agrees, append it to CLAUDE.md, or create CLAUDE.md holding only this block. Touch
+After the owner agrees, append it to CLAUDE.md, or create CLAUDE.md holding only this block. On a
+refresh, edit the existing block in place and keep its lessons; never add a second block. Touch
 nothing else in the file. If the directory is not a git repository, ask before running `git init`;
 `/peer-review` needs one.
 

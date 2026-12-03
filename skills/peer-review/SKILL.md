@@ -14,6 +14,7 @@ You wrote the change. Codex and Gemini review it. Each answers PASS or a list of
   everything that differs from the default branch: commits, staged and unstaged edits.
 - `git add` every new file that belongs to the change. Untracked files are never sent to a
   reviewer, so that a stray credentials file cannot leak; the command lists what it left out.
+- The review reads the working tree. Commit exactly that afterwards, not a partly staged index.
 - Write the task to a file (`mktemp`): what was asked and what "done" means, in the owner's terms.
   Use the issue text or the request itself. The reviewers judge the change against it, so do not
   describe your solution there.
@@ -44,8 +45,8 @@ Decide each finding on its merits.
   file. The reviewers read it next round.
 - **It is right but bigger than the task.** Ask the owner: fix it now, or track it separately.
 
-If you changed anything, run the project's check again, then run step 2 again with `--notes`.
-Every round is a complete fresh review.
+Then run step 2 again with `--notes`, whether you fixed findings, answered them, or both. If you
+changed anything, run the project's check first. Every round is a complete fresh review.
 
 The loop ends when a round finishes with every reviewer on PASS. If three rounds have not got
 there, or a reviewer repeats a finding you already answered, stop and bring the open findings to

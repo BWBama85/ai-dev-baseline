@@ -80,7 +80,7 @@ bounded() {
 # Run one reviewer. Its reply lands in $OUT/<name>.md and one status line in $OUT/<name>.status:
 # PASS, FINDINGS, or "ERROR <reason>".
 review_one() {
-  local name=$1 reply="$OUT/$1.md" log="$OUT/$1.log" rc=0 verdict
+  local name=$1 reply="$OUT/$1.md" log="$OUT/$1.log" rc=0 verdict arg
   : > "$reply"
   case "$name" in
     codex)
@@ -92,7 +92,11 @@ review_one() {
       # Gemini is reached through the Antigravity CLI. Plan mode is what keeps it from writing:
       # without it `agy -p` creates and edits files.
       command -v agy >/dev/null 2>&1 || { echo "ERROR the agy CLI is not on PATH" > "$OUT/$name.status"; return; }
-      bounded /dev/null "$reply" "$log" agy --mode plan --add-dir "$OUT" -p "$(cat "$PROMPT")" || rc=$?
+      # agy takes its prompt as one argument, which Linux caps at 128 KiB. A larger prompt is read
+      # from its file instead.
+      if [ "$(wc -c < "$PROMPT")" -le 100000 ]; then arg=$(cat "$PROMPT")
+      else arg="Your instructions and the change to review are in the file $PROMPT. Read all of it, to the last line, then do what it says."; fi
+      bounded /dev/null "$reply" "$log" agy --mode plan --add-dir "$OUT" -p "$arg" || rc=$?
       ;;
   esac
   if [ "$rc" -eq 143 ] || [ "$rc" -eq 137 ]; then
@@ -114,7 +118,7 @@ review_one() {
 tree_state() { git rev-parse --verify --quiet HEAD; git status --porcelain; }
 
 cmd_review() {
-  local base="" task="" notes="" reviewers="" r cand before left_out status result=0 errors=0 inline_max=100000
+  local base="" task="" notes="" reviewers="" r cand before left_out status result=0 errors=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --base)  [ $# -ge 2 ] || die "--base needs a ref";  base=$2;  shift 2 ;;
@@ -164,15 +168,8 @@ cmd_review() {
     if [ -n "$task" ]; then cat "$task"; else echo "(Not stated. Infer the intent from the change and say what you inferred.)"; fi
     if [ -n "$notes" ]; then printf '\n## Author'"'"'s notes on earlier findings\n\n'; cat "$notes"; fi
     printf '\n## The change\n\nRepository: %s\nBase: %s\n\n' "$REPO" "$base"
+    printf -- '----- BEGIN PATCH -----\n'; cat "$OUT/change.patch"; printf -- '----- END PATCH -----\n'
   } > "$PROMPT"
-  # One reviewer takes its prompt as a single argument, which Linux caps at 128 KiB.
-  [ "$(wc -c < "$PROMPT")" -le "$inline_max" ] || { rm -rf "$OUT"; die "the task and notes are too large to send to a reviewer"; }
-  if [ $(( $(wc -c < "$PROMPT") + $(wc -c < "$OUT/change.patch") )) -le "$inline_max" ]; then
-    { printf -- '----- BEGIN PATCH -----\n'; cat "$OUT/change.patch"; printf -- '----- END PATCH -----\n'; } >> "$PROMPT"
-  else
-    printf 'The patch is too large to include here. It is this file, which you must read in full:\n\n    %s\n' \
-      "$OUT/change.patch" >> "$PROMPT"
-  fi
 
   for r in $reviewers; do review_one "$r" & done
   wait
