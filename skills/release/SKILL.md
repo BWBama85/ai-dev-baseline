@@ -65,7 +65,9 @@ In this order, since each can change the answer to the next:
   user's setup or data is a major version, new behaviour is a minor one, fixes alone are a
   patch. A pre-release has a hyphen (`v2.0.0-rc.1`).
 - The version has to be new and has to move forward: one that already has a tag, or is not
-  above the last release, is refused. Say which you chose and why.
+  above the last release, is refused. The exception is a version you were given whose tag
+  exists and whose release was never published: that is a release cut short, and it goes
+  straight to step 6. Say which version you chose and why.
 
 ## 4. Prepare it
 
@@ -98,7 +100,9 @@ that pull request. Otherwise:
     afterwards through an ordinary change.
   - The version no longer fits it (a breaking change landed under a patch number): do not tag.
     That version is given up, which costs nothing since it has no tag. Start again at step 2,
-    choosing the version afresh and not the one you were given.
+    choosing the version afresh and not the one you were given. In step 4 the given-up version's
+    number and changelog entry become the new version's: the changelog never lists a release
+    that did not happen.
 - Wait for the commit's CI to pass, or run the project's check on it where there is no CI.
 - Tag it and push the tag, nothing else:
 
