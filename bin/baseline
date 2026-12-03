@@ -697,7 +697,8 @@ codex_state() {
     split("\t") as $f
     | ($f[1] // "" | try fromjson catch null) as $j
     # A kind of review Codex is not running here is all nulls. Anything else has to read in full.
-    | (if ($j | type) == "object" then [$j[] | select((type == "object" and has("status") and ([.[]] | all(. == null))) | not)] else [] end) as $r
+    | (if ($j | type) == "object" then [$j[] | select((type == "object" and has("status") and has("commit_sha") and has("has_unresolved_findings")
+                                   and ([.[]] | all(. == null))) | not)] else [] end) as $r
     | "\($f[0]) " + (
         if ($r | length) == 0 then "running"
         elif ([$r[] | type == "object" and .status == "completed"] | all | not) then "running"

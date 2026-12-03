@@ -822,6 +822,9 @@ t "a review entry that is only half there is not a pass: exit 2" rc_is 2 pr 7
 prstubs; jq -n --arg who "$CODEX_BOT" '[{user: {login: $who}, updated_at: "2026-01-01T00:00:00Z", body: ("<!-- codex-review-state:v1 "
   + ({code_review: {commit_sha: "headsha", has_unresolved_findings: false, status: "completed"}, security_review: {}} | tojson) + " -->")}]' > "$STUB/gh.comments"
 t "nor is one that is empty: exit 2"     rc_is 2 pr 7
+prstubs; jq -n --arg who "$CODEX_BOT" '[{user: {login: $who}, updated_at: "2026-01-01T00:00:00Z", body: ("<!-- codex-review-state:v1 "
+  + ({code_review: {commit_sha: "headsha", has_unresolved_findings: false, status: "completed"}, security_review: {status: null}} | tojson) + " -->")}]' > "$STUB/gh.comments"
+t "nor one that is missing fields: exit 2" rc_is 2 pr 7
 prstubs; echo '[{"user":{"login":"chatgpt-codex-connector[bot]"},"updated_at":"2026-01-01T00:00:00Z","body":"codex-review-state:v1 not json -->"}]' > "$STUB/gh.comments"
 t "a state that cannot be read is not a verdict: exit 2" rc_is 2 pr 7
 

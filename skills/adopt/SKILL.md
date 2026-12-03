@@ -65,7 +65,9 @@ hand. Do not invent a test suite as part of adoption. Say in your report that it
   for it before a merge. Write `codex` when Codex reviews this repository's pull requests, which
   its recent ones show (`chatgpt-codex-connector` among the logins from
   `gh pr list --state all --limit 10 --json comments --jq '[.[].comments[].author.login] | unique'`).
-  Write `none` otherwise, and for a project with no remote.
+  Write `none` when that command ran and shows no such login, and for a project with no remote.
+  If the command fails, that is fixed first (`gh auth status`): a lookup that failed says nothing
+  about who reviews.
 - Append the block to `AGENTS.md`, creating the file if needed. On a refresh, edit the existing
   block in place and never add a second one. A block that sits in `CLAUDE.md` moves to
   `AGENTS.md` with its lessons.
