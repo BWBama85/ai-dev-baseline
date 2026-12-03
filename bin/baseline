@@ -310,12 +310,22 @@ take_lock() {
   return "$rc"
 }
 
-# One commit object holding the tracked tree as it is now.
+# One commit object holding every tracked file as it is in the working tree now: what
+# `git commit -a` would record, a submodule's checked-out commit included. It is built in a copy
+# of the index, so the real index is not touched. (`git stash create` is not used: it does not
+# see a submodule that moved.)
 snapshot() {
-  local s
-  s=$(git stash create) || return 1
-  [ -n "$s" ] || s=$(git rev-parse HEAD) || return 1
-  printf '%s\n' "$s"
+  local idx tree
+  idx=$(mktemp "${TMPDIR:-/tmp}/baseline-index.XXXXXX") || return 1
+  if cp "$(git rev-parse --git-path index)" "$idx" 2>/dev/null &&
+     GIT_INDEX_FILE="$idx" git add -u > /dev/null 2>&1 &&
+     tree=$(GIT_INDEX_FILE="$idx" git write-tree 2>/dev/null); then
+    rm -f "$idx"
+  else
+    rm -f "$idx"; return 1
+  fi
+  if [ "$tree" = "$(git rev-parse 'HEAD^{tree}')" ]; then git rev-parse HEAD
+  else git commit-tree "$tree" -p HEAD -m "baseline review snapshot"; fi
 }
 
 cmd_review() {
@@ -394,9 +404,6 @@ cmd_review() {
   [ -z "$(git ls-files -u)" ] || die "there are unmerged files: resolve the merge before a review"
   bad=$( { git diff --name-only; git diff --cached --name-only; } | sort | uniq -d | tr '\n' ' ')
   [ -z "$bad" ] || die "staged and unstaged changes differ in: $bad. Stage or unstage them, so that what is reviewed is what gets committed."
-  # A submodule checked out at a commit that is not staged is invisible to the snapshot.
-  bad=$(git submodule status 2>/dev/null | sed -n 's/^+[0-9a-f]* \([^ ]*\).*/\1/p' | tr '\n' ' ')
-  [ -z "$bad" ] || die "a submodule is checked out at a commit that is not staged: $bad. git add it to include the update, or put it back."
   snap=$(snapshot) || die "git could not snapshot the working tree. Check that user.name and user.email are set."
   # A submodule moving to another commit is part of the change, whatever diff.ignoreSubmodules says.
   git diff --ignore-submodules=none "$base" "$snap" -- > "$R/change.patch" || die "could not build the patch for this change"
@@ -590,7 +597,7 @@ cmd_approved() {
   have=$(git -C "$top" rev-parse --verify --quiet "$head^{tree}") || have=""
   if [ -d "${last%.last}" ]; then echo "NOT APPROVED: a newer review is in progress here and has not passed"; return 1; fi
   if [ -z "$want" ]; then echo "NOT APPROVED: no review has passed in this worktree"; return 1; fi
-  if [ -n "$(git -C "$top" status --porcelain --untracked-files=no)" ]; then
+  if [ -n "$(git -C "$top" status --porcelain --untracked-files=no --ignore-submodules=none)" ]; then
     echo "NOT APPROVED: there are uncommitted changes. Commit what was reviewed, then ask again."; return 1
   fi
   if [ "$want" != "$have" ]; then

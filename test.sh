@@ -550,9 +550,17 @@ git -C "$WITHSUB" config diff.ignoreSubmodules all
 PROJ=$WITHSUB; stubs
 t "a submodule update is reviewed" review --task "$T/task"
 t "even when git is configured to ignore submodules in diffs" has "$STUB/codex.prompt" "$NEWDEP"
-git -C "$WITHSUB/dep" checkout -q HEAD~1; echo four >> "$WITHSUB/app.txt"; stubs
-t "a submodule moved but not staged is refused: exit 3" rc_is 3 review --task "$T/task"
-t "and the submodule is named"          has "$T/review.out" "not staged: dep"
+OLDDEP=$(git -C "$WITHSUB/dep" rev-parse HEAD~1)
+git -C "$WITHSUB/dep" checkout -q HEAD~1; stubs
+t "a submodule moved and not yet staged is reviewed as it stands" review --task "$T/task" --base HEAD
+t "with the commit it now sits at"      has "$STUB/codex.prompt" "$OLDDEP"
+approved() { ( cd "$PROJ" && "$BASELINE" approved ) > "$T/approved.out" 2>&1; }
+t "and is not approved until it is committed: exit 1" rc_is 1 approved
+git -C "$WITHSUB" add dep; stubs
+t "a submodule update that is staged and nothing else is reviewed too" review --task "$T/task" --base HEAD
+t "with its commit"                     has "$STUB/codex.prompt" "$OLDDEP"
+git -C "$WITHSUB" commit -q -m "put the dependency back"
+t "and its commit is approved"          approved
 
 TRUNK="$T/trunk"; mkdir -p "$TRUNK"; git -C "$TRUNK" init -q -b trunk
 echo hello > "$TRUNK/first.txt"; PROJ=$TRUNK; stubs
