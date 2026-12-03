@@ -1038,6 +1038,7 @@ filter=.; prev=""
 for a in "$@"; do [ "$prev" != "--jq" ] || filter=$a; prev=$a; done
 case "$*" in
   "api repos/"*"/releases/latest"*) f="$STUB/ghw.rel.$(echo "$2" | cut -d/ -f3)"; [ -f "$f" ] || exit 1; src=$(cat "$f") ;;
+  "issue list"*in:title,body,comments*) src=$(cat "$STUB/ghw.older" 2>/dev/null || echo '[]') ;;
   "issue list"*) [ ! -f "$STUB/ghw.nolist" ] || exit 1; src=$(cat "$STUB/ghw.issues" 2>/dev/null || echo '[]') ;;
   "issue create"*) printf '%s\n' "$*" > "$STUB/ghw.created"; exit 0 ;;
   "issue edit"*) printf '%s\n' "$*" > "$STUB/ghw.edited"; exit 0 ;;
@@ -1087,6 +1088,10 @@ issue 9 CLOSED "Agent CLI releases to review" "- **Claude Code v1** x
 t "a release after that: exit 0"        watch
 t "opens a new issue"                   has "$STUB/ghw.created" "**Codex v9**"
 t "with that release alone"             not has "$STUB/ghw.created" "Claude Code"
+three
+jq -n '[{title: "Agent CLI releases to review", body: "- **Claude Code v1** x\n- **Codex v8** y\n- **Antigravity 3** z", comments: []}]' > "$STUB/ghw.older"
+t "releases listed only in an issue older than the newest thirty: exit 0" watch
+t "are found by name and not reported again" sh -c '! test -e "$1/ghw.created" && ! test -e "$1/ghw.edited"' _ "$STUB"
 three; rm "$STUB/ghw.rel.antigravity-cli"
 t "a CLI whose releases cannot be read: exit 1" rc_is 1 watch
 t "and it is named"                     has "$T/watch.out" "could not read the latest release of Antigravity"

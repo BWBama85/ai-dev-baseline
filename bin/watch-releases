@@ -46,6 +46,14 @@ issues=$(gh issue list --state all --search "\"$TITLE\" in:title sort:created-de
 
 while IFS= read -r line; do
   key=${line#*\*\*}; key=${key%%\*\**}
+  # Not among the newest issues: an older one may still list it, so that one release is asked for by name.
+  case "$have" in *"**$key**"*) ;; *)
+    older=$(gh issue list --state all --search "\"$key\" \"$TITLE\" in:title,body,comments" --limit 10 --json title,body,comments) &&
+      older=$(printf '%s\n' "$older" | jq -r --arg t "$TITLE" '.[] | select(.title == $t) | .body, .comments[].body') ||
+      { echo "watch-releases: could not search this repository's issues" >&2; exit 1; }
+    have="$have
+$older" ;;
+  esac
   case "$have" in *"**$key**"*) echo "watch-releases: $key is already listed" ;; *) new="$new$line
 " ;; esac
 done <<<"${found%
