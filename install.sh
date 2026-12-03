@@ -76,14 +76,15 @@ prune() {
   local keep=$1 link dir
   # Each directory a link is made in is searched in its own right, since any of them may itself be
   # a symlink (a dotfiles setup), which find follows only where it starts.
-  for dir in "$CLAUDE" "$CLAUDE/skills" "$CLAUDE/rules" "$HOME/.codex" "$HOME/.codex/skills" "$HOME/.gemini"; do
-    [ -d "$dir" ] || continue
-    find -H "$dir" -maxdepth 3 -type l 2>/dev/null
-  done | sort -u | while IFS= read -r link; do
+  while IFS= read -r link; do
     ours "$link" || continue
     if [ "$keep" -eq 1 ] && wanted | cut -f2 | grep -qxF "$link"; then continue; fi
-    rm -f "$link" && say "removed  $(short "$link")"
-  done
+    if rm -f "$link" 2>/dev/null; then say "removed  $(short "$link")"
+    else problem "could not remove $(short "$link")"; fi
+  done < <(for dir in "$CLAUDE" "$CLAUDE/skills" "$CLAUDE/rules" "$HOME/.codex" "$HOME/.codex/skills" "$HOME/.gemini"; do
+             [ -d "$dir" ] || continue
+             find -H "$dir" -maxdepth 3 -type l 2>/dev/null
+           done | sort -u)
   # Directories v3 created to hold only its own links.
   for dir in "$CLAUDE/scripts" "$CLAUDE/ai-dev-baseline" "$HOME/.codex/scripts" "$HOME/.codex/ai-dev-baseline"; do
     rmdir "$dir" 2>/dev/null
@@ -216,7 +217,7 @@ case "$MODE" in
       settings 0
       if [ "$PROBLEMS" -eq 0 ]; then
         prune 0
-        say "baseline removed. This clone is untouched: $ROOT"
+        [ "$PROBLEMS" -ne 0 ] || say "baseline removed. This clone is untouched: $ROOT"
       fi
     else
       prune 0

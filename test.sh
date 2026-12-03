@@ -211,6 +211,7 @@ ls -a "$dir" > "$STUB/codex.view" 2>/dev/null
 echo "$dir" > "$STUB/codex.viewpath"
 [ ! -f "$STUB/codex.sleep" ] || exec sleep "$(cat "$STUB/codex.sleep")"
 [ ! -f "$STUB/codex.deaf" ] || { trap "" TERM; sleep "$(cat "$STUB/codex.deaf")"; }
+[ ! -f "$STUB/codex.child" ] || { sleep "$(cat "$STUB/codex.child")" & echo $! > "$STUB/codex.childpid"; wait; }
 [ ! -f "$STUB/codex.slow" ] || sleep "$(cat "$STUB/codex.slow")"
 [ ! -f "$STUB/codex.stderr" ] || cat "$STUB/codex.stderr" >&2
 [ ! -f "$STUB/codex.edit" ] || echo edited >> "$(cat "$STUB/codex.edit")"
@@ -451,6 +452,9 @@ BASELINE_REVIEW_TIMEOUT=1 t "a reviewer that hangs: exit 2" rc_is 2 review --tas
 t "and the timeout is named"            has "$T/review.out" "did not answer within 1s"
 fresh; echo 30 > "$STUB/codex.deaf"
 BASELINE_REVIEW_TIMEOUT=1 t "a reviewer that ignores TERM is killed: exit 2" rc_is 2 review --task "$T/task"
+fresh; echo 30 > "$STUB/codex.child"
+BASELINE_REVIEW_TIMEOUT=1 t "a reviewer that hangs with a process of its own: exit 2" rc_is 2 review --task "$T/task"
+t "and that process is stopped with it" not kill -0 "$(cat "$STUB/codex.childpid")"
 unset BASELINE_REVIEW_ATTEMPTS
 
 # --- review: the edges -----------------------------------------------------------------------
@@ -686,6 +690,11 @@ chmod a-w "$S.baseline-backup"
 t "an uninstall that cannot back the settings up fails: exit 1" rc_is 1 "$CLONE/uninstall.sh"
 chmod u+w "$S.baseline-backup"
 t "and leaves its links, so the next attempt knows the install is its own" test -L "$HOME/.claude/baseline"
+chmod a-w "$HOME/.claude/skills"
+t "an uninstall that cannot remove a link fails: exit 1" rc_is 1 "$CLONE/uninstall.sh"
+chmod u+w "$HOME/.claude/skills"
+t "and the next attempt finishes it"   sh -c '"$1/uninstall.sh" && ! test -e "$2/.claude/skills/adopt"' _ "$CLONE" "$HOME"
+t "after which the settings can be written again" "$CLONE/install.sh"
 t "uninstall exits 0"                  "$CLONE/uninstall.sh"
 t "uninstall removes the links"        not test -e "$HOME/.claude/baseline"
 t "uninstall removes the skills"       not test -e "$HOME/.claude/skills/adopt"

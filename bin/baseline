@@ -134,16 +134,19 @@ cmd_update() {
 # --- asking a reviewer -----------------------------------------------------------------------
 
 # Run "$@" with its output appended to the log $1. After $TIMEOUT seconds it is sent TERM, and
-# KILL five seconds later if it is still there.
+# KILL five seconds later if it is still there. Job control gives it a process group of its own,
+# so both signals reach every process it started as well.
 bounded() {
   local log=$1 pid dog rc
   shift
+  set -m
   "$@" < /dev/null >> "$log" 2>&1 &
   pid=$!
+  set +m
   (
     sleep "$TIMEOUT" & nap=$!
     trap 'kill "$nap" 2>/dev/null; exit 0' TERM
-    wait "$nap" && { kill -TERM "$pid"; sleep 5; kill -KILL "$pid"; } 2>/dev/null
+    wait "$nap" && { kill -TERM -- "-$pid"; sleep 5; kill -KILL -- "-$pid"; } 2>/dev/null
   ) > /dev/null 2>&1 &
   dog=$!
   wait "$pid"; rc=$?

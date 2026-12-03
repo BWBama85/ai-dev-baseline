@@ -12,11 +12,7 @@ cd "$4" || exit 1
 if [ "$(wc -c < "$1")" -le 100000 ]; then arg=$(cat "$1")
 else arg="Your instructions and the change to review are in the file $1. Read all of it, to the last line, then do what it says."; fi
 agy --settings '{"permissions":{"deny":["command(*)","write_file(*)","mcp(*)"]}}' --add-dir "$dir" \
-    --output-format json --json-schema "$2" -p "$arg" > "$dir/envelope.json" &
-pid=$!
-# Stopped from outside (a timeout): the CLI is stopped with it, by force if it will not go.
-trap 'kill "$pid" 2>/dev/null; sleep 3; kill -KILL "$pid" 2>/dev/null; exit 143' TERM
-wait "$pid" || exit $?
+    --output-format json --json-schema "$2" -p "$arg" > "$dir/envelope.json" || exit $?
 if ! jq -e '.status == "SUCCESS" and (.structured_output | type) == "object"' "$dir/envelope.json" > /dev/null; then
   echo "agy did not return a structured reply: $(jq -r '"status \(.status), \(.error)"' "$dir/envelope.json" 2>/dev/null | cut -c 1-300)" >&2
   exit 1
