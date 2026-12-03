@@ -67,7 +67,7 @@ In this order, since each can change the answer to the next:
 - The version has to be new and has to move forward: one that already has a tag, or is not
   above the last release, is refused. The exception is a version you were given whose tag
   exists and whose release was never published: that is a release cut short, and it goes
-  straight to step 6. Say which version you chose and why.
+  to step 5's last point, which settles the tag on the host, and on from there. Say which version you chose and why.
 
 ## 4. Prepare it
 
@@ -117,7 +117,8 @@ that pull request. Otherwise:
   `git ls-remote origin refs/tags/vX.Y.Z 'refs/tags/vX.Y.Z^{}'`. The line ending in `^{}` is the
   commit of an annotated tag; a single line is the commit itself. The host has it at this
   commit: the tagging is done. The host has nothing and the tag here names this commit
-  (`git rev-parse 'vX.Y.Z^{commit}'`): push it. Anything else: stop and say so.
+  (`git rev-parse 'vX.Y.Z^{commit}'`): push it. Anything else: stop and say so. For a release
+  cut short, "this commit" is the one its tag names.
 
 ## 6. Publish it
 
