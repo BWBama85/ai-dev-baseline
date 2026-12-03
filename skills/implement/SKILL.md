@@ -174,17 +174,24 @@ again.
     each layer on the host: `baseline approved <branch>` exits 0 and names the same commit as
     `gh pr view <number> --json headRefOid`. Confirm the stack is what you built:
     `gh stack view --json` lists exactly your layers and their pull requests, in order, with
-    nothing added below the top. Then:
+    nothing added below the top. Then ask the host to merge the top pull request on the
+    condition that its head is still the approved commit; that merges every layer below it too:
 
     ```bash
-    gh stack merge <the top pull request's number> --yes --squash
+    gh api -X PUT "repos/{owner}/{repo}/pulls/<top number>/merge-async" \
+      -f sha=<the top layer's approved commit> -f merge_method=squash -f merge_action=direct_merge
     ```
 
-    (`--merge` or `--rebase` in place of `--squash` where the repository does not allow it.)
+    The answer carries a `uuid`. Ask for the outcome until its `status` is `merged` or `failed`:
+    `gh api "repos/{owner}/{repo}/pulls/<top number>/merge-async/<uuid>" --jq .status`. Use
+    `merge` or `rebase` as the method where the repository does not allow squashing.
 
-    With a squash every layer lands as its own commit, bottom first, or none does. Never merge part of a stack,
-    and never use `gh pr merge` on a layer. Where the default branch merges through a queue, the
-    stack would be queued and could land in parts: do not merge, leave it ready and say so. If
+    The condition covers every layer: a push to the top changes its head, and a push to a layer
+    below leaves the stack out of line, which GitHub refuses to merge until it is rebased. Do not
+    use `gh stack merge <number>` (it reads a bare number as a stack's number first, so it can
+    address another stack) or `gh pr merge` on a layer. With a squash every layer lands as its
+    own commit, bottom first, or none does. Never merge part of a stack. Where the default branch
+    merges through a queue, a direct merge is refused: leave the stack ready and say so. If
     the default branch has moved and GitHub asks for a rebase, `gh stack rebase` brings the stack
     up to date locally; each layer whose content changed with it is reviewed again before
     `gh stack submit` pushes anything.
@@ -193,7 +200,8 @@ again.
     for a pull request that was opened against another layer's branch, so close what the host
     left open, naming the pull request (`gh issue close <n> --comment "Done in #<pr>"`), and the
     parent issue once all its sub-issues are closed.
-- `Merge: manual`: stop with every pull request ready, and give the owner the merge command.
+- `Merge: manual`: stop with every pull request ready, and give the owner the merge command
+  above with its numbers and commit filled in.
 - With no remote: leave the commits on the branch and say so. Further layers are then built one
   on the other locally: branch the next from the approved commit of the one before, pass that
   commit as `--base` to its review, and report the branches in order at the end. Nothing tracks
