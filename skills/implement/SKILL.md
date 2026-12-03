@@ -37,7 +37,8 @@ Work is tracked as issues, and one issue is one layer: one branch, one pull requ
   `gh api --paginate "repos/{owner}/{repo}/issues/<n>/sub_issues" --jq '.[] | select(.state == "open") | "\(.number) \(.repository_url)"'`
   A sub-issue that belongs to another repository is not built here: say which, and carry on with
   the rest.
-- **Several numbers:** the layers, bottom first, in the order given.
+- **Several numbers:** the layers, bottom first, in the order given. Read each one and confirm
+  it describes this repository, as for a single issue.
 - **Plain text:** follow `/plan` first (read `~/.claude/skills/plan/SKILL.md` if it is not
   loaded). It files one issue, or one per layer when the work needs more, and those are what you
   build. Where the project has no tracker, the plan it writes to a file stands in for the issues.
