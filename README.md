@@ -30,7 +30,11 @@ you ──▶ Claude: ready ▶ understand ▶ build ▶ check ──▶ Codex �
 5. **Until every reviewer passes.** There is no round limit and nothing ships with a finding
    open. Later rounds show the reviewers what changed since the last one. A pass is for one exact
    tree, and `baseline approved` confirms the commit being shipped is that tree.
-6. **Claude learns**, and so do the reviewers (see "Learning").
+6. **The pull request's own reviewer decides too.** Where Codex reviews a repository's pull
+   requests on GitHub, `baseline pr` waits for its verdict on the exact commit that was pushed:
+   a thumbs-up, or findings to fix or answer. A verdict on an earlier commit never counts, and
+   nothing merges before it passes.
+7. **Claude learns**, and so do the reviewers (see "Learning").
 
 The outcome of a review is `PASS` or `FAIL`. A reviewer that gives an unusable reply is asked
 again, three times. If it still cannot answer, that is a `FAIL` with its cause named, to be fixed
@@ -45,15 +49,15 @@ like any other failure. It is never counted as a pass.
 | `/implement` | `~/.claude/skills/implement` | A task, from request to merged change |
 | `/peer-review` | `~/.claude/skills/peer-review` | The review loop and the learning step, usable alone |
 | `/adopt` | `~/.claude/skills/adopt` | Sets a project up |
-| `baseline` | `~/.claude/baseline/bin/baseline` | `ready`, `review`, `approved`, `update`, `doctor` |
+| `baseline` | `~/.claude/baseline/bin/baseline` | `ready`, `review`, `approved`, `pr`, `answer`, `update`, `doctor` |
 | Settings | `~/.claude/settings.json` | One update hook, and the entries that let `baseline` run with no prompt |
 
 The files are symlinks into one clone of this repository. Nothing is installed for Codex or
 Gemini: they are handed a prompt when a review runs.
 
 **No prompts.** The reviewers' CLIs cannot start inside Claude Code's Bash sandbox. The installer
-therefore adds `baseline ready|review|approved|doctor` to `sandbox.excludedCommands` and to
-`permissions.allow`, so those four commands run outside the sandbox without asking, in default
+therefore adds `baseline ready|review|approved|pr|answer|doctor` to `sandbox.excludedCommands`
+and to `permissions.allow`, so those commands run outside the sandbox without asking, in default
 and in auto mode. Nothing else is opened up.
 
 The baseline cannot pre-approve a project's own commands (its check, `git push`, the host's CLI),
@@ -100,6 +104,7 @@ sees the project is not set up and runs `/adopt`, which adds one block to `AGENT
 - Reviewers: codex, gemini
 - Versions: latest stable
 - Merge: auto
+- PR review: codex
 
 ### Lessons
 
@@ -117,7 +122,8 @@ used baseline v3 also has its v3 files removed in that change (`agents.toml`,
 **Every project, every time work starts.** `/implement` begins with `baseline ready`. In a few
 seconds it fetches the newest release of the baseline and installs it, re-proves this project's
 reviewers if anything about one has changed or twelve hours have passed, and reports whether the
-project's setup is current. Work in progress is not interrupted: the check happens when new work
+project's setup is current. When a release adds a line to the block, this is where each project
+is found to lack it, and `/implement` refreshes the block before the task. Work in progress is not interrupted: the check happens when new work
 begins, and while a review is between rounds anywhere on the machine, a new release waits.
 
 `Check` is whatever tells you a change did not break this project:
@@ -177,4 +183,4 @@ command allowlist or sandbox settings and want them taken out as well, run v3's 
 
 ## Working on the baseline itself
 
-See [AGENTS.md](AGENTS.md). `./test.sh` is the whole test suite and takes about half a minute.
+See [AGENTS.md](AGENTS.md). `./test.sh` is the whole test suite and takes a minute or two.

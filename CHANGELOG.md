@@ -20,6 +20,9 @@ one thing: Claude builds, the reviewers decide, and what the review teaches is k
   a majority of all agents says it is not an issue. Rounds continue until every reviewer passes;
   there is no round limit. A pass names the exact tree it covers, and `baseline approved` checks
   the commit being shipped against it.
+- `baseline pr`: where Codex reviews a repository's pull requests on GitHub (`PR review: codex`
+  in the project's block), a merge waits for its verdict on the exact commit that was pushed.
+  `baseline answer` replies to one of its review threads and resolves it.
 - `baseline ready`, run before new work: moves the install to the newest release, proves each
   reviewer with a real question (again whenever a reviewer's CLI changes version), and says
   whether the project is set up.

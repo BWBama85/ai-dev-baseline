@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The whole test suite: install, update and review, driven end to end in a throwaway HOME with
-# stub reviewer CLIs. Needs git and jq. Takes seconds. Exit 0 when every line says ok.
+# stub reviewer CLIs. Needs git and jq. Takes a minute or two. Exit 0 when every line says ok.
 
 set -u
 
@@ -248,7 +248,7 @@ mkdir "$SYS"
 for d in /bin /usr/bin "$(dirname "$(command -v git)")" "$(dirname "$(command -v jq)")"; do
   ln -s "$d"/* "$SYS/" 2>/dev/null
 done
-rm -f "$SYS/codex" "$SYS/agy" "$SYS/gemini"
+rm -f "$SYS/codex" "$SYS/agy" "$SYS/gemini" "$SYS/gh"
 
 PASS='{"verdict":"PASS","findings":[],"rulings":[]}'
 finding() { printf '{"verdict":"FINDINGS","findings":[{"file":"app.txt","line":2,"problem":"%s","fix":"count properly"}],"rulings":[]}\n' "$1"; }
@@ -261,7 +261,7 @@ project() { # project <dir> <reviewers line>
   mkdir -p "$1"
   git -C "$1" init -q -b main
   echo one > "$1/app.txt"
-  printf '# Project\n\n<!-- baseline:start -->\n## Baseline\n\n- Check: `true`\n- Reviewers: %s\n\n### Lessons\n\n- Project-lesson-marker: count from one.\n<!-- baseline:end -->\n' "$2" > "$1/AGENTS.md"
+  printf '# Project\n\n<!-- baseline:start -->\n## Baseline\n\n- Check: `true`\n- Reviewers: %s\n- Versions: latest stable\n- Merge: auto\n- PR review: none\n\n### Lessons\n\n- Project-lesson-marker: count from one.\n<!-- baseline:end -->\n' "$2" > "$1/AGENTS.md"
   echo '@AGENTS.md' > "$1/CLAUDE.md"
   git -C "$1" add -A
   git -C "$1" commit -q -m first
@@ -707,6 +707,220 @@ stubs; review
 PATH="$BIN:$SYS" "$BASELINE" update > "$T/update.out" 2>&1
 t "once the review has passed, the release is installed" at v4.0.6
 t "doctor names each reviewer's CLI"    sh -c 'PATH="$1:$2" "$3" doctor | grep -q "reviewer codex: codex-stub"' _ "$BIN" "$SYS" "$BASELINE"
+
+# --- the pull request's own reviewer -----------------------------------------------------------
+
+# A stub gh that answers from files in $STUB and applies the caller's --jq filter as gh does.
+cat > "$BIN/gh" <<'STUBEOF'
+#!/bin/bash
+printf '%s\n' "$*" >> "$STUB/gh.calls"
+[ ! -f "$STUB/gh.rc" ] || exit "$(cat "$STUB/gh.rc")"
+filter=.; prev=""; post=""
+for a in "$@"; do
+  [ "$prev" != "--jq" ] || filter=$a
+  case "$a" in body=*) post=$a ;; esac
+  prev=$a
+done
+case "$*" in
+  "auth status"*) exit "$(cat "$STUB/gh.auth" 2>/dev/null || echo 0)" ;;
+  *addPullRequestReviewThreadReply*) src='{}' ;;
+  *resolveReviewThread*) src="{\"data\":{\"resolveReviewThread\":{\"thread\":{\"isResolved\":$(cat "$STUB/gh.resolved" 2>/dev/null || echo true)}}}}" ;;
+  *reviewThreads*)   # gh.nothreads holds how many more lookups fail
+    left=$(cat "$STUB/gh.nothreads" 2>/dev/null || echo 0)
+    [ "$left" -eq 0 ] || { echo $((left - 1)) > "$STUB/gh.nothreads"; exit 1; }
+    src=$(cat "$STUB/gh.threads") ;;
+  *issues/*/comments*)
+    if [ -n "$post" ]; then
+      printf '%s\n' "$post" >> "$STUB/gh.posted"
+      [ ! -f "$STUB/gh.nopost" ] || exit 1
+      [ ! -f "$STUB/gh.comments.next" ] || mv "$STUB/gh.comments.next" "$STUB/gh.comments"
+      src='{"created_at":"2026-01-02T00:00:00Z"}'
+    else src=$(cat "$STUB/gh.comments"); fi ;;
+  *pulls/*) src=$(cat "$STUB/gh.pull") ;;
+  *) exit 1 ;;
+esac
+printf '%s\n' "$src" | jq -r "$filter"
+STUBEOF
+chmod +x "$BIN/gh"
+CODEX_BOT='chatgpt-codex-connector[bot]'
+# shellcheck disable=SC2088  # the command is printed with a literal tilde
+NEXT='~/.claude/baseline/bin/baseline pr 7'
+# comment <file> <login> <commit> <status> <unresolved> [<when>]: one state comment, as Codex writes it
+comment() {
+  jq -n --arg who "$2" --arg sha "$3" --arg st "$4" --argjson un "$5" --arg at "${6:-2026-01-01T00:00:00Z}" '
+    [{user: {login: $who}, updated_at: $at, body: ("<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 "
+      + ({code_review: {commit_sha: $sha, has_any_findings: null, has_unresolved_findings: $un, status: $st},
+          security_review: {commit_sha: null, has_any_findings: null, has_unresolved_findings: null, status: null}} | tojson)
+      + " -->\n\nA summary for people.")}]' > "$1"
+}
+pull() { printf '{"state":"%s","draft":%s,"head":{"sha":"%s"}}\n' "${2:-open}" "${3:-false}" "$1" > "$STUB/gh.pull"; }
+pr() { ( cd "$PRP" && PATH="$BIN:$SYS" BASELINE_PR_POLL=1 BASELINE_PR_TIMEOUT="${PR_TIMEOUT:-2}" BASELINE_PR_GRACE="${PR_GRACE:-0}" "$BASELINE" pr "$@" ) > "$T/pr.out" 2>&1; }
+prstubs() { stubs; find "$PRP/.git/baseline-pr" -type f -delete 2>/dev/null; pull headsha; }
+posted() { [ "$(wc -l < "$STUB/gh.posted" 2>/dev/null | tr -d ' ')" = "$1" ]; }
+
+PRP="$T/prproj"
+project "$PRP" "codex"
+prstubs
+t "a project with no pull-request reviewer passes at once" pr 7
+t "and says why"                        has "$T/pr.out" "names no pull-request reviewer"
+t "without asking GitHub anything"      not test -e "$STUB/gh.calls"
+sed -i.bak 's/^- PR review: none/- PR review: Codex/' "$PRP/AGENTS.md"; rm -f "$PRP/AGENTS.md.bak"
+git -C "$PRP" commit -q -am "codex reviews the pull requests"
+
+prstubs; comment "$STUB/gh.comments" "$CODEX_BOT" headsha completed false
+t "a clean verdict on the head commit: exit 0" pr 7
+t "and it names the commit"             has "$T/pr.out" "PASS. codex passed commit headsha of pull request 7"
+t "nothing was asked of the reviewer"   not test -e "$STUB/gh.posted"
+
+prstubs; comment "$STUB/gh.comments" "$CODEX_BOT" headsha completed true
+jq -n '{data: {repository: {pullRequest: {reviewThreads: {pageInfo: {hasNextPage: false, endCursor: null}, nodes: [
+  {id: "T_open",   isResolved: false, path: "app.txt", line: 2,    comments: {nodes: [{author: {login: "chatgpt-codex-connector"}, body: "counts wrong\nsecond line"}]}},
+  {id: "T_done",   isResolved: true,  path: "app.txt", line: 3,    comments: {nodes: [{author: {login: "chatgpt-codex-connector"}, body: "old"}]}},
+  {id: "T_person", isResolved: false, path: "app.txt", line: null, comments: {nodes: [{author: {login: "someone"}, body: "a question"}]}}]}}}}}' > "$STUB/gh.threads"
+t "findings on the head commit: exit 1" rc_is 1 pr 7
+t "the open thread is listed with its id and place" has "$T/pr.out" "T_open  app.txt:2"
+t "with what it says"                   has "$T/pr.out" "    counts wrong"
+t "a resolved thread is not"            not has "$T/pr.out" "T_done"
+t "nor a thread someone else opened"    not has "$T/pr.out" "T_person"
+
+prstubs; comment "$STUB/gh.comments" "$CODEX_BOT" oldsha completed false
+t "a verdict on an earlier commit never counts: exit 2" rc_is 2 pr 7
+t "and it says no verdict came"         has "$T/pr.out" "gave no verdict on commit headsha within 2s"
+t "a new review was asked for"          has "$STUB/gh.posted" "body=@codex review"
+t "once"                                posted 1
+pr 7
+t "and a second run does not ask again" posted 1
+prstubs; comment "$STUB/gh.comments" "$CODEX_BOT" oldsha completed false
+comment "$STUB/gh.comments.next" "$CODEX_BOT" headsha completed false 2026-01-03T00:00:00Z
+t "after a push it asks, waits and passes" pr 7
+t "having said that it asked"           has "$T/pr.out" "asked codex to review headsha"
+
+prstubs; comment "$STUB/gh.comments" "$CODEX_BOT" headsha running null
+t "a review still running is waited for: exit 2 at the limit" rc_is 2 pr 7
+t "and nothing more is asked of it"     not test -e "$STUB/gh.posted"
+prstubs; echo '[]' > "$STUB/gh.comments"
+PR_GRACE=60 t "a reviewer that has said nothing yet is given time: exit 2" rc_is 2 pr 7
+t "and is not asked during it"          not test -e "$STUB/gh.posted"
+t "after that time it is asked"         sh -c 'cd "$1" && PATH="$2:$3" BASELINE_PR_POLL=1 BASELINE_PR_TIMEOUT=2 BASELINE_PR_GRACE=0 "$4" pr 7; grep -q "@codex review" "$STUB/gh.posted"' _ "$PRP" "$BIN" "$SYS" "$BASELINE"
+prstubs; comment "$STUB/gh.comments" "someone-else" headsha completed false
+PR_GRACE=60 t "a state comment from any other account is not a verdict: exit 2" rc_is 2 pr 7
+
+# The same commit again: the findings were answered without a change.
+prstubs; comment "$STUB/gh.comments" "$CODEX_BOT" headsha completed true
+t "--again asks for a new review of the same commit, and the old verdict does not count: exit 2" rc_is 2 pr 7 --again
+t "it asked"                            posted 1
+t "and since it did, the command on its last line has no --again" test "$(tail -n 1 "$T/pr.out")" = "$NEXT"
+comment "$STUB/gh.comments.next" "$CODEX_BOT" headsha completed false 2026-01-03T00:00:00Z
+t "and the new verdict does: exit 0"    pr 7 --again
+t "having asked once more"              posted 2
+
+prstubs; jq -n --arg who "$CODEX_BOT" '[{user: {login: $who}, updated_at: "2026-01-01T00:00:00Z", body: ("<!-- codex-review-state:v1 "
+  + ({code_review: {commit_sha: "headsha", has_unresolved_findings: false, status: "completed"},
+      security_review: {commit_sha: "headsha", has_unresolved_findings: null, status: "running"}} | tojson) + " -->")}]' > "$STUB/gh.comments"
+t "a second kind of review still running holds the verdict back: exit 2" rc_is 2 pr 7
+prstubs; jq -n --arg who "$CODEX_BOT" '[{user: {login: $who}, updated_at: "2026-01-01T00:00:00Z", body: ("<!-- codex-review-state:v1 "
+  + ({code_review: {commit_sha: "headsha", has_unresolved_findings: false, status: "completed"},
+      security_review: {commit_sha: "headsha", has_unresolved_findings: true, status: null}} | tojson) + " -->")}]' > "$STUB/gh.comments"
+t "a review entry that is only half there is not a pass: exit 2" rc_is 2 pr 7
+prstubs; jq -n --arg who "$CODEX_BOT" '[{user: {login: $who}, updated_at: "2026-01-01T00:00:00Z", body: ("<!-- codex-review-state:v1 "
+  + ({code_review: {commit_sha: "headsha", has_unresolved_findings: false, status: "completed"}, security_review: {}} | tojson) + " -->")}]' > "$STUB/gh.comments"
+t "nor is one that is empty: exit 2"     rc_is 2 pr 7
+prstubs; jq -n --arg who "$CODEX_BOT" '[{user: {login: $who}, updated_at: "2026-01-01T00:00:00Z", body: ("<!-- codex-review-state:v1 "
+  + ({code_review: {commit_sha: "headsha", has_unresolved_findings: false, status: "completed"}, security_review: {status: null}} | tojson) + " -->")}]' > "$STUB/gh.comments"
+t "nor one that is missing fields: exit 2" rc_is 2 pr 7
+prstubs; echo '[{"user":{"login":"chatgpt-codex-connector[bot]"},"updated_at":"2026-01-01T00:00:00Z","body":"codex-review-state:v1 not json -->"}]' > "$STUB/gh.comments"
+t "a state that cannot be read is not a verdict: exit 2" rc_is 2 pr 7
+
+# The request and the state comment can carry the same second: that is still the old verdict.
+prstubs; comment "$STUB/gh.comments" "$CODEX_BOT" headsha completed true 2026-01-02T00:00:00Z
+t "a verdict stamped the very second it was asked again is the old one: exit 2" rc_is 2 pr 7 --again
+prstubs; comment "$STUB/gh.comments" "$CODEX_BOT" headsha completed true; echo 1 > "$STUB/gh.nothreads"
+jq -n '{data: {repository: {pullRequest: {reviewThreads: {nodes: [{id: "T_open", isResolved: false, path: "app.txt", line: 2, comments: {nodes: [{author: {login: "chatgpt-codex-connector"}, body: "counts wrong"}]}}]}}}}}' > "$STUB/gh.threads"
+PR_TIMEOUT=60 t "findings whose threads cannot be listed at first are listed on the next try: exit 1" rc_is 1 pr 7
+t "with the thread"                      has "$T/pr.out" "T_open  app.txt:2"
+prstubs; comment "$STUB/gh.comments" "$CODEX_BOT" headsha completed true; echo 9 > "$STUB/gh.nothreads"
+PR_TIMEOUT=60 t "and when they never can be, that is a failure to reach GitHub: exit 2" rc_is 2 pr 7
+prstubs; comment "$STUB/gh.comments" "$CODEX_BOT" oldsha completed false; touch "$STUB/gh.nopost"
+PR_TIMEOUT=60 t "a request for review that GitHub refuses: exit 2" rc_is 2 pr 7
+t "after three attempts, not at the time limit" has "$T/pr.out" "three times in a row"
+t "which is three requests"              posted 3
+prstubs; comment "$STUB/gh.comments" "$CODEX_BOT" headsha completed true; touch "$STUB/gh.nopost"
+PR_TIMEOUT=60 t "--again whose request is refused: exit 2" rc_is 2 pr 7 --again
+t "keeps --again in the command on its last line" test "$(tail -n 1 "$T/pr.out")" = "$NEXT --again"
+prstubs; echo 1 > "$STUB/gh.rc"
+PR_TIMEOUT=60 pr 7 --again
+t "and so does one that never reached GitHub at all" test "$(tail -n 1 "$T/pr.out")" = "$NEXT --again"
+
+prstubs; pull headsha open true
+t "a draft is refused: exit 3"          rc_is 3 pr 7
+t "with the command that fixes it"      has "$T/pr.out" "gh pr ready 7"
+prstubs; pull headsha closed
+t "a closed pull request is refused: exit 3" rc_is 3 pr 7
+prstubs; echo 1 > "$STUB/gh.rc"
+PR_TIMEOUT=60 t "GitHub unreachable: exit 2" rc_is 2 pr 7
+t "and it says so"                      has "$T/pr.out" "three times in a row"
+t "no number: exit 3"                   rc_is 3 pr
+t "something that is not a number: exit 3" rc_is 3 pr seven
+
+# The default branch's block decides, so a change cannot switch its own reviewer off. A repository
+# that was never cloned has no origin/HEAD, and origin/main then stands for it.
+git -C "$PRP" update-ref refs/remotes/origin/main work
+sed -i.bak 's/^- PR review: Codex/- PR review: none/' "$PRP/AGENTS.md"; rm -f "$PRP/AGENTS.md.bak"
+prstubs; comment "$STUB/gh.comments" "$CODEX_BOT" headsha completed true; echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]}}}}}' > "$STUB/gh.threads"
+t "a change that removes the line is still held to the reviewer: exit 1" rc_is 1 pr 7
+t "and with no thread to show, it points at the comments" has "$T/pr.out" "gh pr view 7 --comments"
+sed -i.bak 's/^- PR review: none/- PR review: copilot/' "$PRP/AGENTS.md"; rm -f "$PRP/AGENTS.md.bak"
+git -C "$PRP" commit -q -am "a reviewer there is no support for"
+git -C "$PRP" update-ref refs/remotes/origin/main work
+t "a reviewer nobody knows: exit 3"     rc_is 3 pr 7
+sed -i.bak 's/^- PR review: copilot/- PR review:/' "$PRP/AGENTS.md"; rm -f "$PRP/AGENTS.md.bak"
+git -C "$PRP" commit -q -am "a line with nothing on it"; git -C "$PRP" update-ref refs/remotes/origin/main work
+t "a line that names nothing is not a pass either: exit 3" rc_is 3 pr 7
+sed -i.bak 's/^- PR review:$/- PR review: copilot/' "$PRP/AGENTS.md"; rm -f "$PRP/AGENTS.md.bak"
+git -C "$PRP" commit -q -am "back to a reviewer there is no support for"; git -C "$PRP" update-ref refs/remotes/origin/main work
+( cd "$PRP" && PATH="$BIN:$SYS" "$BASELINE" ready ) > "$T/ready.out" 2>&1
+t "and ready names it"                  has "$T/ready.out" "names no reviewer there is"
+git -C "$PRP" update-ref -d refs/remotes/origin/HEAD; git -C "$PRP" update-ref -d refs/remotes/origin/main
+sed -i.bak 's/^- PR review: copilot/- PR review: codex/' "$PRP/AGENTS.md"; rm -f "$PRP/AGENTS.md.bak"
+
+# The change that adds the line: the default branch has a block, without it.
+grep -v '^- PR review:' "$PRP/AGENTS.md" > "$PRP/AGENTS.md.new" && mv "$PRP/AGENTS.md.new" "$PRP/AGENTS.md"
+git -C "$PRP" commit -q -am "an older block, with no line for the pull request's reviewer"
+git -C "$PRP" update-ref refs/remotes/origin/main work
+git -C "$PRP" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+sed -i.bak 's/^- Merge: auto/- Merge: auto\
+- PR review: codex/' "$PRP/AGENTS.md"; rm -f "$PRP/AGENTS.md.bak"
+prstubs; comment "$STUB/gh.comments" "$CODEX_BOT" headsha running null
+t "where the default branch's block has no such line yet, the working tree's line counts: exit 2" rc_is 2 pr 7
+mkdir -p "$PRP/sub"; echo 1 > "$STUB/gh.auth"
+( cd "$PRP/sub" && PATH="$BIN:$SYS" "$BASELINE" ready ) > "$T/ready.out" 2>&1
+t "ready finds the reviewer from a subdirectory too" has "$T/ready.out" "the gh CLI is missing or not signed in"
+git -C "$PRP" update-ref -d refs/remotes/origin/HEAD; git -C "$PRP" update-ref -d refs/remotes/origin/main
+git -C "$PRP" commit -q -am "the line is there again"
+grep -v '^- PR review:' "$PRP/AGENTS.md" > "$PRP/AGENTS.md.new" && mv "$PRP/AGENTS.md.new" "$PRP/AGENTS.md"
+prstubs
+t "a block with no PR review line at all is not a pass: exit 3" rc_is 3 pr 7
+t "and it says to refresh the setup"     has "$T/pr.out" "has no PR review line"
+git -C "$PRP" checkout -q -- AGENTS.md
+
+answer() { ( cd "$PRP" && PATH="$BIN:$SYS" "$BASELINE" answer "$@" ) > "$T/answer.out" 2>&1; }
+prstubs; echo "It is deliberate: see the task." > "$T/reply"
+t "answer replies to a thread and resolves it" answer T_open "$T/reply"
+t "the reply was posted"                has "$STUB/gh.calls" "addPullRequestReviewThreadReply"
+t "and the thread resolved"             has "$T/answer.out" "replied to T_open and resolved it"
+prstubs; echo false > "$STUB/gh.resolved"
+t "a thread that would not resolve: exit 1" rc_is 1 answer T_open "$T/reply"
+: > "$T/empty"
+t "an empty reply is refused: exit 3"   rc_is 3 answer T_open "$T/empty"
+
+prstubs; echo 1 > "$STUB/gh.auth"
+( cd "$PRP" && PATH="$BIN:$SYS" "$BASELINE" ready ) > "$T/ready.out" 2>&1
+t "ready names a gh that is not signed in, where pull requests are reviewed" has "$T/ready.out" "the gh CLI is missing or not signed in"
+prstubs; ready
+t "and not where they are not"          not has "$T/ready.out" "gh CLI"
+grep -v '^- Merge:' "$PRP/AGENTS.md" > "$PRP/AGENTS.md.new" && mv "$PRP/AGENTS.md.new" "$PRP/AGENTS.md"
+( cd "$PRP" && PATH="$BIN:$SYS" "$BASELINE" ready ) > "$T/ready.out" 2>&1
+t "a block that lacks a line this release writes needs a refresh" has "$T/ready.out" "its block has no line for: Merge"
 
 # --- uninstall --------------------------------------------------------------------------------
 
