@@ -97,7 +97,7 @@ t "links each skill"           test "$HOME/.claude/skills/implement" -ef "$CLONE
 t "replaces a v3 skill link of the same name" test "$HOME/.claude/skills/adopt" -ef "$CLONE/skills/adopt"
 t "removes the v3 root doc link"      not test -L "$HOME/.claude/CLAUDE.md"
 t "removes the v3 skill link"         not test -L "$HOME/.claude/skills/implement-issue"
-t "removes the v3 script links, and keeps the owner's file beside them" sh -c '! test -e "$1/precommit-gate.sh" && ! test -e "$1/lib" && test -f "$1/session-context.sh"' _ "$HOME/.claude/scripts"
+t "removes the v3 script links, and keeps the owner's file beside them" sh -c '! test -L "$1/precommit-gate.sh" && ! test -L "$1/lib" && test -f "$1/session-context.sh"' _ "$HOME/.claude/scripts"
 t "removes v3 links under ~/.codex"   not test -L "$HOME/.codex/skills/debug"
 t "keeps the owner's skill"           has "$HOME/.claude/skills/mine/SKILL.md" mine
 t "keeps the owner's rule"            has "$HOME/.claude/rules/context7.md" mine
