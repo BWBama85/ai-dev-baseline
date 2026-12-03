@@ -1,7 +1,7 @@
 ---
 name: implement
-description: Take a task from request to a reviewed, merged change with no further input. Argument is an issue number or a plain description of the work. Works in any kind of project.
-argument-hint: <issue number | what to do>
+description: Take work from request to a reviewed, merged change with no further input. Argument is an issue number, several, a parent issue whose sub-issues are the layers, or a plain description. Larger work is built as a stack of pull requests, one per issue. Works in any kind of project.
+argument-hint: <issue number(s) | what to do>
 ---
 
 # /implement
@@ -28,29 +28,59 @@ Run this first, exactly as written, with nothing else in the call:
 
 ## 1. Understand
 
-- An issue number: read it from the project's tracker (`gh issue view <n>` on GitHub,
+Work is tracked as issues, and one issue is one layer: one branch, one pull request, one review.
+
+- **An issue number:** read it from the project's tracker (`gh issue view <n>` on GitHub,
   `glab issue view <n>` on GitLab) and confirm it describes this repository. If it describes
-  another codebase, stop and say which.
-- Free text: that is the task.
+  another codebase, stop and say which. If it has open sub-issues, those are the layers, bottom
+  first, in the order the host lists them:
+  `gh api --paginate "repos/{owner}/{repo}/issues/<n>/sub_issues" --jq '.[] | select(.state == "open") | "\(.number) \(.repository_url)"'`
+  A sub-issue that belongs to another repository is not built here: say which, and carry on with
+  the rest.
+- **Several numbers:** the layers, bottom first, in the order given.
+- **Plain text:** follow `/plan` first (read `~/.claude/skills/plan/SKILL.md` if it is not
+  loaded). It files one issue, or one per layer when the work needs more, and those are what you
+  build. Where the project has no tracker, the plan it writes to a file stands in for the issues.
+- An issue that turns out to be too large for one review (`/plan` step 2) is split with `/plan`
+  before you build it.
 - Read the project's instructions, including the lessons in its baseline block, and the code or
   system you are about to change.
-- Write the task file (`mktemp`): what was asked, in the owner's words; what "done" means; and,
-  under a heading `Assumptions`, every choice the request left open and how you settled it. The
-  reviewers judge the change against this file.
+- Write one task file per layer (`mktemp`): the issue's text; what "done" means; and, under a
+  heading `Assumptions`, every choice the issue left open and how you settled it. The reviewers
+  judge the layer against this file.
 
 ## 2. Branch
 
-Start a branch from the up-to-date default branch, or from the reviewed adoption commit when
-step 0 sent you there; in that case the adoption commit is also the `--base` of this task's first
-review round, so that the adoption is not reviewed twice. Never work on the default branch. If
-the tree holds uncommitted work that is not yours, leave it exactly as it is and do this task in
-a separate git worktree.
+Never work on the default branch. If the tree holds uncommitted work that is not yours, leave it
+exactly as it is and do this task in a separate git worktree. Name a branch after its issue:
+`<number>-<two or three words>`.
+
+- **One layer:** a branch from the up-to-date default branch, or from the reviewed adoption commit
+  when step 0 sent you there; in that case the adoption commit is also the `--base` of this
+  task's first review round, so that the adoption is not reviewed twice.
+- **More than one, on GitHub:** a stack of branches, each on top of the one before, so that each
+  pull request shows one layer. Start it from the up-to-date default branch, and add a layer only
+  when the one below it has passed its review (step 5):
+
+  ```bash
+  gh stack init <branch>     # the bottom layer
+  gh stack add <branch>      # each later layer
+  ```
+
+  `gh stack` must never be left to ask a question: always name the branch, and pass `--json` to
+  `view`, `--auto` to `submit` and `--yes` to `merge`.
+- **More than one, on a host without stacked pull requests:** one layer at a time. Take each from
+  here to a merged pull request before you start the next.
 
 ## 3. Build
 
-Make the smallest change that meets the goal. Where the project has tests, changed behaviour gets
-a test. Run targeted tests as you go. Anything you add or upgrade is the latest stable release,
-looked up now, unless the project's block says otherwise ("Current by default" in the rules).
+Make the smallest change that meets the layer's goal. Where the project has tests, changed
+behaviour gets a test. Run targeted tests as you go. Anything you add or upgrade is the latest
+stable release, looked up now, unless the project's block says otherwise ("Current by default" in
+the rules).
+
+A layer holds its own concern only. Something that belongs to a layer below is changed there
+(step 5), never slipped into the one you are on.
 
 A change to a live system is reviewed before it is made. Write a change record first: what will
 change and why, the exact commands, the dry-run output, how to undo it, and how you will verify
@@ -67,9 +97,10 @@ A failure is diagnosed to its cause and fixed. Do not re-run hoping for green.
 
 ## 5. Review
 
-Commit the work, then follow `/peer-review` from its step 1 to its step 4 (read
-`~/.claude/skills/peer-review/SKILL.md` if it is not loaded), with the task file from step 1.
-It ends only on `PASS`, and `PASS` is for one exact tree. What you ship is that tree:
+Commit the layer, then follow `/peer-review` from its step 1 to its step 4 (read
+`~/.claude/skills/peer-review/SKILL.md` if it is not loaded), with the layer's task file. In a
+stack the review covers this layer alone: the command takes the layer below as its base. It ends
+only on `PASS`, and `PASS` is for one exact tree. What you ship is that tree:
 
 ```bash
 ~/.claude/baseline/bin/baseline approved
@@ -78,19 +109,37 @@ It ends only on `PASS`, and `PASS` is for one exact tree. What you ship is that 
 Exit 0 names the commit that is exactly what the reviewers passed. Anything else means something
 changed after the pass: commit it and start a new review, as `/peer-review` step 4 says.
 
+Then ship the layer (step 6, as far as its pull request) and start the next one at step 2.
+
+**A change to a layer that has layers above it** (a finding on its pull request, something a
+later layer showed was missing): check that layer out with `gh stack checkout <branch>`, make the
+change, check it, commit it and take it through this step. Then `gh stack rebase --upstack`
+carries the layers above onto it, locally. Their content has changed with it, so each of them
+goes through this step again, bottom first. Push nothing in between: `gh stack submit` pushes
+every layer at once, so it waits until `baseline approved <branch>` exits 0 for every layer
+again.
+
 ## 6. Ship
 
-- Only after `baseline approved` exits 0: push the branch and open a pull request, or whatever
-  the host calls it. The body says what
-  changed, how it was checked, and the review result: reviewers, rounds, and any finding the
-  majority dropped. Use a closing keyword such as `Closes #n` only for an issue the change fully
-  resolves.
+- Only after `baseline approved` exits 0 for a layer, and for every layer below it: push it and
+  open its pull request, or whatever the host calls it. One layer: push the branch and open the
+  pull request. A stack:
+
+  ```bash
+  gh stack submit --auto --open
+  ```
+
+  That pushes every layer and opens or updates their pull requests as one stack, each based on
+  the layer below. Give a new pull request its title and body with `gh pr edit <number>`.
+- The body says what changed, how it was checked, and the review result: reviewers, rounds, and
+  any finding the majority dropped. It ends with `Closes #<the layer's issue>`.
 - If the project has CI, wait for its result. Red is diagnosed and fixed, and a fix goes back
   through step 5.
 - The pull request may have a reviewer of its own: `PR review: codex` in the block. It reviews
   on the host, and it decides too. Run exactly this call for every pull request, as a background
   task, and act when it finishes. It waits for the verdict, and passes at once where the project
-  names no such reviewer:
+  names no such reviewer. In a stack, start it for a layer as soon as that layer's pull request
+  is open and carry on with the next layer meanwhile.
 
   ```bash
   ~/.claude/baseline/bin/baseline pr <number>
@@ -109,19 +158,40 @@ changed after the pass: commit it and start a new review, as `/peer-review` step
     (the reviewer is not connected to this repository, a quota) goes to the owner.
 - `Merge: auto` in the project's block (the default): merge once the review has passed, CI has
   passed and the pull request's reviewer has passed, all for the commit `baseline approved`
-  named, and merge only that commit. Wait until everything the host requires
-  is satisfied, then ask for an immediate merge that is conditional on that commit. On GitHub:
-  `gh pr merge --squash --match-head-commit <that commit>`, which refuses if anyone has pushed to
-  the branch since. Where the repository does not allow squash merges, use the method it does
-  allow (`--merge` or `--rebase`) with the same condition. Do not arm a merge for later (`--auto`): the head can move before it fires.
-  Where an immediate, conditional merge is not available (a host that cannot condition a merge
-  on a commit, or a branch that merges through a queue), do not merge: leave the pull request
-  ready and say so. If the head has moved, the new head is reviewed first. Afterwards ask the host
-  whether the pull request is merged, and report it as merged only when the host says so.
-  `Merge: manual`: stop with the pull request ready.
+  named, and merge only that commit. Wait until everything the host requires is satisfied.
+  - **One pull request:** ask for an immediate merge that is conditional on that commit. On
+    GitHub: `gh pr merge --squash --match-head-commit <that commit>`, which refuses if anyone has
+    pushed to the branch since. Where the repository does not allow squash merges, use the method
+    it does allow (`--merge` or `--rebase`) with the same condition. Do not arm a merge for later (`--auto`): the head can move before
+    it fires. Where an immediate, conditional merge is not available (a host that cannot
+    condition a merge on a commit, or a branch that merges through a queue), do not merge: leave
+    the pull request ready and say so. If the head has moved, the new head is reviewed first.
+  - **A stack** merges whole, in one step, when every layer has all three passes. First confirm
+    each layer on the host: `baseline approved <branch>` exits 0 and names the same commit as
+    `gh pr view <number> --json headRefOid`. Then:
+
+    ```bash
+    gh stack merge <the top pull request's number> --yes --squash
+    ```
+
+    (`--merge` or `--rebase` in place of `--squash` where the repository does not allow it.)
+
+    Every layer lands as its own commit, bottom first, or none does. Never merge part of a stack,
+    and never use `gh pr merge` on a layer. Where the default branch merges through a queue, the
+    stack would be queued and could land in parts: do not merge, leave it ready and say so. If
+    the default branch has moved and GitHub asks for a rebase, `gh stack rebase` brings the stack
+    up to date locally; each layer whose content changed with it is reviewed again before
+    `gh stack submit` pushes anything.
+  - Afterwards ask the host whether each pull request is merged, and report it as merged only
+    when the host says so. Then see that each issue is closed. A closing keyword does not fire
+    for a pull request that was opened against another layer's branch, so close what the host
+    left open, naming the pull request (`gh issue close <n> --comment "Done in #<pr>"`), and the
+    parent issue once all its sub-issues are closed.
+- `Merge: manual`: stop with every pull request ready, and give the owner the merge command.
 - With no remote: leave the commits on the branch and say so.
 
 ## 7. Report
 
-What changed, how it was verified, the review result, what was merged, anything the project has
-fallen behind on, and anything left for a person, with the exact command.
+What changed, layer by layer, how it was verified, the review results, what was merged, which
+issues were closed, anything the project has fallen behind on, and anything left for a person,
+with the exact command.

@@ -4,8 +4,8 @@ One development workflow for every project on your machine: **Claude builds, Cod
 decide whether it passes, and what the review teaches is kept.** You start the work. It runs to
 the end without asking you anything.
 
-It is deliberately small: one page of rules, three skills, one script, two reviewer adapters and
-one hook, about 2,000 lines in all with its tests.
+It is deliberately small: one page of rules, four skills, one script, two reviewer adapters and
+one hook.
 
 ## The loop
 
@@ -46,7 +46,8 @@ like any other failure. It is never counted as a pass.
 |---|---|---|
 | Rules | `~/.claude/rules/baseline.md` | The page Claude follows in every project |
 | Shared lessons | `~/.claude/rules/baseline-lessons.md` | Lessons that hold in every project |
-| `/implement` | `~/.claude/skills/implement` | A task, from request to merged change |
+| `/plan` | `~/.claude/skills/plan` | Splits a request into issues, one per reviewable layer |
+| `/implement` | `~/.claude/skills/implement` | An issue, or a stack of them, from request to merged change |
 | `/peer-review` | `~/.claude/skills/peer-review` | The review loop and the learning step, usable alone |
 | `/adopt` | `~/.claude/skills/adopt` | Sets a project up |
 | `baseline` | `~/.claude/baseline/bin/baseline` | `ready`, `review`, `approved`, `pr`, `answer`, `update`, `doctor` |
@@ -136,6 +137,29 @@ begins, and while a review is between rounds anywhere on the machine, a new rele
 | iOS app | `xcodebuild test -scheme App -destination 'platform=iOS Simulator,name=iPhone 16'` |
 | Servers with Ansible | `ansible-lint && ansible-playbook --check site.yml` |
 | A server managed by hand | `none: state the change, dry-run it, verify the service afterwards` |
+
+## Issues and stacked pull requests
+
+Work is tracked as issues, and one issue is one layer: one branch, one pull request, one review.
+A reviewer shown one small change finds what is wrong with it. Shown a large one, it finds
+something different every round and the review does not settle. So larger work is split first.
+
+- **`/plan`** turns a request into issues sized for review: one concern each, under about 300
+  changed lines, each leaving the project's check passing, ordered by what depends on what. More
+  than one layer gets a parent issue with the layers as its sub-issues, each blocked by the one
+  before. `/implement` runs it for you when you give it plain text.
+- **`/implement <issue>`** builds one layer per issue. Several layers become a stack of pull
+  requests, GitHub's own (`gh stack`): each pull request is based on the one below it and shows
+  only its own layer. Each layer is reviewed against the layer below, locally and by the pull
+  request's reviewer, and CI and branch rules apply to every layer as if it targeted the default
+  branch.
+- **The stack merges whole**, bottom first, in one step, once every layer has passed its review,
+  its pull request's reviewer and CI. Each layer lands as its own commit and its issue is closed.
+- A fix to a lower layer is made on that layer. `gh stack` then rebases the layers above it and
+  force-pushes them with a lease, which is the one force push the rules allow. Their content has
+  changed, so they are reviewed again.
+
+On a host without stacked pull requests the layers land one at a time.
 
 ## Current by default
 

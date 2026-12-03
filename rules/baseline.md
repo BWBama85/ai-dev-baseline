@@ -68,7 +68,12 @@ The owner starts the work and expects it finished. Do not stop to ask what you c
 - Never run a destructive command the task did not ask for: `reset --hard`, `push --force`,
   `clean -fd`, `checkout -- <path>`, `restore <path>`, `stash drop`, deleting a branch or a tag,
   `--no-verify`.
-- One task, one branch. A commit message says what changed and why.
+- One exception: `gh stack` may rebase and force-push the branches of a stack you built, while
+  they are unmerged. That is how GitHub keeps a stack of pull requests in order. Never by hand,
+  never a branch that is not a layer of your stack, never the default branch.
+- Work is tracked as issues. One issue is one branch and one pull request, small enough to
+  review in one sitting. Work that is larger is a stack of them, one on top of the other
+  (`/plan` splits it, `/implement` builds it). A commit message says what changed and why.
 
 ## Live systems
 

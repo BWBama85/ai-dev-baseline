@@ -14,7 +14,9 @@ passes, and not before: there is no round limit.
 - Unless `/implement` already did so for this task, run `~/.claude/baseline/bin/baseline ready`
   first and fix whatever it names. It proves the reviewers before they are handed the project.
 - Work from inside the project's git repository, with at least one commit. The review covers
-  everything that differs from the default branch: commits, staged and unstaged edits.
+  everything that differs from the default branch: commits, staged and unstaged edits. On a
+  layer of a stack of pull requests it covers that layer alone: what differs from the layer
+  below, which the command works out.
 - `git add` every new file that belongs to the change. Untracked files are never sent to a
   reviewer, so that a stray credentials file cannot leak. The command lists what it left out.
 - Write the task to a file (`mktemp`): what was asked and what "done" means, in the owner's
@@ -78,7 +80,8 @@ Keep going until `PASS`. Do not stop to ask the owner, and never ship with a fin
 
 ## 4. Ship exactly what passed
 
-`PASS` is for one tree, which it names, and it closes the review.
+`PASS` is for one tree, which it names, and it closes the review. A pass stays on record for
+that exact tree, so `baseline approved <branch>` can answer for any layer of a stack later.
 
 First look at what `PASS` printed under "dropped by majority". A finding dropped in this last
 round has not had its lesson considered yet: if it warrants a `Review:` lesson by the rule in

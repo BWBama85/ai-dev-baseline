@@ -5,14 +5,14 @@ starts there.
 
 ## 4.0.0
 
-A reset. v3 had grown to about 207,000 lines across 240 files; v4 is about 2,000 lines and does
+A reset. v3 had grown to about 207,000 lines across 240 files; v4 is a few thousand, tests included, and does
 one thing: Claude builds, the reviewers decide, and what the review teaches is kept.
 
 ### What v4 is
 
 - `rules/baseline.md`: one page of rules for every project. `rules/lessons.md`: lessons that hold
   everywhere, loaded by Claude and shown to every reviewer.
-- `/implement`, `/peer-review`, `/adopt`. A run goes from the request to a merged change with no
+- `/plan`, `/implement`, `/peer-review`, `/adopt`. A run goes from the request to a merged change with no
   further input and no permission prompts.
 - `baseline review`: Codex and Gemini review read-only and reply in a fixed JSON shape. A reply
   that cannot be used is asked for again. The result is PASS or FAIL.
@@ -20,6 +20,10 @@ one thing: Claude builds, the reviewers decide, and what the review teaches is k
   a majority of all agents says it is not an issue. Rounds continue until every reviewer passes;
   there is no round limit. A pass names the exact tree it covers, and `baseline approved` checks
   the commit being shipped against it.
+- Issues and stacked pull requests. `/plan` splits a request into issues, one per reviewable
+  layer. `/implement` builds one layer per issue as a stack of GitHub's stacked pull requests
+  (`gh stack`), reviews each layer against the layer below, and merges the stack whole.
+  `baseline approved <branch>` answers for any layer.
 - `baseline pr`: where Codex reviews a repository's pull requests on GitHub (`PR review: codex`
   in the project's block), a merge waits for its verdict on the exact commit that was pushed.
   `baseline answer` replies to one of its review threads and resolves it.
