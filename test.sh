@@ -1040,7 +1040,7 @@ case "$*" in
   "api repos/"*"/releases/latest"*) f="$STUB/ghw.rel.$(echo "$2" | cut -d/ -f3)"; [ -f "$f" ] || exit 1; src=$(cat "$f") ;;
   "issue list"*) [ ! -f "$STUB/ghw.nolist" ] || exit 1; src=$(cat "$STUB/ghw.issues" 2>/dev/null || echo '[]') ;;
   "issue create"*) printf '%s\n' "$*" > "$STUB/ghw.created"; exit 0 ;;
-  "issue comment"*) printf '%s\n' "$*" > "$STUB/ghw.commented"; exit 0 ;;
+  "issue edit"*) printf '%s\n' "$*" > "$STUB/ghw.edited"; exit 0 ;;
   *) exit 1 ;;
 esac
 printf '%s\n' "$src" | jq -r "$filter"
@@ -1068,16 +1068,18 @@ issue 9 OPEN "Agent CLI releases to review" "- **Claude Code v1** x
 - **Codex v8** y" "- **Antigravity 3** z"
 t "with the issue open and one release it lacks: exit 0" watch
 t "no second issue is opened"           not test -e "$STUB/ghw.created"
-t "the release is added to the issue with exactly that title" has "$STUB/ghw.commented" "issue comment 9"
-t "and it is the new one"               has "$STUB/ghw.commented" "**Codex v9**"
-t "not one the issue lists already, in its body" not has "$STUB/ghw.commented" "Claude Code"
-t "or in a comment"                     not has "$STUB/ghw.commented" "Antigravity"
+t "the release is added to the body of the issue with exactly that title" has "$STUB/ghw.edited" "issue edit 9"
+t "and it is the new one"               has "$STUB/ghw.edited" "**Codex v9**"
+t "after what the body held"            has "$STUB/ghw.edited" "- **Codex v8** y"
+t "one release, once"                   sh -c 'grep -c "Codex v9" "$1" | grep -qx 1' _ "$STUB/ghw.edited"
+t "not one the issue lists already in a comment" not has "$STUB/ghw.edited" "Antigravity"
+t "the newest issues are asked for"     has "$STUB/ghw.calls" "sort:created-desc"
 three
 issue 9 CLOSED "Agent CLI releases to review" "- **Claude Code v1** x
 - **Codex v8** y
 - **Antigravity 3** z"
 t "releases listed in an issue the owner has closed: exit 0" watch
-t "are not reported again"              sh -c '! test -e "$1/ghw.created" && ! test -e "$1/ghw.commented"' _ "$STUB"
+t "are not reported again"              sh -c '! test -e "$1/ghw.created" && ! test -e "$1/ghw.edited"' _ "$STUB"
 three; rel codex v9 4
 issue 9 CLOSED "Agent CLI releases to review" "- **Claude Code v1** x
 - **Codex v8** y

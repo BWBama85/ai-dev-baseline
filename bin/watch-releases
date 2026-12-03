@@ -5,8 +5,8 @@
 #                      write this repository's issues.
 #
 # A release is new when no issue with the title below, open or closed, lists it yet. New releases
-# go into the open issue with that title: created when there is none, added to when there is
-# one. The issues are the only record: nothing is stored in the repository, and a day with no
+# go into the body of the open issue with that title: created when there is none, added to when
+# there is one. The issues are the only record: nothing is stored in the repository, and a day with no
 # release changes nothing.
 # Exit 0 when every CLI was read and reported · 1 when one could not be.
 #
@@ -37,8 +37,9 @@ while IFS="$TAB" read -r name repo uses; do
 done < <(clis)
 [ -n "$found" ] || exit "$bad"
 
-# Every issue that ever carried the title, with what each one lists.
-issues=$(gh issue list --state all --search "\"$TITLE\" in:title" --limit 30 --json number,title,state,body,comments) &&
+# The newest issues that carried the title, with what each one lists. The list is kept in the
+# issue's body, where whoever reads the issue sees all of it.
+issues=$(gh issue list --state all --search "\"$TITLE\" in:title sort:created-desc" --limit 30 --json number,title,state,body,comments) &&
   have=$(printf '%s\n' "$issues" | jq -r --arg t "$TITLE" '.[] | select(.title == $t) | .body, .comments[].body') &&
   open=$(printf '%s\n' "$issues" | jq -r --arg t "$TITLE" '[.[] | select(.title == $t and .state == "OPEN") | .number] | first // empty') ||
   { echo "watch-releases: could not list this repository's issues" >&2; exit 1; }
@@ -52,7 +53,10 @@ done <<<"${found%
 [ -n "$new" ] || exit "$bad"
 
 if [ -n "$open" ]; then
-  gh issue comment "$open" --body "$new" || { echo "watch-releases: could not add to issue $open" >&2; exit 1; }
+  body=$(printf '%s\n' "$issues" | jq -r --argjson n "$open" '.[] | select(.number == $n) | .body') &&
+    gh issue edit "$open" --body "$body
+$new" > /dev/null || { echo "watch-releases: could not add to issue $open" >&2; exit 1; }
+  echo "watch-releases: added to issue $open"
 else
   gh issue create --title "$TITLE" --body "New stable releases of the CLIs this workflow drives. For each one, read the release notes for anything that changes what the baseline relies on, update the machine, and run \`baseline doctor --probe\`. \`/implement\` with this issue's number does that. Close the issue when they have been looked at.
 
