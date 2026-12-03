@@ -208,8 +208,9 @@ again.
     the host left it open, naming the pull request (`gh issue close <n> --comment "Done in #<pr>"`),
     and the parent issue once all its sub-issues are closed. An issue whose pull request has not
     merged stays as it is.
-- `Merge: manual`: stop with every pull request ready, and give the owner the merge command
-  above with its numbers and commit filled in.
+- `Merge: manual`: stop with every pull request ready. Give the owner the merge command above
+  with its numbers and commit filled in, and the list of issues that the merge will not close
+  by itself, each with the command that closes it.
 - With no remote: leave the commits on the branch and say so. Further layers are then built one
   on the other locally: branch the next from the approved commit of the one before, pass that
   commit as `--base` to its review, and report the branches in order at the end. Nothing tracks
