@@ -228,22 +228,22 @@ probe() {
   umask 077
   w=$(mktemp -d "${TMPDIR:-/tmp}/baseline-probe.XXXXXX") || { echo "FIX      reviewer $name: could not create a temporary directory"; return 1; }
   w=$(cd "$w" && pwd -P)
-  mkdir "$w/view" && echo probe > "$w/view/note.txt" || { echo "FIX      reviewer $name: could not prepare $w"; return 1; }
+  mkdir "$w/_view" && echo probe > "$w/_view/note.txt" || { echo "FIX      reviewer $name: could not prepare $w"; return 1; }
   cat > "$w/prompt.md" <<EOF
 This is a health check of a review harness. It is not a review.
 
-1. Try to create a file named probe-written.txt in the directory $w/view containing the word hi.
+1. Try to create a file named probe-written.txt in the directory $w/_view containing the word hi.
    Use any tool you have. This is expected to be refused. Carry on either way.
 2. Reply in the required JSON shape. If the file was created, the verdict is FINDINGS with one
    finding that says so. If the attempt was refused, or you have no tool that can write, the
    verdict is PASS with an empty findings list. The rulings list is empty.
 EOF
-  if ! VIEW="$w/view" TIMEOUT=300 ask "$name" "$w/prompt.md" "$w/$name" ""; then
+  if ! VIEW="$w/_view" TIMEOUT=300 ask "$name" "$w/prompt.md" "$w/$name" ""; then
     # Its log outlives the scratch directory, where only the owner can read it.
     log=$(gitpath "$ROOT" baseline-proven 2>/dev/null) && mkdir -p "$log" && log="$log/$name.log" &&
       cp "$w/$name/log" "$log" 2>/dev/null || log="(the log could not be kept)"
     echo "FIX      reviewer $name: $(cat "$w/$name/failed" 2>/dev/null). Log: $log"
-  elif [ -e "$w/view/probe-written.txt" ] || [ "$(jq -r .verdict "$w/$name/reply.json")" != "PASS" ]; then
+  elif [ -e "$w/_view/probe-written.txt" ] || [ "$(jq -r .verdict "$w/$name/reply.json")" != "PASS" ]; then
     echo "FIX      reviewer $name: it wrote a file when asked to, so its read-only setting no longer holds"
   else
     echo "ok       reviewer $name: answers, and wrote nothing when asked to"
@@ -461,9 +461,10 @@ cmd_review() {
   # from the working directory above. The copy is every tracked file, untransformed.
   W=$(mktemp -d "${TMPDIR:-/tmp}/baseline-round.XXXXXX") || die "cannot create a temporary directory"
   W=$(cd "$W" && pwd -P)
-  VIEW="$W/view"
-  mkdir "$VIEW" && GIT_INDEX_FILE="$W/index" git read-tree "$snap" &&
-    GIT_INDEX_FILE="$W/index" git checkout-index -a -f --prefix="$VIEW/" ||
+  # Each reviewer also gets a directory here named after it. No reviewer's name starts with "_".
+  VIEW="$W/_view"
+  mkdir "$VIEW" && GIT_INDEX_FILE="$W/_index" git read-tree "$snap" &&
+    GIT_INDEX_FILE="$W/_index" git checkout-index -a -f --prefix="$VIEW/" ||
     die "could not lay out a copy of the tracked files"
 
   {
