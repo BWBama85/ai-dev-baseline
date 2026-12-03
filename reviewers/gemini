@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Gemini as a reviewer, through the Antigravity CLI.
-#   gemini <prompt-file> <schema-file> <reply-file> <repo-dir>   exit 0 with the reply JSON in <reply-file>
+#   gemini <prompt-file> <schema-file> <reply-file> <view-dir>   exit 0 with the reply JSON in <reply-file>
 #   gemini --version                                             its CLI's version, or how to install it
 # It cannot write: its shell and file-write tools are denied for this run. A denied tool is
 # refused and the run carries on, where plan mode or an unlisted tool ends it with no reply.
@@ -14,7 +14,8 @@ else arg="Your instructions and the change to review are in the file $1. Read al
 agy --settings '{"permissions":{"deny":["command(*)","write_file(*)"]}}' --add-dir "$dir" \
     --output-format json --json-schema "$2" -p "$arg" > "$dir/gemini.envelope.json" &
 pid=$!
-trap 'kill "$pid" 2>/dev/null' TERM
+# Stopped from outside (a timeout): the CLI is stopped with it, by force if it will not go.
+trap 'kill "$pid" 2>/dev/null; sleep 3; kill -KILL "$pid" 2>/dev/null; exit 143' TERM
 wait "$pid" || exit $?
 if ! jq -e '.status == "SUCCESS" and (.structured_output | type) == "object"' "$dir/gemini.envelope.json" > /dev/null; then
   echo "agy did not return a structured reply: $(jq -r '"status \(.status), \(.error)"' "$dir/gemini.envelope.json" 2>/dev/null | cut -c 1-300)" >&2

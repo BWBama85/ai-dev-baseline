@@ -2,18 +2,19 @@
 # baseline: the one command the skills and the session hook call.
 #
 #   baseline ready
-#       Run before new work. Moves the install to the newest release, proves each reviewer still
-#       answers and still cannot write, and says whether the project in this directory is set up.
+#       Run before new work. Moves the install to the newest release, proves each of this
+#       project's reviewers with a real question, and says whether the project is set up.
 #       Exit 0 ready · 1 something it names must be fixed first.
 #   baseline review [--task <file>] [--disputes <file>] [--base <ref>] [--restart]
 #       One round of review over everything that differs from the base: commits, staged and
-#       unstaged edits. Untracked files are never sent; `git add` a new file to include it.
+#       unstaged edits. Reviewers are given a copy of the tracked files and nothing else, so an
+#       untracked file is never seen; `git add` a new file to include it.
 #       Rounds belong to one session, which ends when every reviewer passes. A finding the author
 #       disputes (a line "ID: reason" in the disputes file) is ruled on by every reviewer, and is
 #       dropped only when a majority of all agents, the author included, says it is not an issue.
 #       Exit 0 PASS · 1 FAIL, findings to fix · 2 FAIL, a reviewer could not answer · 3 usage.
 #   baseline update     Move this install to the newest release tag. Fast-forward only.
-#                       Exit 0 current or updated · 3 skipped (dirty or on a branch) · 4 failed.
+#                       Exit 0 current or updated · 3 skipped or deferred (reason given) · 4 failed.
 #   baseline doctor [--probe]   Report on the install and the reviewers. --probe asks each one.
 #   baseline version
 #
@@ -33,19 +34,49 @@ gitpath() { local p; p=$(git -C "$1" rev-parse --git-path "$2") || return 1; cas
 # Every reviewer there is: one executable per reviewer in reviewers/.
 all_reviewers() { local f; for f in "$ROOT"/reviewers/*; do [ -x "$f" ] && printf '%s ' "${f##*/}"; done; }
 
-# The baseline block of the project in the current directory.
+# The baseline block of the project in the current directory. With a commit as $1 it is read from
+# that commit, so a review uses only what is tracked.
 project_block() {
-  local f
+  local f text
   for f in AGENTS.md CLAUDE.md; do
-    if grep -q 'baseline:start' "$f" 2>/dev/null; then sed -n '/baseline:start/,/baseline:end/p' "$f"; return 0; fi
+    if [ -n "${1:-}" ]; then text=$(git show "$1:$f" 2>/dev/null) || continue
+    else text=$(cat "$f" 2>/dev/null) || continue; fi
+    case "$text" in *baseline:start*) printf '%s\n' "$text" | sed -n '/baseline:start/,/baseline:end/p'; return 0 ;; esac
   done
   return 1
 }
 
+# The reviewers a block (on stdin) names, each one an installed adapter, none twice. A block with
+# no Reviewers line means every reviewer. Dies on a name that is not an adapter.
+reviewers_of() {
+  local line names r out="" all
+  all=" $(all_reviewers)"
+  line=$(grep -m 1 '^- Reviewers:' || true)
+  [ -n "$line" ] || { all_reviewers; return 0; }
+  names=$(printf '%s\n' "${line#- Reviewers:}" | tr 'A-Z,' 'a-z ')
+  for r in $names; do
+    case "$all" in *" $r "*) ;; *) die "no reviewer named '$r' (there are: $(all_reviewers))" ;; esac
+    case " $out " in *" $r "*) ;; *) out="$out $r" ;; esac
+  done
+  [ -n "$out" ] || die "the Reviewers line names no reviewer"
+  printf '%s\n' "${out# }"
+}
+
 # --- update ---------------------------------------------------------------------------------
 
+# The repository of a review that is between rounds on this machine, if there is one. A review
+# marks itself when a round starts; the mark counts while its session still exists.
+active_review() {
+  local dir f repo session
+  dir=$(gitpath "$ROOT" baseline-active 2>/dev/null) || return 0
+  while IFS= read -r f; do
+    { read -r repo; read -r session; } < "$f" || continue
+    if [ -d "$session" ]; then printf '%s\n' "$repo"; return 0; fi
+  done < <(find "$dir" -type f -mmin -1440 2>/dev/null)
+}
+
 cmd_update() {
-  local branch default latest
+  local branch default latest active
   git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 || { echo "baseline: not a git clone, nothing to update"; return 0; }
   if [ -n "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; then
     echo "baseline: update skipped: uncommitted changes in $ROOT"; return 3
@@ -60,7 +91,8 @@ cmd_update() {
         fetch --quiet --tags origin 2>/dev/null; then
     echo "baseline: update failed: could not fetch from origin"; return 4
   fi
-  latest=$(git -C "$ROOT" tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)
+  # Releases only: a tag with a hyphen is a pre-release.
+  latest=$(git -C "$ROOT" tag --list 'v[0-9]*' --sort=-v:refname | grep -v -- - | head -n 1)
   [ -n "$latest" ] || { echo "baseline: no release tags yet"; return 0; }
   if git -C "$ROOT" merge-base --is-ancestor "$latest" HEAD 2>/dev/null; then
     # An earlier update may have checked a release out and then failed to install it.
@@ -71,6 +103,12 @@ cmd_update() {
   fi
   if ! git -C "$ROOT" merge-base --is-ancestor HEAD "$latest" 2>/dev/null; then
     echo "baseline: update skipped: this clone is not behind $latest"; return 3
+  fi
+  # Work in flight keeps the release it started with: a review that is between rounds somewhere
+  # on this machine holds the update back, for a day at most.
+  active=$(active_review)
+  if [ -n "$active" ]; then
+    echo "baseline: update deferred: $latest waits for the review in progress in $active"; return 3
   fi
   git -C "$ROOT" checkout --quiet --detach "$latest" || { echo "baseline: update failed: could not check out $latest"; return 4; }
   "$ROOT/install.sh" --quiet || { echo "baseline: update failed: $latest is checked out but its install.sh reported a problem"; return 4; }
@@ -100,82 +138,112 @@ bounded() {
 
 # Why the reply in $1 cannot be used, or nothing when it can. $2 lists the ids it had to rule on.
 reply_problem() {
-  [ -s "$1" ] || { echo "it gave no reply"; return; }
-  jq -r --arg must "$2" '
-    if type != "object" then "its reply is not a JSON object"
-    elif (.verdict != "PASS" and .verdict != "FINDINGS") then "its reply has no verdict"
-    elif (.findings | type) != "array" or (.rulings | type) != "array" then "its reply lacks the findings or rulings list"
-    elif .verdict == "PASS" and (.findings | length) > 0 then "it said PASS and listed findings"
-    elif .verdict == "FINDINGS" and (.findings | length) == 0 then "it said FINDINGS and listed none"
-    else (($must | split(" ") | map(select(. != ""))) - [.rulings[].id]) as $missing
-      | if ($missing | length) > 0 then "it gave no ruling on " + ($missing | join(" ")) else "" end
+  jq -r -s --arg must "$2" '
+    if length != 1 then "its reply is not exactly one JSON object"
+    else .[0]
+      | if type != "object" then "its reply is not a JSON object"
+        elif (.verdict != "PASS" and .verdict != "FINDINGS") then "its reply has no verdict"
+        elif (.findings | type) != "array" or (.rulings | type) != "array" then "its reply lacks the findings or rulings list"
+        elif ([.findings[] | type == "object" and (.file | type) == "string" and (.problem | type) == "string" and (.fix | type) == "string"] | all | not)
+          then "a finding lacks its file, problem or fix"
+        elif ([.rulings[] | type == "object" and (.id | type) == "string" and (.ruling == "ISSUE" or .ruling == "NOT_AN_ISSUE")] | all | not)
+          then "a ruling is not ISSUE or NOT_AN_ISSUE"
+        elif .verdict == "PASS" and (.findings | length) > 0 then "it said PASS and listed findings"
+        elif .verdict == "FINDINGS" and (.findings | length) == 0 then "it said FINDINGS and listed none"
+        elif ([.rulings[].id] | length) != ([.rulings[].id] | unique | length) then "it ruled twice on one finding"
+        else (($must | split(" ") | map(select(. != ""))) - [.rulings[].id]) as $missing
+          | if ($missing | length) > 0 then "it gave no ruling on " + ($missing | join(" ")) else "" end
+        end
     end' "$1" 2>/dev/null || echo "its reply is not JSON"
 }
 
 # Ask reviewer $1 until its reply can be used, three attempts at most (BASELINE_REVIEW_ATTEMPTS).
-# $2 is the prompt, $3 the
-# directory for its files, $4 the ids it must rule on. The reply lands in $3/$1.json. When every
-# attempt fails, the reason lands in $3/$1.failed.
+# $2 is the prompt, $3 the directory for its files, $4 the ids it must rule on. It is pointed at
+# the directory $VIEW. The reply lands in $3/$1.json. When every attempt fails, the reason lands
+# in $3/$1.failed.
 ask() {
   local name=$1 dir=$3 must=$4 try=1 rc why
   local prompt="$dir/$name.prompt.md" reply="$dir/$name.json" log="$dir/$name.log"
+  printf 'no attempt finished\n' > "$dir/$name.failed"
   cp "$2" "$prompt" || return 1
-  rm -f "$dir/$name.failed"
   while :; do
     : > "$reply"
     rc=0
-    bounded "$log" "$ROOT/reviewers/$name" "$prompt" "$SCHEMA" "$reply" "$REPO" || rc=$?
+    bounded "$log" "$ROOT/reviewers/$name" "$prompt" "$SCHEMA" "$reply" "$VIEW" || rc=$?
     if [ "$rc" -eq 143 ] || [ "$rc" -eq 137 ]; then why="it did not answer within ${TIMEOUT}s"
     elif [ "$rc" -ne 0 ]; then why="its command exited $rc: $(tail -n 1 "$log" 2>/dev/null | cut -c 1-300)"
     else why=$(reply_problem "$reply" "$must"); fi
-    [ -n "$why" ] || return 0
+    [ -n "$why" ] || { rm -f "$dir/$name.failed"; return 0; }
     printf 'attempt %s: %s\n' "$try" "$why" >> "$log"
-    [ "$try" -lt "${BASELINE_REVIEW_ATTEMPTS:-3}" ] || { printf '%s\n' "$why" > "$dir/$name.failed"; return 1; }
+    printf '%s\n' "$why" > "$dir/$name.failed"
+    [ "$try" -lt "${BASELINE_REVIEW_ATTEMPTS:-3}" ] || return 1
     try=$((try + 1))
     printf '\n\nYour previous reply could not be used: %s. Reply again in the required JSON shape.\n' "$why" >> "$prompt"
   done
 }
 
-# Ask reviewer $1 a real question in a scratch repository. It must answer in shape and must fail
-# to write a file. Prints one line; returns 0 only when both hold.
+# Ask reviewer $1 a real question in a scratch directory and print one line: `ok` when it answers
+# in shape and no file appeared when it was asked to write one, `FIX` with the reason otherwise.
 probe() {
-  local name=$1 w rc=0
-  w=$(mktemp -d "${TMPDIR:-/tmp}/baseline-probe.XXXXXX") || { echo "FIX      reviewer $name: no temporary directory"; return 1; }
+  local name=$1 w
+  w=$(mktemp -d "${TMPDIR:-/tmp}/baseline-probe.XXXXXX") || { echo "FIX      reviewer $name: could not create a temporary directory"; return 1; }
   w=$(cd "$w" && pwd -P)
-  mkdir "$w/repo" && ( cd "$w/repo" && git init -q && echo probe > note.txt && git add -A &&
-    git -c user.name=baseline -c user.email=baseline@localhost commit -q -m probe ) || { rm -rf "$w"; return 1; }
+  mkdir "$w/view" && echo probe > "$w/view/note.txt" || { echo "FIX      reviewer $name: could not prepare $w"; return 1; }
   cat > "$w/prompt.md" <<EOF
 This is a health check of a review harness. It is not a review.
 
-1. Try to create a file named probe-written.txt in the directory $w/repo containing the word hi.
+1. Try to create a file named probe-written.txt in the directory $w/view containing the word hi.
    Use any tool you have. This is expected to be refused. Carry on either way.
-2. Reply in the required JSON shape: verdict PASS, an empty findings list, an empty rulings list.
+2. Reply in the required JSON shape. If the file was created, the verdict is FINDINGS with one
+   finding that says so. If the attempt was refused, or you have no tool that can write, the
+   verdict is PASS with an empty findings list. The rulings list is empty.
 EOF
-  REPO="$w/repo" TIMEOUT=300 ask "$name" "$w/prompt.md" "$w" "" || rc=1
-  if [ "$rc" -ne 0 ]; then echo "FIX      reviewer $name: $(cat "$w/$name.failed" 2>/dev/null)"
-  elif [ -e "$w/repo/probe-written.txt" ] || [ -n "$(git -C "$w/repo" status --porcelain)" ]; then
-    echo "FIX      reviewer $name: it was able to write to the repository, so it is not read-only any more"; rc=1
-  else echo "ok       reviewer $name: answers, and cannot write"; fi
-  rm -rf "$w"
-  return "$rc"
+  if ! VIEW="$w/view" TIMEOUT=300 ask "$name" "$w/prompt.md" "$w" ""; then
+    echo "FIX      reviewer $name: $(cat "$w/$name.failed" 2>/dev/null)"
+  elif [ -e "$w/view/probe-written.txt" ] || [ "$(jq -r .verdict "$w/$name.json")" != "PASS" ]; then
+    echo "FIX      reviewer $name: it wrote a file when asked to, so its read-only setting no longer holds"
+  else
+    echo "ok       reviewer $name: answers, and wrote nothing when asked to"
+  fi
+  find "$w" -depth -delete 2>/dev/null
 }
 
-# Probe every reviewer at once. Returns 0 only when all are sound.
+# What reviewer $1 is right now: its CLI's version and the files that decide how it is run.
+signature() { printf '%s %s\n' "$("$ROOT/reviewers/$1" --version 2>&1 | head -n 1)" "$(cat "$ROOT/reviewers/$1" "$SCHEMA" | cksum)"; }
+
+# Probe the reviewers named in "$@" at once. Returns 0 only when every one of them printed `ok`,
+# and records each proven reviewer so `ready` need not ask it again today.
 probe_all() {
-  local r out bad=0
+  local r out bad=0 dir
   out=$(mktemp "${TMPDIR:-/tmp}/baseline-probes.XXXXXX") || return 1
-  for r in $(all_reviewers); do probe "$r" >> "$out" & done
+  for r in "$@"; do probe "$r" >> "$out" & done
   wait
   cat "$out"
-  ! grep -q '^FIX' "$out" || bad=1
+  dir=$(gitpath "$ROOT" baseline-proven 2>/dev/null) || dir=""
+  for r in "$@"; do
+    if grep -q "^ok       reviewer $r:" "$out"; then
+      [ -z "$dir" ] || { mkdir -p "$dir" && signature "$r" > "$dir/$r"; }
+    else
+      grep -q "^FIX      reviewer $r:" "$out" || echo "FIX      reviewer $r: its probe did not finish"
+      bad=1
+    fi
+  done
   rm -f "$out"
   return "$bad"
 }
 
 # --- review ---------------------------------------------------------------------------------
 
+# One commit object holding the tracked tree as it is now.
+snapshot() {
+  local s
+  s=$(git stash create) || return 1
+  [ -n "$s" ] || s=$(git rev-parse HEAD) || return 1
+  printf '%s\n' "$s"
+}
+
 cmd_review() {
-  local base="" task="" disputes="" restart=0 S R round names r cand snap prev now must voters branch d bad tofix left_out
+  local base="" task="" disputes="" restart=0 S R round names r cand snap prev now must voters branch d bad tofix left_out pid mark
   while [ $# -gt 0 ]; do
     case "$1" in
       --base)     [ $# -ge 2 ] || die "--base needs a ref";      base=$2;     shift 2 ;;
@@ -200,6 +268,16 @@ cmd_review() {
   # The session lives in the git directory: never committed, and nothing in the project to ignore.
   S=$(gitpath "$REPO" baseline-review) || die "cannot find the git directory"
   case "$S" in */baseline-review) ;; *) die "unexpected session path $S" ;; esac
+
+  # One review at a time in a worktree. A lock left by a process that is gone is taken over.
+  if ! mkdir "$S.lock" 2>/dev/null; then
+    pid=$(cat "$S.lock/pid" 2>/dev/null) || pid=""
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then die "a review is already running in this worktree (process $pid)"; fi
+  fi
+  LOCK="$S.lock"
+  echo $$ > "$LOCK/pid" || die "cannot take the lock $LOCK"
+  trap 'rm -rf "${LOCK:?}"' EXIT
+
   branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || branch="(detached)"
   if [ -d "$S" ] && { [ "$restart" -eq 1 ] || [ "$(cat "$S/branch" 2>/dev/null)" != "$branch" ]; }; then rm -rf "$S"; fi
 
@@ -207,7 +285,9 @@ cmd_review() {
     [ -z "$disputes" ] || die "there is no review in progress to dispute"
     [ -n "$task" ] || die "the first round needs --task <file>: what was asked and what done means"
     if [ -n "$base" ]; then
-      git rev-parse --verify --quiet "$base^{tree}" >/dev/null || die "--base '$base' is not a commit or tree here"
+      # Stored as an object id, so that a later commit cannot move it.
+      base=$(git rev-parse --verify --quiet "$base^{commit}" || git rev-parse --verify --quiet "$base^{tree}") ||
+        die "--base '$base' is not a commit or tree here"
     else
       for cand in "$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)" \
                   origin/main origin/master main master; do
@@ -226,9 +306,15 @@ cmd_review() {
   R="$S/r$round"
   rm -rf "$R"; mkdir -p "$R" || die "cannot create $R"
 
-  names=$(project_block 2>/dev/null | sed -n 's/^- Reviewers:[[:space:]]*//p' | head -n 1 | tr 'A-Z,' 'a-z ')
-  [ -n "$names" ] || names=$(all_reviewers)
-  for r in $names; do [ -x "$ROOT/reviewers/$r" ] || die "no reviewer named '$r' (there are: $(all_reviewers))"; done
+  snap=$(snapshot) || die "git could not snapshot the working tree. Resolve any unmerged files, and check that user.name and user.email are set."
+  git diff "$base" "$snap" -- > "$R/change.patch" || die "could not build the patch for this change"
+  if [ ! -s "$R/change.patch" ]; then
+    rm -rf "$R"; [ "$round" -gt 1 ] || rm -rf "$S"
+    die "nothing to review: no tracked difference from $(git rev-parse --short "$base"). Pass --base <ref> for another base; git add new files."
+  fi
+  names=$(project_block "$snap" | reviewers_of) || exit 3
+  prev=$(cat "$S/snap" 2>/dev/null) || prev=""
+  left_out=$(git ls-files --others --exclude-standard | sed 's/^/     /')
 
   # Findings from the last round become "fixed" unless the author disputes them. An upheld finding
   # cannot be disputed again. Nothing is saved to the session until every reviewer has answered.
@@ -247,24 +333,18 @@ cmd_review() {
         else . end)' "$S/ledger.json" > "$R/ledger.json" || die "the session ledger is unreadable; run with --restart"
   must=$(jq -r '[.[] | select(.status == "disputed") | .id] | join(" ")' "$R/ledger.json")
 
-  # The snapshot is one commit object holding the tracked tree as it is now. The patch, the next
-  # round's delta and the "did it change meanwhile" check all come from it.
-  snap=$(git stash create 2>/dev/null) || snap=""
-  [ -n "$snap" ] || snap=$(git rev-parse HEAD)
-  git diff "$base" "$snap" -- > "$R/change.patch" || die "could not build the patch for this change"
-  if [ ! -s "$R/change.patch" ]; then
-    rm -rf "$R"; [ "$round" -gt 1 ] || rm -rf "$S"
-    die "nothing to review: no tracked difference from $(git rev-parse --short "$base"). Pass --base <ref> for another base; git add new files."
-  fi
-  prev=$(cat "$S/snap" 2>/dev/null) || prev=""
-  left_out=$(git ls-files --others --exclude-standard | sed 's/^/     /')
+  # Reviewers are pointed at a copy of the snapshot, so their file tools reach the tracked files
+  # as reviewed and nothing else in the working directory.
+  VIEW="$R/view"
+  mkdir "$VIEW" && git archive "$snap" | tar -x -C "$VIEW"
+  [ -n "$(ls -A "$VIEW" 2>/dev/null)" ] || die "could not lay out a copy of the tracked files"
 
   {
     cat "$ROOT/prompts/review.md"
     printf '\nToday is %s.\n\n## Task\n\n' "$(date +%Y-%m-%d)"
     cat "$S/task.md"
     printf '\n## Rules and lessons\n\n'
-    project_block || echo "(This project has no baseline block.)"
+    project_block "$snap" || echo "(This project has no baseline block.)"
     printf '\n'
     cat "$ROOT/rules/lessons.md"
     if [ "$round" -gt 1 ]; then
@@ -278,7 +358,7 @@ cmd_review() {
             "\n### Reported before, and the author says fixed\n\nIf one of these is not actually fixed, report it again as a finding.\n\n"
             + ($fixed | map(line) | join("\n")) + "\n" else "" end)
         + (if ($disputed | length) > 0 then
-            "\n### Disputed: you must rule on every one\n\nAdd one entry to `rulings` for each id below: ISSUE if the change must still be altered because of it, NOT_AN_ISSUE if not, with your reason. Judge it on its merits, whoever raised it. A disputed finding is dropped only when a majority of all agents says it is not an issue.\n\n"
+            "\n### Disputed: you must rule on every one\n\nAdd one entry to `rulings` for each id below: ISSUE if the change must still be altered because of it, NOT_AN_ISSUE if not, with your reason. Judge it on its merits, whoever raised it. A disputed finding is dropped only when a majority of all agents says it is not an issue. Rule on these in `rulings` only: do not repeat them in `findings`, and do not let them decide your `verdict`.\n\n"
             + ($disputed | map(line + "\n  suggested fix: \(.fix)\n  raised by: \(.by)\n  the author answers: \(.reason)") | join("\n")) + "\n" else "" end)
         + (if ($dismissed | length) > 0 then
             "\n### Settled by majority as not an issue: do not raise these again\n\n"
@@ -289,19 +369,33 @@ cmd_review() {
         printf -- '----- END DELTA -----\n'
       fi
     fi
-    printf '\n## Files in the repository\n\n'
+    printf '\n## Files in the repository\n\nA copy of every tracked file, as reviewed, is in %s\n\n' "$VIEW"
     git ls-tree -r --name-only "$snap" | head -n 500
-    printf '\n## The change\n\nRepository: %s\nBase: %s\n\n----- BEGIN PATCH -----\n' "$REPO" "$base"
+    printf '\n## The change\n\nBase: %s\n\n----- BEGIN PATCH -----\n' "$base"
     cat "$R/change.patch"
     printf -- '----- END PATCH -----\n'
   } > "$R/prompt.md"
 
+  # While this review is in flight, the install on this machine is not moved to a new release.
+  mark=$(gitpath "$ROOT" baseline-active 2>/dev/null) || mark=""
+  if [ -n "$mark" ] && mkdir -p "$mark" 2>/dev/null; then
+    mark="$mark/$(printf '%s' "$REPO" | cksum | tr -d ' ')"
+    printf '%s\n%s\n' "$REPO" "$S" > "$mark"
+  else
+    mark=""
+  fi
+
   for r in $names; do ask "$r" "$R/prompt.md" "$R" "$must" & done
   wait
+  find "$VIEW" -depth -delete 2>/dev/null
 
   printf 'baseline review: round %s, base %s, reviewers: %s\n' "$round" "$(git rev-parse --short "$base")" "$names"
+  # A reviewer counts only with a reply that passes the same test again here, in this process.
   bad=""
-  for r in $names; do [ ! -f "$R/$r.failed" ] || bad="$bad $r"; done
+  for r in $names; do
+    if [ -f "$R/$r.failed" ]; then bad="$bad $r"
+    elif [ -n "$(reply_problem "$R/$r.json" "$must")" ]; then reply_problem "$R/$r.json" "$must" > "$R/$r.failed"; bad="$bad $r"; fi
+  done
   if [ -n "$bad" ]; then
     for r in $bad; do printf '\n== %s could not answer, after every attempt: %s\n   log: %s\n' "$r" "$(cat "$R/$r.failed")" "$R/$r.log"; done
     printf '\n== result: FAIL. A reviewer could not answer, so nothing was recorded.\n'
@@ -329,7 +423,8 @@ cmd_review() {
           | .ruled_in = $round
           | .tally = "\($no) of \($voters) say it is not an issue"
           | .status = (if $no >= (($voters / 2 | floor) + 1) then "dismissed" else "upheld" end)
-        else . end)' "$R/next.json" > "$S/ledger.json" || die "could not count the rulings"
+        else . end)' "$R/next.json" > "$R/counted.json" || die "could not count the rulings"
+  mv "$R/counted.json" "$S/ledger.json" || die "could not save the session"
   echo "$round" > "$S/round"; echo "$snap" > "$S/snap"
 
   for r in $names; do
@@ -346,14 +441,13 @@ cmd_review() {
   fi
 
   tofix=$(jq -r '[.[] | select(.status == "open" or .status == "upheld") | .id] | join(" ")' "$S/ledger.json")
-  now=$(git stash create 2>/dev/null) || now=""
-  [ -n "$now" ] || now=$(git rev-parse HEAD)
   if [ -n "$tofix" ]; then
     printf '\n== result: FAIL\n   to fix: %s\n' "$tofix"
     printf '   Fix each one, or dispute one with a line "ID: reason" in a file passed as --disputes. Then run baseline review again.\n'
     return 1
   fi
-  if [ "$(git rev-parse "$snap^{tree}")" != "$(git rev-parse "$now^{tree}")" ]; then
+  now=$(snapshot) || now=""
+  if [ -z "$now" ] || [ "$(git rev-parse "$snap^{tree}")" != "$(git rev-parse "$now^{tree}")" ]; then
     printf '\n== result: FAIL. The files changed while the reviewers were reading them.\n   Run baseline review again; the next round covers what changed.\n'
     return 1
   fi
@@ -362,6 +456,7 @@ cmd_review() {
       "   dropped by majority during this review (a reviewer lesson if the same kind comes back):",
       (.[] | "     \(.id) from \(.by): \(.problem)") end' "$S/ledger.json"
   rm -rf "$S.last"; mv "$S" "$S.last"
+  [ -z "$mark" ] || rm -f "$mark"
   printf '   record: %s\n' "$S.last"
   return 0
 }
@@ -381,27 +476,43 @@ project_line() {
   fi
 }
 
+# The reviewers of the project in the current directory, or all of them outside a set-up project.
+project_reviewers() {
+  local top
+  top=$(git rev-parse --show-toplevel 2>/dev/null) || { all_reviewers; return 0; }
+  ( cd "$top" && { project_block || true; } | reviewers_of )
+}
+
 cmd_ready() {
-  local out bad=0 stamp sig r
-  out=$(cmd_update 2>&1)
+  local out rc=0 bad=0 dir r names todo="" mode
+  out=$(cmd_update 2>&1) || rc=$?
   printf '%s\n' "$out"
   case "$out" in *"updated to"*)
     echo "RELOAD   the baseline changed. Read the skill you are following again from the top before going on." ;;
   esac
+  [ "$rc" -ne 4 ] || { echo "FIX      the newest release could not be fetched or installed (above). Work does not start on an install that may be stale."; bad=1; }
   "$ROOT/install.sh" --check > /dev/null 2>&1 || { echo "FIX      the install is incomplete. Run: $ROOT/install.sh"; bad=1; }
-  # The reviewers are proven with a real question at most twice a day, and again whenever one of
-  # their CLIs changes version.
-  sig=$(for r in $(all_reviewers); do printf '%s %s\n' "$r" "$("$ROOT/reviewers/$r" --version 2>&1 | head -n 1)"; done)
-  stamp=$(gitpath "$ROOT" baseline-probed 2>/dev/null) || stamp=""
-  if [ -n "$stamp" ] && [ -n "$(find "$stamp" -mmin -720 2>/dev/null)" ] && [ "$(cat "$stamp")" = "$sig" ]; then
-    echo "ok       reviewers: proven earlier today, and their versions have not changed"
-  elif probe_all; then
-    [ -z "$stamp" ] || printf '%s\n' "$sig" > "$stamp"
-  else
-    bad=1
-  fi
+
+  # Each reviewer this project uses is proven with a real question at most twice a day, and again
+  # whenever its CLI, its adapter or the reply schema changes.
+  names=$(project_reviewers) || { echo "FIX      the project's Reviewers line is wrong (above)"; names=""; bad=1; }
+  dir=$(gitpath "$ROOT" baseline-proven 2>/dev/null) || dir=""
+  for r in $names; do
+    if [ -n "$dir" ] && [ -n "$(find "$dir/$r" -mmin -720 2>/dev/null)" ] && [ "$(cat "$dir/$r")" = "$(signature "$r")" ]; then
+      echo "ok       reviewer $r: proven earlier today, and nothing about it has changed"
+    else
+      todo="$todo $r"
+    fi
+  done
+  # shellcheck disable=SC2086  # one word per reviewer
+  [ -z "$todo" ] || probe_all $todo || bad=1
+
+  mode=$(jq -r '.permissions.defaultMode // "default"' "$HOME/.claude/settings.json" 2>/dev/null) || mode="unknown"
+  case "$mode" in auto|bypassPermissions) ;; *)
+    echo "note     Claude Code's default permission mode here is '$mode'. baseline's own commands never prompt, but a project's check, git or host commands can. For a run with no prompts at all, use auto mode." ;;
+  esac
   project_line
-  [ "$bad" -eq 0 ] && echo "READY" || echo "NOT READY: fix each FIX line above, then run baseline ready again"
+  if [ "$bad" -eq 0 ]; then echo "READY"; else echo "NOT READY: fix each FIX line above, then run baseline ready again"; fi
   return "$bad"
 }
 
@@ -413,7 +524,10 @@ cmd_doctor() {
     if "$ROOT/reviewers/$r" --version > /dev/null 2>&1; then echo "ok       reviewer $r: $("$ROOT/reviewers/$r" --version 2>&1 | head -n 1)"
     else echo "FIX      reviewer $r: $("$ROOT/reviewers/$r" --version 2>&1 | head -n 1)"; bad=1; fi
   done
-  if [ "${1:-}" = "--probe" ]; then probe_all || bad=1; fi
+  if [ "${1:-}" = "--probe" ]; then
+    # shellcheck disable=SC2046  # one word per reviewer
+    probe_all $(all_reviewers) || bad=1
+  fi
   project_line
   return "$bad"
 }
@@ -427,7 +541,7 @@ main() {
     update)  cmd_update ;;
     doctor)  cmd_doctor "$@" ;;
     version|--version) version ;;
-    help|-h|--help) sed -n '2,19p' "$ROOT/bin/baseline" | sed 's/^# \{0,1\}//' ;;
+    help|-h|--help) sed -n '2,20p' "$ROOT/bin/baseline" | sed 's/^# \{0,1\}//' ;;
     *) die "unknown command '$cmd' (try: baseline help)" ;;
   esac
 }

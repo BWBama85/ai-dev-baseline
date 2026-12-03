@@ -21,7 +21,8 @@ you ──▶ Claude: ready ▶ understand ▶ build ▶ check ──▶ Codex �
 2. **Claude** reads the task and the code, makes the smallest change that meets the goal, and
    runs the project's check once.
 3. **The reviewers** are the quality gate. Each reviews the change independently and read-only,
-   and replies in a fixed JSON shape: `PASS`, or a list of findings.
+   working from a copy of the tracked files, and replies in a fixed JSON shape: `PASS`, or a list
+   of findings.
 4. **Claude fixes or disputes.** A finding Claude agrees with is fixed. A finding Claude believes
    is wrong is disputed, and then every reviewer rules on it, including the one who did not raise
    it. It is dropped only when a majority of all agents says it is not an issue: two of three
@@ -53,6 +54,10 @@ Gemini: they are handed a prompt when a review runs.
 therefore adds `baseline ready|review|doctor` to `sandbox.excludedCommands` and to
 `permissions.allow`, so those three commands run outside the sandbox without asking, in default
 and in auto mode. Nothing else is opened up.
+
+The baseline cannot pre-approve a project's own commands (its check, `git push`, the host's CLI),
+because it does not know them. For a run with no prompts at all, use Claude Code's auto mode;
+`baseline ready` says so when the default mode is something else.
 
 ## Install
 
@@ -99,10 +104,10 @@ used baseline v3 also has its v3 files removed in that change (`agents.toml`,
 `.ai-dev-baseline/`, `.claude/scripts/`), with the check command carried over.
 
 **Every project, every time work starts.** `/implement` begins with `baseline ready`. In a few
-seconds it fetches the newest release of the baseline and installs it, re-proves the reviewers if
-either CLI has changed version or twelve hours have passed, and reports whether this project's
-setup is current. Work in progress is never interrupted: the check happens when new work begins,
-and a session that is mid-task keeps the version it started with.
+seconds it fetches the newest release of the baseline and installs it, re-proves this project's
+reviewers if anything about one has changed or twelve hours have passed, and reports whether the
+project's setup is current. Work in progress is not interrupted: the check happens when new work
+begins, and while a review is between rounds anywhere on the machine, a new release waits.
 
 `Check` is whatever tells you a change did not break this project:
 

@@ -103,7 +103,7 @@ t "keeps the owner's rule"            has "$HOME/.claude/rules/context7.md" mine
 t "keeps a link that points elsewhere" test -L "$HOME/.claude/skills/foreign"
 t "wires exactly one update hook" test "$(jq --arg c "$HOOK_CMD" '[.hooks.SessionStart[].hooks[] | select(.command == $c)] | length' "$S")" = 1
 t "the hook command runs from a home with a space in it" sh -c "$HOOK_CMD"
-t "removes every v3 hook"       not grep -q 'implement-issue-gate\|state-claim-gate\|session-currency\|session-context' "$S"
+t "removes every v3 hook"       not grep -qE 'implement-issue-gate|state-claim-gate|session-currency|session-context' "$S"
 t "the v3 Stop gate among them" test "$(grep -c 'precommit-gate' "$S")" = 1
 t "keeps an owner's hook that only mentions a v3 path" test "$(jq -r '.hooks.Stop[0].hooks[1].command' "$S")" = "echo $HOME/.claude/scripts/precommit-gate.sh"
 t "keeps the owner's hook"      test "$(jq -r '.hooks.Stop[0].hooks[0].command' "$S")" = "echo mine"
@@ -207,9 +207,11 @@ while [ $# -gt 0 ]; do
 done
 n=$(( $(cat "$STUB/codex.n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$STUB/codex.n"
 cat > "$STUB/codex.prompt"
+ls "$dir" > "$STUB/codex.view" 2>/dev/null
 [ ! -f "$STUB/codex.sleep" ] || exec sleep "$(cat "$STUB/codex.sleep")"
 [ ! -f "$STUB/codex.deaf" ] || { trap "" TERM; sleep "$(cat "$STUB/codex.deaf")"; }
-[ ! -f "$STUB/codex.edit" ] || echo edited >> "$dir/$(cat "$STUB/codex.edit")"
+[ ! -f "$STUB/codex.slow" ] || sleep "$(cat "$STUB/codex.slow")"
+[ ! -f "$STUB/codex.edit" ] || echo edited >> "$(cat "$STUB/codex.edit")"
 [ ! -f "$STUB/codex.writes" ] || echo hi > "$dir/probe-written.txt"
 if [ -f "$STUB/codex.reply.$n" ]; then cat "$STUB/codex.reply.$n" > "$out"
 elif [ -f "$STUB/codex.reply" ]; then cat "$STUB/codex.reply" > "$out"; fi
@@ -217,7 +219,7 @@ exit "$(cat "$STUB/codex.rc" 2>/dev/null || echo 0)"
 EOF
 cat > "$BIN/agy" <<'EOF'
 #!/bin/bash
-[ "$1" != "--version" ] || { echo "agy-stub 1"; exit 0; }
+[ "$1" != "--version" ] || { cat "$STUB/agy.version" 2>/dev/null || echo "agy-stub 1"; exit 0; }
 : > "$STUB/agy.args"
 while [ $# -gt 1 ]; do
   [ "$1" != "-p" ] || { printf '%s' "$2" > "$STUB/agy.prompt"; break; }
@@ -297,6 +299,9 @@ t "the prompt carries newly added files" has "$STUB/agy.prompt" "+brand-new-file
 t "and one with a non-ASCII name"       has "$STUB/agy.prompt" "+accented-name"
 t "an untracked file is never sent"     not has "$STUB/codex.prompt" "not-added-secret"
 t "and is listed as not reviewed"       has "$T/review.out" "stray.env"
+t "a reviewer is pointed at a copy of the tracked files" has "$STUB/codex.view" "new.txt"
+t "which the untracked file is not in"  not has "$STUB/codex.view" "stray.env"
+t "the copy is removed afterwards"      not test -e "$PROJ/.git/baseline-review.last/r1/view"
 
 fresh
 t "the first round needs a task: exit 3" rc_is 3 review
@@ -360,6 +365,11 @@ t "as round 1"                          has "$T/review.out" "round 1,"
 export BASELINE_REVIEW_ATTEMPTS=1
 fresh; printf '{"verdict":"PASS","findings":[{"file":"a","line":1,"problem":"p","fix":"f"}],"rulings":[]}' > "$STUB/agy.reply"
 t "PASS with findings is not a usable reply: exit 2" rc_is 2 review --task "$T/task"
+fresh; printf '  \n' > "$STUB/codex.reply"
+t "a blank reply is not a pass: exit 2" rc_is 2 review --task "$T/task"
+t "and it says what was wrong"          has "$T/review.out" "not exactly one JSON object"
+fresh; { echo "$PASS"; finding "second object"; } > "$STUB/codex.reply"
+t "two objects in one reply are refused: exit 2" rc_is 2 review --task "$T/task"
 fresh; echo 7 > "$STUB/codex.rc"
 t "a reviewer CLI that fails: exit 2"   rc_is 2 review --task "$T/task"
 t "and the exit code is named"          has "$T/review.out" "its command exited 7"
@@ -375,7 +385,7 @@ unset BASELINE_REVIEW_ATTEMPTS
 
 # --- review: the edges -----------------------------------------------------------------------
 
-fresh; echo app.txt > "$STUB/codex.edit"
+fresh; echo "$PROJ/app.txt" > "$STUB/codex.edit"
 t "files that change during the review: exit 1" rc_is 1 review --task "$T/task"
 t "and that is what it says"            has "$T/review.out" "changed while the reviewers were reading"
 
@@ -385,6 +395,27 @@ t "codex still gets the whole patch"    has "$STUB/codex.prompt" "+brand-new-fil
 t "gemini is pointed at the prompt file" has "$STUB/agy.prompt" "gemini.prompt.md"
 t "and is not handed the patch as an argument" not has "$STUB/agy.prompt" "+brand-new-file"
 t "and is given the directory that holds it" has "$STUB/agy.args" "--add-dir"
+
+fresh; finding "counts wrong" > "$STUB/codex.reply"
+t "--base HEAD reviews the uncommitted work" rc_is 1 review --task "$T/task" --base HEAD
+git -C "$PROJ" commit -q -am "the fix, committed"; stubs
+t "and the base does not move when the fix is committed" review
+t "so the next round still shows the change" has "$STUB/codex.prompt" "+three"
+
+fresh; echo 3 > "$STUB/codex.slow"
+review --task "$T/task" &
+sleep 1
+t "a second review in the same worktree is refused: exit 3" rc_is 3 sh -c 'cd "$1" && PATH="$2" "$3" review' _ "$PROJ" "$BIN:$SYS" "$BASELINE"
+wait
+t "and the first one finishes"          has "$T/review.out" "== result: PASS"
+
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
+git -C "$PROJ" switch -q -c left; echo left >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am left
+git -C "$PROJ" switch -q work; echo right >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am right
+git -C "$PROJ" merge -q left > /dev/null 2>&1
+t "an unresolved merge cannot be reviewed: exit 3" rc_is 3 review --task "$T/task"
+t "and it says why"                     has "$T/review.out" "could not snapshot"
+git -C "$PROJ" merge --abort; git -C "$PROJ" reset -q --hard HEAD~1; git -C "$PROJ" branch -q -D left
 
 fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
 git -C "$PROJ" commit -q -am "work in progress"; git -C "$PROJ" switch -q -c other; stubs
@@ -397,16 +428,21 @@ t "and no session is left"              not test -e "$PROJ/.git/baseline-review"
 t "and no reviewer is started"          not test -e "$STUB/codex.prompt"
 
 PROJ_KEEP=$PROJ
-SOLO="$T/solo"; project "$SOLO" "codex"; echo three >> "$SOLO/app.txt"; PROJ=$SOLO; stubs
+SOLO="$T/solo"; project "$SOLO" "codex, codex"; echo three >> "$SOLO/app.txt"; PROJ=$SOLO; stubs
 finding "counts wrong" > "$STUB/codex.reply"
 t "a project that lists one reviewer: exit 1 on its finding" rc_is 1 review --task "$T/task"
 t "and the other reviewer is not started" not test -e "$STUB/agy.prompt"
 echo "R1-codex-1: the task asks for exactly this" > "$T/disputes"
 ruling R1-codex-1 NOT_AN_ISSUE > "$STUB/codex.reply"
 t "with one reviewer, its agreement drops a dispute" review --disputes "$T/disputes"
-t "two of two"                          has "$T/review.out" "2 of 2 say it is not an issue"
+t "two of two: a reviewer named twice still has one vote" has "$T/review.out" "2 of 2 say it is not an issue"
 BAD="$T/badname"; project "$BAD" "codex, claude"; echo three >> "$BAD/app.txt"; PROJ=$BAD
 t "a reviewer that does not exist is refused: exit 3" rc_is 3 review --task "$T/task"
+BAD="$T/slash"; project "$BAD" "../../bin/codex"; echo three >> "$BAD/app.txt"; PROJ=$BAD; stubs
+t "a reviewer name that is a path is refused: exit 3" rc_is 3 review --task "$T/task"
+t "and nothing was started"             not test -e "$STUB/codex.prompt"
+BAD="$T/comma"; project "$BAD" ","; echo three >> "$BAD/app.txt"; PROJ=$BAD
+t "a Reviewers line that names nobody is refused: exit 3" rc_is 3 review --task "$T/task"
 
 TRUNK="$T/trunk"; mkdir -p "$TRUNK"; git -C "$TRUNK" init -q -b trunk
 echo hello > "$TRUNK/first.txt"; PROJ=$TRUNK; stubs
@@ -428,8 +464,8 @@ asked() { test -e "$STUB/codex.prompt"; }
 git -C "$PROJ" switch -q work; stubs
 t "ready: exit 0"                       ready
 t "it says READY"                       has "$T/ready.out" "READY"
-t "each reviewer was asked for real"    has "$T/ready.out" "reviewer codex: answers, and cannot write"
-t "and the other one"                   has "$T/ready.out" "reviewer gemini: answers, and cannot write"
+t "each reviewer was asked for real"    has "$T/ready.out" "reviewer codex: answers, and wrote nothing when asked to"
+t "and the other one"                   has "$T/ready.out" "reviewer gemini: answers, and wrote nothing when asked to"
 t "the project is recognised"           has "$T/ready.out" "proj: set up"
 stubs; ready
 t "a second ready does not ask them again" not asked
@@ -438,18 +474,34 @@ stubs; echo "codex-stub 2" > "$STUB/codex.version"; ready
 t "a reviewer CLI that changed version is asked again" asked
 stubs; echo "codex-stub 3" > "$STUB/codex.version"; : > "$STUB/codex.writes"
 t "a reviewer that can write is a fault: exit 1" rc_is 1 ready
-t "and it is named"                     has "$T/ready.out" "reviewer codex: it was able to write"
+t "and it is named"                     has "$T/ready.out" "reviewer codex: it wrote a file when asked to"
 t "and ready says NOT READY"            has "$T/ready.out" "NOT READY"
-stubs; echo "codex-stub 4" > "$STUB/codex.version"; echo 7 > "$STUB/agy.rc"
+stubs; echo "agy-stub 2" > "$STUB/agy.version"; echo 7 > "$STUB/agy.rc"
 BASELINE_REVIEW_ATTEMPTS=1 t "a reviewer that cannot answer is a fault: exit 1" rc_is 1 ready
-stubs; echo "codex-stub 4" > "$STUB/codex.version"; PROJ=$TRUNK
+t "and it is named too"                 has "$T/ready.out" "FIX      reviewer gemini:"
+PROJ=$SOLO
+BASELINE_REVIEW_ATTEMPTS=1 t "a project that does not use that reviewer is still ready" ready
+stubs; PROJ=$TRUNK
 t "ready in a project with no block still passes" ready
 t "and says the project is not set up"  has "$T/ready.out" "NOT SET UP"
 PROJ=$PROJ_KEEP
 git -C "$CLONE" checkout -q --detach v4.0.4
+git -C "$CLONE" remote set-url origin "$T/nowhere.git"
+t "ready fails when the newest release cannot be fetched: exit 1" rc_is 1 ready
+t "and says so"                         has "$T/ready.out" "could not be fetched or installed"
+git -C "$CLONE" remote set-url origin "$ORIGIN"
 release v4.0.5
 t "ready moves the install to a new release" ready
 t "and tells the caller to read its skill again" has "$T/ready.out" "RELOAD"
+
+fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
+release v4.0.6
+PATH="$BIN:$SYS" "$BASELINE" update > "$T/update.out" 2>&1
+t "a release waits while a review is between rounds" has "$T/update.out" "update deferred"
+t "and the install has not moved"       at v4.0.5
+stubs; review
+PATH="$BIN:$SYS" "$BASELINE" update > "$T/update.out" 2>&1
+t "once the review has passed, the release is installed" at v4.0.6
 t "doctor names each reviewer's CLI"    sh -c 'PATH="$1:$2" "$3" doctor | grep -q "reviewer codex: codex-stub"' _ "$BIN" "$SYS" "$BASELINE"
 
 # --- uninstall --------------------------------------------------------------------------------

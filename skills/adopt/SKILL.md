@@ -15,7 +15,9 @@ carries nothing else. Do this without asking; it lands as a pull request like an
 
 - What the project is: language and tooling, or the system it manages.
 - How a change is verified today: test and lint commands, build scripts, CI, or by hand.
-- Whether it is a git repository with a remote. If it is not a repository, run `git init`.
+- Whether it is a git repository with a remote. If it is not a repository, run `git init`, make
+  one empty first commit on the default branch (`git commit --allow-empty -m "Start"`), and work
+  on a branch from there, so that a review has a base to compare against.
 - Whether a baseline block already exists (in `AGENTS.md`, or `CLAUDE.md` from an older setup).
   If it does, this is a refresh: change only what is out of date, and keep its lessons.
 - Leftovers from baseline v3: `agents.toml`, `.ai-dev-baseline/`,
@@ -62,8 +64,10 @@ hand. Do not invent a test suite as part of adoption. Say in your report that it
 ## 4. v3 leftovers
 
 Nothing in v4 reads them. Before removing `.ai-dev-baseline/`, carry over what is still worth
-having: a rule in `patterns.md` that still applies becomes a lesson. Then remove the leftovers in
-this same change; they stay in git history.
+having: a rule in `patterns.md` that still applies becomes a lesson. Then remove, with `git rm`,
+the leftovers that are tracked and unmodified; those stay in git history. Leave anything
+untracked, ignored or locally modified where it is (`.claude/state/` usually is), and list it in
+your report.
 
 One exception: if `.ai-dev-baseline/upstream.toml` says `mode = "pinned"`, the project carries a
 vendored v3 install with its own uninstaller (`.claude/adb/lib/pinned-install.sh`). Leave it,
