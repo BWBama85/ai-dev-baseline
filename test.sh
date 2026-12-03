@@ -924,6 +924,9 @@ t "and not where they are not"          not has "$T/ready.out" "gh CLI"
 grep -v '^- Merge:' "$PRP/AGENTS.md" > "$PRP/AGENTS.md.new" && mv "$PRP/AGENTS.md.new" "$PRP/AGENTS.md"
 ( cd "$PRP" && PATH="$BIN:$SYS" "$BASELINE" ready ) > "$T/ready.out" 2>&1
 t "a block that lacks a line this release writes needs a refresh" has "$T/ready.out" "its block has no line for: Merge"
+grep -v '^- Release:' "$PRP/AGENTS.md" > "$PRP/AGENTS.md.new" && mv "$PRP/AGENTS.md.new" "$PRP/AGENTS.md"
+( cd "$PRP" && PATH="$BIN:$SYS" "$BASELINE" ready ) > "$T/ready.out" 2>&1
+t "the Release line among them"         has "$T/ready.out" "its block has no line for: Merge, Release"
 
 # --- a stack of pull requests -----------------------------------------------------------------
 
