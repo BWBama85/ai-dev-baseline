@@ -16,6 +16,14 @@
 #   baseline approved
 #       Is the commit checked out here exactly what the last review in this worktree passed?
 #       Exit 0 yes · 1 no, or nothing has passed.
+#   baseline pr <number> [--again]
+#       Wait for the pull request's own reviewer (the `PR review:` line of the project's block) to
+#       give its verdict on the pull request's current head commit. A verdict on an earlier commit
+#       never counts. After a push it asks for the new review itself; --again asks once more on
+#       the same commit, after a finding was answered without a change.
+#       Exit 0 PASS · 1 FAIL, findings to handle · 2 FAIL, the reviewer did not answer · 3 usage.
+#   baseline answer <thread-id> <reply-file>
+#       Reply to a review thread on a pull request and mark it resolved.
 #   baseline update     Move this install to the newest release tag. Fast-forward only.
 #                       Exit 0 current or updated · 3 skipped or deferred (reason given) · 4 failed.
 #   baseline doctor [--probe]   Report on the install and the reviewers. --probe asks each one.
@@ -640,15 +648,172 @@ cmd_approved() {
   echo "APPROVED: commit $head is exactly what the reviewers passed (tree $want)"
 }
 
+# --- the pull request's own reviewer -----------------------------------------------------------
+
+# The pull-request reviewer a block (on stdin) names, or nothing when it names none.
+pr_reviewer_of() {
+  local v
+  v=$(sed -n 's/^- PR review:[[:space:]]*//p' | head -n 1 | tr 'A-Z' 'a-z' | tr -d '[:space:]')
+  case "$v" in
+    ''|none) ;;
+    codex) echo codex ;;
+    *) die "no pull-request reviewer named '$v' (there are: codex, none)" ;;
+  esac
+}
+
+# The pull-request reviewer of the project in the current directory. The block on the remote's
+# default branch decides when it has one, so that a change cannot switch off its own reviewer.
+project_pr_reviewer() {
+  local ref
+  ref=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null) || ref=""
+  { { [ -n "$ref" ] && project_block "$ref"; } || project_block || true; } | pr_reviewer_of
+}
+
+# Codex on GitHub keeps one comment on a pull request and edits it in place. The comment carries
+# its state as JSON: for each kind of review it runs, the commit it covered, whether it is
+# complete, and whether a finding is unresolved. Only a comment written by Codex's own account
+# counts, since anyone can type the marker. Prints `<when the comment last changed> <state>` for
+# the head commit $2 of pull request $1, the state being one of:
+#   pass      every review Codex runs is complete for that commit with nothing unresolved
+#   findings  complete for that commit, with something unresolved
+#   stale     complete, for another commit
+#   running   a review is under way, or its state cannot be read yet
+#   none      Codex has not commented
+codex_state() {
+  local raw
+  raw=$(gh api --paginate "repos/{owner}/{repo}/issues/$1/comments?per_page=100" --jq '
+    .[] | select(.user.login == "chatgpt-codex-connector[bot]" and (.body | contains("codex-review-state:v1")))
+        | [.updated_at, ((.body | capture("codex-review-state:v1 (?<j>.*?) -->") | .j)? // "")] | @tsv') || return 1
+  [ -n "$raw" ] || { echo "- none"; return 0; }
+  printf '%s\n' "$raw" | tail -n 1 | jq -R -r --arg head "$2" '
+    split("\t") as $f
+    | ($f[1] // "" | try fromjson catch null) as $j
+    | (if ($j | type) == "object" then [$j[] | select(type == "object" and .status != null)] else [] end) as $r
+    | "\($f[0]) " + (
+        if ($r | length) == 0 then "running"
+        elif ([$r[] | .status == "completed"] | all | not) then "running"
+        elif ([$r[] | .commit_sha == $head] | all | not) then "stale"
+        elif ([$r[] | .has_unresolved_findings == false] | all) then "pass"
+        elif ([$r[] | .has_unresolved_findings == true] | any) then "findings"
+        else "running" end)'
+}
+
+# Every unresolved review thread Codex opened on pull request $1.
+codex_threads() {
+  # shellcheck disable=SC2016  # the dollar signs are GraphQL variables
+  gh api graphql --paginate -F owner='{owner}' -F repo='{repo}' -F n="$1" -f query='
+    query($owner: String!, $repo: String!, $n: Int!, $endCursor: String) {
+      repository(owner: $owner, name: $repo) { pullRequest(number: $n) {
+        reviewThreads(first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor }
+          nodes { id isResolved path line comments(first: 1) { nodes { author { login } body } } } } } } }' --jq '
+    .data.repository.pullRequest.reviewThreads.nodes[]
+    | select(.isResolved == false and .comments.nodes[0].author.login == "chatgpt-codex-connector")
+    | "\(.id)  \(.path):\(.line // 0)\n\(.comments.nodes[0].body | gsub("\n"; "\n    ") | "    " + .)\n"'
+}
+
+cmd_pr() {
+  local n="" again=0 who top note pull head="" state draft line when st asked="" asked_at="" start now failures=0 limit poll grace threads
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --again) again=1; shift ;;
+      ''|*[!0-9]*) die "pr: expected a pull request number, got '$1'" ;;
+      *) n=$1; shift ;;
+    esac
+  done
+  [ -n "$n" ] || die "pr needs a pull request number"
+  command -v jq >/dev/null 2>&1 || die "pr needs jq"
+  top=$(git rev-parse --show-toplevel 2>/dev/null) || die "pr needs a git repository"
+  cd "$top" || die "cannot enter $top"
+  who=$(project_pr_reviewer) || exit 3
+  if [ -z "$who" ]; then
+    echo "baseline pr: PASS. This project names no pull-request reviewer (PR review: none)."; return 0
+  fi
+  command -v gh >/dev/null 2>&1 || die "pr needs the gh CLI"
+  limit=${BASELINE_PR_TIMEOUT:-1800}; poll=${BASELINE_PR_POLL:-30}; grace=${BASELINE_PR_GRACE:-120}
+  case "$limit$poll$grace" in ''|*[!0-9]*) die "BASELINE_PR_TIMEOUT, BASELINE_PR_POLL and BASELINE_PR_GRACE must be numbers of seconds" ;; esac
+  # What was asked for, and when, is remembered per pull request, so that a review is asked for
+  # once per commit however often this command is run.
+  note=$(cd "$(git rev-parse --git-common-dir)" && pwd -P)/baseline-pr
+  mkdir -p "$note" || die "cannot create $note"
+  note="$note/$n"
+  # --again means a new review of the same commit, whatever was asked for before.
+  [ "$again" -eq 0 ] || rm -f "$note"
+  start=$(date +%s)
+  while :; do
+    if pull=$(gh api "repos/{owner}/{repo}/pulls/$n" --jq '"\(.state) \(.draft) \(.head.sha)"' 2>/dev/null) &&
+       read -r state draft head <<<"$pull" && [ -n "${head:-}" ] &&
+       line=$(codex_state "$n" "$head" 2>/dev/null) && [ -n "$line" ]; then
+      failures=0
+      [ "$state" = open ] || die "pull request $n is $state, so there is nothing to wait for"
+      [ "$draft" = false ] || die "pull request $n is a draft, which $who does not review. Mark it ready: gh pr ready $n"
+      when=${line%% *}; st=${line#* }
+      if [ "$(sed -n 1p "$note" 2>/dev/null)" = "$head" ]; then asked=$head; asked_at=$(sed -n 2p "$note"); else asked=""; asked_at=""; fi
+      # A verdict from before the review that was asked for is the old one, still on display.
+      if [ -n "$asked" ] && { [ "$st" = pass ] || [ "$st" = findings ]; } && [ "$when" \< "$asked_at" ]; then st=running; fi
+      now=$(( $(date +%s) - start ))
+      if [ -z "$asked" ] && { [ "$again" -eq 1 ] || [ "$st" = stale ] || { [ "$st" = none ] && [ "$now" -ge "$grace" ]; }; }; then
+        if asked_at=$(gh api "repos/{owner}/{repo}/issues/$n/comments" -f body='@codex review' --jq .created_at 2>/dev/null) && [ -n "$asked_at" ]; then
+          printf '%s\n%s\n' "$head" "$asked_at" > "$note"
+          echo "baseline pr: asked $who to review $head"
+        else
+          failures=$((failures + 1))
+        fi
+        st=running
+      fi
+      case "$st" in
+        pass)
+          printf 'baseline pr: PASS. %s passed commit %s of pull request %s.\n' "$who" "$head" "$n"; return 0 ;;
+        findings)
+          printf 'baseline pr: pull request %s, commit %s\n\n== %s: FINDINGS\n' "$n" "$head" "$who"
+          threads=$(codex_threads "$n" 2>/dev/null) || threads=""
+          if [ -n "$threads" ]; then printf '%s\n' "$threads"
+          else printf '   No open review thread carries them: read its newest comment on the pull request (gh pr view %s --comments).\n' "$n"; fi
+          printf '\n== result: FAIL\n   Fix a finding and take the fix through the review again, or reply to it and resolve it with\n   baseline answer <thread-id> <reply-file>. Then run baseline pr %s again, with --again if no commit changed.\n' "$n"
+          return 1 ;;
+      esac
+    else
+      failures=$((failures + 1))
+    fi
+    [ "$failures" -lt 3 ] || { printf 'baseline pr: FAIL. GitHub could not be read three times in a row (gh auth status; gh pr view %s).\n' "$n"; return 2; }
+    if [ $(( $(date +%s) - start )) -ge "$limit" ]; then
+      printf 'baseline pr: FAIL. %s gave no verdict on commit %s within %ss.\n   Check that it reviews this repository, then run the same command again.\n' "$who" "${head:-?}" "$limit"
+      return 2
+    fi
+    sleep "$poll"
+  done
+}
+
+cmd_answer() {
+  local id=${1:-} file=${2:-} ok
+  [ -n "$id" ] && [ -n "$file" ] || die "answer needs a thread id and a file holding the reply"
+  [ -f "$file" ] && [ -s "$file" ] || die "the reply must be a file that is not empty: $file"
+  command -v gh >/dev/null 2>&1 || die "answer needs the gh CLI"
+  # shellcheck disable=SC2016  # the dollar signs are GraphQL variables
+  gh api graphql -f t="$id" -F b=@"$file" -f query='
+    mutation($t: ID!, $b: String!) { addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $t, body: $b}) { comment { id } } }' \
+    > /dev/null || { echo "baseline answer: the reply could not be posted to $id"; return 1; }
+  # shellcheck disable=SC2016
+  ok=$(gh api graphql -f t="$id" -f query='
+    mutation($t: ID!) { resolveReviewThread(input: {threadId: $t}) { thread { isResolved } } }' \
+    --jq .data.resolveReviewThread.thread.isResolved) || ok=""
+  [ "$ok" = true ] || { echo "baseline answer: replied, but $id could not be marked resolved"; return 1; }
+  echo "baseline answer: replied to $id and resolved it"
+}
+
 # --- ready and doctor -------------------------------------------------------------------------
 
 project_line() {
-  local top
+  local top want missing=""
   top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "note     this directory is not a git repository: NOT SET UP. Do the /adopt steps before any other work here."; return 0; }
   # Claude reads the block when CLAUDE.md imports AGENTS.md, or when the two are one file.
   if grep -q 'baseline:start' "$top/AGENTS.md" 2>/dev/null &&
      { [ "$top/CLAUDE.md" -ef "$top/AGENTS.md" ] || grep -qE '^@AGENTS\.md[[:space:]]*$' "$top/CLAUDE.md" 2>/dev/null; }; then
-    echo "ok       project $top: set up"
+    # A release that adds a line to the block finds the projects that do not have it yet.
+    for want in Check Reviewers Versions Merge "PR review"; do
+      ( cd "$top" && project_block ) | grep -q "^- $want:" || missing="$missing, $want"
+    done
+    if [ -z "$missing" ]; then echo "ok       project $top: set up"
+    else echo "note     project $top: NOT SET UP as this release expects (its block has no line for: ${missing#, }). Do the /adopt steps, as a refresh, before any other work here."; fi
   elif ( cd "$top" && project_block > /dev/null ); then
     echo "note     project $top: NOT SET UP as this release expects (the block belongs in AGENTS.md, imported by CLAUDE.md). Do the /adopt steps, as a refresh, before any other work here."
   else
@@ -679,7 +844,7 @@ mode_line() {
 }
 
 cmd_ready() {
-  local out rc=0 bad=0 names
+  local out rc=0 bad=0 names who
   out=$(cmd_update 2>&1) || rc=$?
   printf '%s\n' "$out"
   case "$out" in *"updated to"*)
@@ -691,6 +856,14 @@ cmd_ready() {
   names=$(project_reviewers) || { echo "FIX      no usable reviewer: see the line above"; names=""; bad=1; }
   # shellcheck disable=SC2086  # one word per reviewer
   ensure_proven $names || bad=1
+
+  # A run should not learn at its last step that it cannot reach the pull request's reviewer.
+  if who=$(project_pr_reviewer); then
+    [ -z "$who" ] || gh auth status > /dev/null 2>&1 ||
+      { echo "FIX      this project's pull requests are reviewed by $who, and the gh CLI is missing or not signed in. Run: gh auth login"; bad=1; }
+  else
+    echo "FIX      the PR review line of this project's block names no reviewer there is: see the line above"; bad=1
+  fi
 
   mode_line || bad=1
   project_line
@@ -723,10 +896,12 @@ main() {
     ready)   cmd_ready ;;
     review)  cmd_review "$@" ;;
     approved) cmd_approved ;;
+    pr)      cmd_pr "$@" ;;
+    answer)  cmd_answer "$@" ;;
     update)  cmd_update ;;
     doctor)  cmd_doctor "$@" ;;
     version|--version) version ;;
-    help|-h|--help) sed -n '2,23p' "$ROOT/bin/baseline" | sed 's/^# \{0,1\}//' ;;
+    help|-h|--help) sed -n '2,31p' "$ROOT/bin/baseline" | sed 's/^# \{0,1\}//' ;;
     *) die "unknown command '$cmd' (try: baseline help)" ;;
   esac
 }

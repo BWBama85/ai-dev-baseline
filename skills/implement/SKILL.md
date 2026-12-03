@@ -87,8 +87,27 @@ changed after the pass: commit it and start a new review, as `/peer-review` step
   resolves.
 - If the project has CI, wait for its result. Red is diagnosed and fixed, and a fix goes back
   through step 5.
-- `Merge: auto` in the project's block (the default): merge once the review has passed and CI has
-  passed, and only the commit `baseline approved` named. Wait until everything the host requires
+- The pull request has a reviewer of its own when the block says `PR review: codex`. It reviews
+  on the host, and it decides too. Wait for its verdict with exactly this call, as a background
+  task, and act when it finishes:
+
+  ```bash
+  ~/.claude/baseline/bin/baseline pr <number>
+  ```
+
+  - **Exit 0, `PASS`**: it passed the pull request's current head commit.
+  - **Exit 1, `FAIL`**: findings, each a review thread with an id. Where you agree, fix it, take
+    the fix through step 5, push, and answer the thread with the commit that fixed it. Where you
+    believe it is wrong, leave the code and answer the thread with your reason. An answer is a
+    file and one call, which also resolves the thread:
+    `~/.claude/baseline/bin/baseline answer <thread-id> <file>`. Then run `baseline pr <number>`
+    again, with `--again` when no commit changed. It asks for the new review itself. A finding
+    the reviewer raises a second time is fixed, not answered again.
+  - **Exit 2, `FAIL`**: it gave no verdict. Run the command again. Only a cause you cannot act on
+    (the reviewer is not connected to this repository, a quota) goes to the owner.
+- `Merge: auto` in the project's block (the default): merge once the review has passed, CI has
+  passed and the pull request's reviewer has passed, all for the commit `baseline approved`
+  named, and merge only that commit. Wait until everything the host requires
   is satisfied, then ask for an immediate merge that is conditional on that commit. On GitHub:
   `gh pr merge --squash --match-head-commit <that commit>`, which refuses if anyone has pushed to
   the branch since. Where the repository does not allow squash merges, use the method it does

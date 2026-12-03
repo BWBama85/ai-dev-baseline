@@ -49,6 +49,7 @@ hand. Do not invent a test suite as part of adoption. Say in your report that it
 - Reviewers: codex, gemini
 - Versions: latest stable
 - Merge: auto
+- PR review: codex
 
 ### Lessons
 
@@ -60,6 +61,11 @@ hand. Do not invent a test suite as part of adoption. Say in your report that it
   and why, when its own files or the request say so.
 - `Merge: auto` lets `/implement` merge once the reviewers and CI have passed. Write `manual` if
   the project's own instructions reserve merging for a person.
+- `PR review` names the reviewer that reviews each pull request on the host; `/implement` waits
+  for it before a merge. Write `codex` when Codex reviews this repository's pull requests, which
+  its recent ones show (`chatgpt-codex-connector` among the logins from
+  `gh pr list --state all --limit 10 --json comments --jq '[.[].comments[].author.login] | unique'`).
+  Write `none` otherwise, and for a project with no remote.
 - Append the block to `AGENTS.md`, creating the file if needed. On a refresh, edit the existing
   block in place and never add a second one. A block that sits in `CLAUDE.md` moves to
   `AGENTS.md` with its lessons.

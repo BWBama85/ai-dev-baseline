@@ -54,6 +54,7 @@ An issue titled `lesson: ...` is a lesson some project found that holds everywhe
 - Reviewers: codex, gemini
 - Versions: latest stable
 - Merge: manual
+- PR review: codex
 
 ### Lessons
 
