@@ -231,6 +231,7 @@ while [ $# -gt 1 ]; do
 done
 n=$(( $(cat "$STUB/agy.n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$STUB/agy.n"
 r="$STUB/agy.reply"; [ ! -f "$r.$n" ] || r="$r.$n"
+[ ! -f "$STUB/agy.updates-codex" ] || cat "$STUB/agy.updates-codex" > "$STUB/codex.version"
 [ ! -f "$r" ] || printf '{"status":"SUCCESS","error":null,"structured_output":%s}\n' "$(cat "$r")"
 exit "$(cat "$STUB/agy.rc" 2>/dev/null || echo 0)"
 EOF
@@ -581,6 +582,10 @@ t "a failed probe forgets the earlier success, so ready asks again" asked
 stubs; echo "codex-stub 5" > "$STUB/codex.version"; echo "codex-stub 6" > "$STUB/codex.updates"
 t "a reviewer CLI that updates itself during its probe is not proven by it: exit 1" rc_is 1 ready
 t "and it says so"                      has "$T/ready.out" "its CLI changed while it was being proven"
+stubs; ready
+stubs; echo "agy-stub 7" > "$STUB/agy.version"; echo "codex-stub 8" > "$STUB/agy.updates-codex"
+t "a proven reviewer whose CLI changes while another is being proven: exit 1" rc_is 1 ready
+t "and it is the one named"             has "$T/ready.out" "reviewer codex: its CLI changed while the reviewers were being proven"
 stubs; echo "agy-stub 2" > "$STUB/agy.version"; echo 7 > "$STUB/agy.rc"
 BASELINE_REVIEW_ATTEMPTS=1 t "a reviewer that cannot answer is a fault: exit 1" rc_is 1 ready
 t "and it is named too"                 has "$T/ready.out" "FIX      reviewer gemini:"
@@ -621,11 +626,15 @@ release v4.0.5
 t "ready moves the install to a new release" ready
 t "and tells the caller to read its skill again" has "$T/ready.out" "RELOAD"
 
-fresh; echo "this is not json" > "$STUB/codex.reply"
-BASELINE_REVIEW_ATTEMPTS=1 review --task "$T/task"
+fresh; echo "this is not json" > "$STUB/codex.reply"; echo 3 > "$STUB/codex.slow"
 release v4.0.5a
+BASELINE_REVIEW_ATTEMPTS=1 review --task "$T/task" &
+sleep 1
 PATH="$BIN:$SYS" "$BASELINE" update > "$T/update.out" 2>&1
-t "a review whose first round never completed does not hold a release back" at v4.0.5a
+t "a release waits while a first round is running" has "$T/update.out" "update deferred"
+wait
+PATH="$BIN:$SYS" "$BASELINE" update > "$T/update.out" 2>&1
+t "and is installed once that round has failed without completing" at v4.0.5a
 
 fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
 echo "A different task altogether." > "$T/task2"; stubs

@@ -75,12 +75,19 @@ reviewers_of() {
 # The repository of a review that is between rounds on this machine, if there is one. A review
 # marks itself when a round starts; the mark counts while its session still exists.
 active_review() {
-  local dir f repo session
+  local dir f repo session pid
   dir=$(gitpath "$ROOT" baseline-active 2>/dev/null) || return 0
   while IFS= read -r f; do
     { read -r repo; read -r session; } < "$f" || continue
-    # A session with no completed round holds nothing, and must not hold a release back either.
-    if [ -d "$session" ] && [ "$(cat "$session/round" 2>/dev/null)" != 0 ]; then printf '%s\n' "$repo"; return 0; fi
+    [ -d "$session" ] || continue
+    # A session with no completed round counts only while its first round is actually running,
+    # which the review's lock shows. A first round that failed holds nothing back.
+    if [ "$(cat "$session/round" 2>/dev/null)" = 0 ]; then
+      pid=$(readlink "$session.lock" 2>/dev/null) || continue
+      case "$pid" in ''|*[!0-9]*) continue ;; esac
+      kill -0 "$pid" 2>/dev/null || continue
+    fi
+    printf '%s\n' "$repo"; return 0
   done < <(find "$dir" -type f -mmin -1440 2>/dev/null)
 }
 
@@ -274,7 +281,12 @@ ensure_proven() {
     fi
   done
   # shellcheck disable=SC2086  # one word per reviewer
-  [ -z "$todo" ] || probe_all $todo
+  [ -z "$todo" ] || probe_all $todo || return 1
+  # A reviewer that was proven before can have changed while another one was being asked.
+  for r in "$@"; do
+    [ -z "$dir" ] || [ "$(cat "$dir/$r" 2>/dev/null)" = "$(signature "$r")" ] ||
+      { echo "FIX      reviewer $r: its CLI changed while the reviewers were being proven. Run the command again."; return 1; }
+  done
 }
 
 # --- review ---------------------------------------------------------------------------------
