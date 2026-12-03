@@ -1005,6 +1005,8 @@ t "naming a base does not get around it: exit 3" rc_is 3 sreview --restart --tas
 stack; echo '{"trunk":"main"' > "$STUB/gh.stack"
 t "nor when its answer cannot be read: exit 3" rc_is 3 sreview --task "$T/task"
 stubs
+SIDE=$(git -C "$STK" commit-tree -p main -m "a commit this branch does not contain" "main^{tree}")
+t "a base that the branch does not contain is refused: exit 3" rc_is 3 sreview --restart --task "$T/task" --base "$SIDE"
 t "a branch that is in no stack is reviewed as before" sreview --task "$T/task"
 t "against the default branch"           has "$STUB/codex.prompt" "Base: $(git -C "$STK" rev-parse main)"
 

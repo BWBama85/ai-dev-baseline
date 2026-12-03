@@ -453,6 +453,9 @@ cmd_review() {
         git merge-base --is-ancestor "$base" HEAD ||
           die "this layer is not on top of '$cand' as it is now. Run gh stack rebase --upstack from '$cand', then review again."
         parent=$cand
+      elif git rev-parse --verify --quiet "$base^{commit}" > /dev/null && ! git merge-base --is-ancestor "$base" HEAD; then
+        # The review is of what this branch adds to its base, so the branch has to contain it.
+        die "the base given is not a commit this branch contains. Pass the commit it started from (git merge-base <ref> HEAD), or bring the branch up to date with it."
       fi
     else
       # A layer of a stack is reviewed against the layer below it, so each review is one layer.
