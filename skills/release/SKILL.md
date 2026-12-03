@@ -48,7 +48,7 @@ tag, and the published release. Look at the newest of each before choosing anyth
   starts has not finished: go to step 6 with that tag.
 - Otherwise the last release is complete, and this run cuts a new one.
 
-Otherwise, in this order, since each can change the answer to the next:
+For a new release, in this order, since each can change the answer to the next:
 
 - **Waiting pull requests.** Look at the open ones. One that has passed every review and was
   meant for this release is merged first, the way `/implement` step 6 merges. Name any you leave
