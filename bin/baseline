@@ -293,8 +293,8 @@ cmd_review() {
     esac
   done
   command -v jq >/dev/null 2>&1 || die "review needs jq"
-  [ -z "$task" ]     || [ -r "$task" ]     || die "cannot read the task file $task"
-  [ -z "$disputes" ] || [ -r "$disputes" ] || die "cannot read the disputes file $disputes"
+  [ -z "$task" ]     || { [ -f "$task" ] && [ -r "$task" ] && [ -s "$task" ]; }         || die "the task must be a readable file that is not empty: $task"
+  [ -z "$disputes" ] || { [ -f "$disputes" ] && [ -r "$disputes" ]; } || die "cannot read the disputes file $disputes"
   [ -z "$task" ]     || task=$(abspath "$task")
   [ -z "$disputes" ] || disputes=$(abspath "$disputes")
   TIMEOUT=${BASELINE_REVIEW_TIMEOUT:-900}
@@ -343,7 +343,8 @@ cmd_review() {
     # A new review supersedes the last pass in this worktree, whatever becomes of the new one.
     rm -f "$S.last/tree"
   fi
-  [ -z "$task" ] || cp "$task" "$S/task.md"
+  [ -z "$task" ] || cp "$task" "$S/task.md" || die "could not copy the task into the session"
+  [ -s "$S/task.md" ] || die "the session has no task; run with --restart and --task <file>"
   base=$(cat "$S/base")
   round=$(( $(cat "$S/round") + 1 ))
   R="$S/r$round"

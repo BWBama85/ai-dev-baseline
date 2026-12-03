@@ -11,6 +11,8 @@ passes, and not before: there is no round limit.
 
 ## 1. Prepare
 
+- Unless `/implement` already did so for this task, run `~/.claude/baseline/bin/baseline ready`
+  first and fix whatever it names. It proves the reviewers before they are handed the project.
 - Work from inside the project's git repository, with at least one commit. The review covers
   everything that differs from the default branch: commits, staged and unstaged edits.
 - `git add` every new file that belongs to the change. Untracked files are never sent to a

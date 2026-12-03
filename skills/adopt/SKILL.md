@@ -86,7 +86,7 @@ finish the rest, and tell the owner; that uninstaller is theirs to run.
 
 - Run the check once. If it fails before you changed any code, report that; it is not yours to
   fix here.
-- Commit on a branch and take it through `/peer-review`.
+- Commit on a branch and take it through `/peer-review`, which starts with `baseline ready`.
 - Land it before any other work starts from the default branch. With a remote: open a pull
   request, and with `Merge: auto` merge it once the review and CI have passed. With `Merge:
   manual`, stop there and say that the adoption is waiting for the owner to merge it. With no

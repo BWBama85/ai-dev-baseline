@@ -322,6 +322,10 @@ t "each reply is kept with the session" test -s "$PROJ/.git/baseline-review.last
 
 fresh
 t "the first round needs a task: exit 3" rc_is 3 review
+t "a directory is not a task file: exit 3" rc_is 3 review --task "$T"
+t "and no reviewer is started for it"   not test -e "$STUB/codex.prompt"
+: > "$T/empty-task"
+t "nor is an empty file: exit 3"        rc_is 3 review --task "$T/empty-task"
 
 # --- review: findings, fixes and rulings ------------------------------------------------------
 

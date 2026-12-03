@@ -88,11 +88,13 @@ changed after the pass: commit it and start a new review, as `/peer-review` step
 - If the project has CI, wait for its result. Red is diagnosed and fixed, and a fix goes back
   through step 5.
 - `Merge: auto` in the project's block (the default): merge once the review has passed and CI has
-  passed, and only the commit `baseline approved` named. On GitHub that is
-  `gh pr merge --auto --squash --match-head-commit <that commit>`, which refuses if anyone has
-  pushed to the branch since. On a host whose merge cannot be made conditional on a commit in
-  the same way, do not merge: leave the pull request ready and say so. If the head has moved, the
-  new head is reviewed first. `Merge: manual`: stop with the pull request ready.
+  passed, and only the commit `baseline approved` named. Wait until everything the host requires
+  is satisfied, then ask for an immediate merge that is conditional on that commit. On GitHub:
+  `gh pr merge --squash --match-head-commit <that commit>`, which refuses if anyone has pushed to
+  the branch since. Do not arm a merge for later (`--auto`): the head can move before it fires.
+  On a host whose merge cannot be made conditional on a commit, do not merge: leave the pull
+  request ready and say so. If the head has moved, the new head is reviewed first.
+  `Merge: manual`: stop with the pull request ready.
 - With no remote: leave the commits on the branch and say so.
 
 ## 7. Report
