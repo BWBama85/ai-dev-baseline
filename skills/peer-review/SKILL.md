@@ -90,9 +90,10 @@ Then commit what was reviewed and check:
 
 Exit 0: the commit it names is exactly what the reviewers passed. Any other answer means the
 content changed after the pass, by a lesson line, a single edit or a staged leftover. Commit it
-and start a **new** review from step 2: with `--task` again, and with `--base` if the first one
-used it. A closed review has no later rounds. Nothing is pushed or merged before `approved`
-exits 0, and what is merged is the commit it named.
+and start a **new** review from step 2: with `--task` again, and with `--base` set to the base id
+that `PASS` printed, so that the new review compares against the same point even though your
+branch has moved. A closed review has no later rounds. Nothing is pushed or merged before
+`approved` exits 0, and what is merged is the commit it named.
 
 ## 5. Report
 

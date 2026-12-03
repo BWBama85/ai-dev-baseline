@@ -339,6 +339,7 @@ t "and were shown what changed since the last round" sh -c 'sed -n "/BEGIN DELTA
 t "it says which round passed"          has "$T/review.out" "PASS (round 2, every reviewer)"
 approved() { ( cd "$PROJ" && "$BASELINE" approved ) > "$T/approved.out" 2>&1; }
 t "it names the approved tree"          has "$T/review.out" "approved tree: "
+t "and the base to start a later review from" has "$T/review.out" "base: $(git -C "$PROJ" rev-parse main)"
 t "uncommitted work is not approved: exit 1" rc_is 1 approved
 git -C "$PROJ" commit -q -am "what was reviewed"
 t "the commit of exactly what passed is approved" approved
@@ -350,6 +351,8 @@ t "back on the passed commit it is approved again" approved
 finding "a second look found this" > "$STUB/codex.reply"; review --task "$T/task"
 t "but not while a newer review of it has findings open: exit 1" rc_is 1 approved
 t "and it says a newer review is in progress" has "$T/approved.out" "a newer review is in progress"
+find "$PROJ/.git" -maxdepth 1 -name 'baseline-review' -exec rm -rf {} +
+t "nor after that newer review is abandoned: the old pass does not come back" rc_is 1 approved
 
 fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
 echo "R1-codex-1: the task asks for exactly this" > "$T/disputes"

@@ -340,6 +340,8 @@ cmd_review() {
     fi
     mkdir -p "$S" || die "cannot create $S"
     printf '%s\n' "$branch" > "$S/branch"; printf '%s\n' "$base" > "$S/base"; echo 0 > "$S/round"; echo '[]' > "$S/ledger.json"
+    # A new review supersedes the last pass in this worktree, whatever becomes of the new one.
+    rm -f "$S.last/tree"
   fi
   [ -z "$task" ] || cp "$task" "$S/task.md"
   base=$(cat "$S/base")
@@ -520,16 +522,18 @@ cmd_review() {
   git rev-parse "$snap^{tree}" > "$S/tree"
   rm -rf "$S.last"; mv "$S" "$S.last"
   [ -z "$mark" ] || rm -f "$mark"
-  printf '   approved tree: %s\n   record: %s\n' "$(cat "$S.last/tree")" "$S.last"
+  printf '   approved tree: %s\n   base: %s\n   record: %s\n' "$(cat "$S.last/tree")" "$base" "$S.last"
   return 0
 }
 
 cmd_approved() {
-  local top last want have
+  local top last want have head
   top=$(git rev-parse --show-toplevel 2>/dev/null) || die "approved needs a git repository"
   last=$(gitpath "$top" baseline-review.last) || die "cannot find the git directory"
   want=$(cat "$last/tree" 2>/dev/null) || want=""
-  have=$(git -C "$top" rev-parse --verify --quiet 'HEAD^{tree}') || have=""
+  # HEAD is read once: the commit that is checked is the commit that is named.
+  head=$(git -C "$top" rev-parse --verify --quiet 'HEAD^{commit}') || head=""
+  have=$(git -C "$top" rev-parse --verify --quiet "$head^{tree}") || have=""
   if [ -d "${last%.last}" ]; then echo "NOT APPROVED: a newer review is in progress here and has not passed"; return 1; fi
   if [ -z "$want" ]; then echo "NOT APPROVED: no review has passed in this worktree"; return 1; fi
   if [ -n "$(git -C "$top" status --porcelain --untracked-files=no)" ]; then
@@ -538,7 +542,7 @@ cmd_approved() {
   if [ "$want" != "$have" ]; then
     echo "NOT APPROVED: the commit here is not the content the reviewers passed (its tree is $have, they passed $want). Run a new review."; return 1
   fi
-  echo "APPROVED: commit $(git -C "$top" rev-parse HEAD) is exactly what the reviewers passed (tree $want)"
+  echo "APPROVED: commit $head is exactly what the reviewers passed (tree $want)"
 }
 
 # --- ready and doctor -------------------------------------------------------------------------
