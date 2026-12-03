@@ -66,4 +66,5 @@ An issue titled `lesson: ...` is a lesson some project found that holds everywhe
 - A reviewer CLI can update itself between two runs on the same day. Behaviour that matters is proven by `baseline ready`, not remembered.
 - A reviewer's files and the copy it reads live outside the repository and apart from the other reviewers': its CLI loads instruction files from the directories above it, and can read what sits beside its prompt.
 - A claim about Claude Code or a reviewer CLI ("a trailing ` *` matches the bare command") is settled by a headless probe, not by argument.
+- Read-only means every tool, not the filesystem alone: a reviewer CLI started with the owner's config carries connectors that write to outside services. Ask it for its tool list when its launch flags change.
 <!-- baseline:end -->

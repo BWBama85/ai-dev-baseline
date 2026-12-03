@@ -277,6 +277,8 @@ fresh() {
   stubs
 }
 project "$PROJ" "codex, gemini"
+mkdir -p "$HOME/.codex"
+printf 'model = "owner-model-9"\nmodel_reasoning_effort = "high"\n\n[profiles.other]\nmodel = "not-this-one"\n' > "$HOME/.codex/config.toml"
 printf 'Make it count to three.\n\nAssumptions\n- none\n' > "$T/task"
 
 # --- review: one clean round ------------------------------------------------------------------
@@ -286,6 +288,9 @@ t "every reviewer passes: exit 0"       review --task "$T/task"
 t "the result is PASS"                  has "$T/review.out" "== result: PASS"
 t "the session is closed and kept as a record" test -d "$PROJ/.git/baseline-review.last" -a ! -d "$PROJ/.git/baseline-review"
 t "codex runs read-only"                has "$STUB/codex.args" "--sandbox read-only"
+t "codex runs without the owner's config, apps or plugins" has "$STUB/codex.args" "--ignore-user-config --disable apps --disable plugins"
+t "but with the owner's choice of model" has "$STUB/codex.args" 'model="owner-model-9"'
+t "gemini is denied its MCP tools"      has "$STUB/agy.args" 'mcp(*)'
 t "codex is held to the reply schema"   has "$STUB/codex.args" "--output-schema"
 t "gemini is denied the shell"          has "$STUB/agy.args" 'command(*)'
 t "gemini is denied file writes"        has "$STUB/agy.args" 'write_file(*)'
@@ -452,6 +457,8 @@ BAD="$T/noline"; mkdir -p "$BAD"; git -C "$BAD" init -q -b main; echo one > "$BA
 PROJ_SAVE=$PROJ; PROJ=$BAD; stubs
 t "with no reviewer installed a review cannot pass: exit 3" rc_is 3 review --task "$T/task" --base HEAD
 t "and it says so"                      has "$T/review.out" "no reviewer is installed"
+t "nor is anything ready, outside a repository too" rc_is 1 sh -c 'cd "$1" && PATH="$2" "$3" ready' _ "$T/elsewhere" "$BIN:$SYS" "$BASELINE"
+t "and doctor --probe fails"            rc_is 1 sh -c 'PATH="$1" "$2" doctor --probe' _ "$BIN:$SYS" "$BASELINE"
 chmod +x "$CLONE"/reviewers/*; PROJ=$PROJ_SAVE
 
 fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
@@ -532,6 +539,7 @@ t "a failed probe forgets the earlier success, so ready asks again" asked
 stubs; echo "agy-stub 2" > "$STUB/agy.version"; echo 7 > "$STUB/agy.rc"
 BASELINE_REVIEW_ATTEMPTS=1 t "a reviewer that cannot answer is a fault: exit 1" rc_is 1 ready
 t "and it is named too"                 has "$T/ready.out" "FIX      reviewer gemini:"
+t "with a log that is still there"      test -s "$(sed -n 's/^FIX      reviewer gemini:.* Log: //p' "$T/ready.out")"
 PROJ=$SOLO
 BASELINE_REVIEW_ATTEMPTS=1 t "a project that does not use that reviewer is still ready" ready
 stubs; PROJ=$TRUNK

@@ -20,6 +20,9 @@ carries nothing else. Do this without asking; it lands as a pull request like an
   leaves anything already staged exactly as it is:
   `git update-ref HEAD "$(git commit-tree "$(git mktree < /dev/null)" -m Start)"`.
   Then work on a branch from there, so that a review has a base to compare against.
+- Whether the working tree holds staged or uncommitted work. If it does, that work is not yours:
+  leave the tree exactly as it is and do the whole adoption in a separate git worktree, so that
+  none of it is committed or sent to a reviewer.
 - Whether a baseline block already exists (in `AGENTS.md`, or `CLAUDE.md` from an older setup).
   If it does, this is a refresh: change only what is out of date, and keep its lessons.
 - Leftovers from baseline v3: `agents.toml`, `.ai-dev-baseline/`,
@@ -60,8 +63,8 @@ hand. Do not invent a test suite as part of adoption. Say in your report that it
 - Append the block to `AGENTS.md`, creating the file if needed. On a refresh, edit the existing
   block in place and never add a second one. A block that sits in `CLAUDE.md` moves to
   `AGENTS.md` with its lessons.
-- If the project has a `CLAUDE.md` that does not already import it, add the line `@AGENTS.md`.
-  Touch nothing else in either file.
+- `CLAUDE.md` must import it. Add the line `@AGENTS.md` to an existing `CLAUDE.md` that lacks it,
+  or create `CLAUDE.md` holding only that line. Touch nothing else in either file.
 
 ## 4. v3 leftovers
 
@@ -83,5 +86,7 @@ finish the rest, and tell the owner; that uninstaller is theirs to run.
 - Land it before any other work starts from the default branch. With a remote: open a pull
   request, and with `Merge: auto` merge it once the review and CI have passed. With `Merge:
   manual`, stop there and say that the adoption is waiting for the owner to merge it. With no
-  remote: fast-forward the default branch to the reviewed adoption commit.
+  remote: fast-forward the default branch to the reviewed adoption commit, unless the default
+  branch is checked out with work in progress, in which case leave it and say which branch holds
+  the adoption.
 - Report what was added, what was removed, and anything left for a person.

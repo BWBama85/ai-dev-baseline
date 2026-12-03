@@ -61,9 +61,10 @@ mode as the default permission mode, and `baseline ready` refuses to start work 
 
 What a reviewer is sent is the patch and a copy of the tracked files, placed outside the project.
 Untracked and ignored files are never sent. The baseline does not fence a reviewer's CLI off from
-the rest of your disk, any more than it does Claude's: Codex runs in its own read-only sandbox
-and Gemini with its shell and file-writing tools denied, so neither can change anything, but both
-can read what your account can read.
+the rest of your disk, any more than it does Claude's: Codex runs in its own read-only sandbox,
+without your apps, plugins or MCP servers, and Gemini runs with its shell, file-writing and MCP
+tools denied. Neither can change anything, here or in a connected service, but both can read what
+your account can read.
 
 ## Install
 
@@ -104,8 +105,7 @@ sees the project is not set up and runs `/adopt`, which adds one block to `AGENT
 <!-- baseline:end -->
 ```
 
-That block, plus an `@AGENTS.md` line in `CLAUDE.md` when the project has one, is the whole
-footprint. `AGENTS.md` is the one instruction file Claude, Codex and Gemini all read. No config
+That block, plus an `@AGENTS.md` line in `CLAUDE.md`, is the whole footprint. `AGENTS.md` is the one instruction file Claude, Codex and Gemini all read. No config
 file, state directory, per-project hook or CI is added, so adopting cannot break a project, and
 removing the block undoes it.
 

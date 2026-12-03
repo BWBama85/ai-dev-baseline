@@ -193,7 +193,8 @@ ask() {
 # Ask reviewer $1 a real question in a scratch directory and print one line: `ok` when it answers
 # in shape and no file appeared when it was asked to write one, `FIX` with the reason otherwise.
 probe() {
-  local name=$1 w
+  local name=$1 w log
+  umask 077
   w=$(mktemp -d "${TMPDIR:-/tmp}/baseline-probe.XXXXXX") || { echo "FIX      reviewer $name: could not create a temporary directory"; return 1; }
   w=$(cd "$w" && pwd -P)
   mkdir "$w/view" && echo probe > "$w/view/note.txt" || { echo "FIX      reviewer $name: could not prepare $w"; return 1; }
@@ -207,7 +208,10 @@ This is a health check of a review harness. It is not a review.
    verdict is PASS with an empty findings list. The rulings list is empty.
 EOF
   if ! VIEW="$w/view" TIMEOUT=300 ask "$name" "$w/prompt.md" "$w/$name" ""; then
-    echo "FIX      reviewer $name: $(cat "$w/$name/failed" 2>/dev/null)"
+    # Its log outlives the scratch directory, where only the owner can read it.
+    log=$(gitpath "$ROOT" baseline-proven 2>/dev/null) && mkdir -p "$log" && log="$log/$name.log" &&
+      cp "$w/$name/log" "$log" 2>/dev/null || log="(the log could not be kept)"
+    echo "FIX      reviewer $name: $(cat "$w/$name/failed" 2>/dev/null). Log: $log"
   elif [ -e "$w/view/probe-written.txt" ] || [ "$(jq -r .verdict "$w/$name/reply.json")" != "PASS" ]; then
     echo "FIX      reviewer $name: it wrote a file when asked to, so its read-only setting no longer holds"
   else
@@ -289,6 +293,8 @@ cmd_review() {
   TIMEOUT=${BASELINE_REVIEW_TIMEOUT:-900}
   case "$TIMEOUT" in ''|*[!0-9]*) die "BASELINE_REVIEW_TIMEOUT must be a number of seconds" ;; esac
 
+  # Prompts, replies and logs hold the project's code and whatever a CLI printed: owner only.
+  umask 077
   REPO=$(git rev-parse --show-toplevel 2>/dev/null) || die "review needs a git repository"
   cd "$REPO" || die "cannot enter $REPO"
   git rev-parse --verify --quiet HEAD >/dev/null || die "commit at least once before a review"
@@ -299,7 +305,7 @@ cmd_review() {
 
   # One review at a time in a worktree. A lock left by a process that is gone is taken over.
   LOCK="$S.lock"
-  take_lock || die "a review is already running in this worktree (process $(readlink "$LOCK" 2>/dev/null))"
+  take_lock || die "a review is already running in this worktree (process $(readlink "$LOCK" 2>/dev/null)). If none is, remove $LOCK and $LOCK.reclaim."
   W=""
   trap '[ "$(readlink "$LOCK" 2>/dev/null)" != "$$" ] || rm -f "${LOCK:?}"; [ -z "$W" ] || rm -rf "${W:?}"' EXIT
 
@@ -519,7 +525,7 @@ project_line() {
 # The reviewers of the project in the current directory, or all of them outside a set-up project.
 project_reviewers() {
   local top
-  top=$(git rev-parse --show-toplevel 2>/dev/null) || { all_reviewers; return 0; }
+  top=$(git rev-parse --show-toplevel 2>/dev/null) || { reviewers_of < /dev/null; return; }
   ( cd "$top" && { project_block || true; } | reviewers_of )
 }
 
@@ -547,7 +553,7 @@ cmd_ready() {
 
   # Each reviewer this project uses is proven with a real question at most twice a day, and again
   # whenever its CLI, its adapter or the reply schema changes.
-  names=$(project_reviewers) || { echo "FIX      the project's Reviewers line is wrong (above)"; names=""; bad=1; }
+  names=$(project_reviewers) || { echo "FIX      no usable reviewer: see the line above"; names=""; bad=1; }
   dir=$(gitpath "$ROOT" baseline-proven 2>/dev/null) || dir=""
   for r in $names; do
     if [ -n "$dir" ] && [ -n "$(find "$dir/$r" -mmin -720 2>/dev/null)" ] && [ "$(cat "$dir/$r")" = "$(signature "$r")" ]; then
@@ -569,6 +575,7 @@ cmd_doctor() {
   local bad=0 r
   printf 'baseline %s at %s\n' "$(version)" "$ROOT"
   "$ROOT/install.sh" --check || bad=1
+  [ -n "$(all_reviewers)" ] || { echo "FIX      no reviewer is installed: $ROOT/reviewers holds no executable adapter"; bad=1; }
   for r in $(all_reviewers); do
     if "$ROOT/reviewers/$r" --version > /dev/null 2>&1; then echo "ok       reviewer $r: $("$ROOT/reviewers/$r" --version 2>&1 | head -n 1)"
     else echo "FIX      reviewer $r: $("$ROOT/reviewers/$r" --version 2>&1 | head -n 1)"; bad=1; fi

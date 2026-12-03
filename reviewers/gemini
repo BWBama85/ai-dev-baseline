@@ -2,8 +2,8 @@
 # Gemini as a reviewer, through the Antigravity CLI.
 #   gemini <prompt-file> <schema-file> <reply-file> <view-dir>   exit 0 with the reply JSON in <reply-file>
 #   gemini --version                                             its CLI's version, or how to install it
-# It cannot write: its shell and file-write tools are denied for this run. A denied tool is
-# refused and the run carries on, where plan mode or an unlisted tool ends it with no reply.
+# It cannot change anything: its shell, file-write and MCP tools are denied for this run. A denied
+# tool is refused and the run carries on, where plan mode or an unlisted tool ends it with no reply.
 command -v agy >/dev/null 2>&1 || { echo "the agy (Antigravity) CLI is not on PATH. Install it and sign in by running agy once."; exit 127; }
 [ "${1:-}" != "--version" ] || exec agy --version
 dir=$(dirname "$3")
@@ -11,7 +11,7 @@ cd "$4" || exit 1
 # agy takes the prompt as one argument, which Linux caps at 128 KiB. A longer prompt is read from its file.
 if [ "$(wc -c < "$1")" -le 100000 ]; then arg=$(cat "$1")
 else arg="Your instructions and the change to review are in the file $1. Read all of it, to the last line, then do what it says."; fi
-agy --settings '{"permissions":{"deny":["command(*)","write_file(*)"]}}' --add-dir "$dir" \
+agy --settings '{"permissions":{"deny":["command(*)","write_file(*)","mcp(*)"]}}' --add-dir "$dir" \
     --output-format json --json-schema "$2" -p "$arg" > "$dir/envelope.json" &
 pid=$!
 # Stopped from outside (a timeout): the CLI is stopped with it, by force if it will not go.

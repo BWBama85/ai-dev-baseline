@@ -51,8 +51,9 @@ looked up now, unless the project's block says otherwise ("Current by default" i
 A change to a live system is reviewed before it is made. Write a change record first: what will
 change and why, the exact commands, the dry-run output, how to undo it, and how you will verify
 it. Keep it as a file in a git repository (the infrastructure repository, or a repository of
-change records kept for that system), take the record through step 5, and only then run it. Add
-the outcome to the record.
+change records kept for that system), take the record through step 5, and only then run it.
+Afterwards add the outcome to the record and take the record through step 5 once more, as a new
+review, before it ships. Reviewing the outcome does not repeat the operation.
 
 ## 4. Check
 
