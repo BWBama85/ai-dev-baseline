@@ -212,9 +212,12 @@ case "$MODE" in
     # Two clones share one hook entry. It is taken out only when the install in place is this
     # clone's: its own link, or v3's hook scripts linked from here.
     if [ "$CLAUDE/baseline" -ef "$ROOT" ] || ours "$CLAUDE/scripts/session-currency.sh"; then
-      prune 0
+      # Settings first: the links are what tell a second attempt that this install is this clone's.
       settings 0
-      say "baseline removed. This clone is untouched: $ROOT"
+      if [ "$PROBLEMS" -eq 0 ]; then
+        prune 0
+        say "baseline removed. This clone is untouched: $ROOT"
+      fi
     else
       prune 0
       say "nothing in $(short "$SETTINGS") was changed: the baseline installed here is not this clone's"

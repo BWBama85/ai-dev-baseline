@@ -682,6 +682,10 @@ t "doctor names each reviewer's CLI"    sh -c 'PATH="$1:$2" "$3" doctor | grep -
 
 # --- uninstall --------------------------------------------------------------------------------
 
+chmod a-w "$S.baseline-backup"
+t "an uninstall that cannot back the settings up fails: exit 1" rc_is 1 "$CLONE/uninstall.sh"
+chmod u+w "$S.baseline-backup"
+t "and leaves its links, so the next attempt knows the install is its own" test -L "$HOME/.claude/baseline"
 t "uninstall exits 0"                  "$CLONE/uninstall.sh"
 t "uninstall removes the links"        not test -e "$HOME/.claude/baseline"
 t "uninstall removes the skills"       not test -e "$HOME/.claude/skills/adopt"

@@ -529,7 +529,7 @@ cmd_review() {
   fi
 
   # Record the round: each reviewer's rulings and new findings, then the count on every dispute.
-  cp "$R/ledger.json" "$R/next.json"
+  cp "$R/ledger.json" "$R/next.json" && jq -e 'type == "array"' "$R/next.json" > /dev/null || die "could not start the record of this round"
   voters=1
   for r in $names; do
     voters=$((voters + 1))
@@ -549,6 +549,7 @@ cmd_review() {
           | .tally = "\($no) of \($voters) say it is not an issue"
           | .status = (if $no >= (($voters / 2 | floor) + 1) then "dismissed" else "upheld" end)
         else . end)' "$R/next.json" > "$R/counted.json" || die "could not count the rulings"
+  jq -e 'type == "array"' "$R/counted.json" > /dev/null || die "the record of this round is not valid; nothing was saved"
   mv "$R/counted.json" "$S/ledger.json" || die "could not save the session"
   echo "$round" > "$S/round"; echo "$snap" > "$S/snap"
 
