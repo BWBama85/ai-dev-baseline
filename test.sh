@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The whole test suite: install, update and review, driven end to end in a throwaway HOME with
-# stub reviewer CLIs. Needs git and jq. Takes seconds. Exit 0 when every line says ok.
+# stub reviewer CLIs. Needs git and jq. Takes a minute or two. Exit 0 when every line says ok.
 
 set -u
 

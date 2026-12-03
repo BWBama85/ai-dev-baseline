@@ -183,4 +183,4 @@ command allowlist or sandbox settings and want them taken out as well, run v3's 
 
 ## Working on the baseline itself
 
-See [AGENTS.md](AGENTS.md). `./test.sh` is the whole test suite and takes about half a minute.
+See [AGENTS.md](AGENTS.md). `./test.sh` is the whole test suite and takes a minute or two.
