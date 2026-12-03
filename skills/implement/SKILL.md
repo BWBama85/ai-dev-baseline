@@ -104,7 +104,8 @@ changed after the pass: commit it and start a new review, as `/peer-review` step
     `~/.claude/baseline/bin/baseline answer <thread-id> <file>`. Then run `baseline pr <number>`
     again, with `--again` when no commit changed. It asks for the new review itself. A finding
     the reviewer raises a second time is fixed, not answered again.
-  - **Exit 2, `FAIL`**: it gave no verdict. Run the command again. Only a cause you cannot act on
+  - **Exit 2, `FAIL`**: it gave no verdict. Run `baseline pr <number>` again, without `--again`:
+    the review it was asked for is still wanted. Only a cause you cannot act on
     (the reviewer is not connected to this repository, a quota) goes to the owner.
 - `Merge: auto` in the project's block (the default): merge once the review has passed, CI has
   passed and the pull request's reviewer has passed, all for the commit `baseline approved`

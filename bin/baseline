@@ -795,7 +795,7 @@ cmd_pr() {
     fi
     [ "$failures" -lt 3 ] || { printf 'baseline pr: FAIL. GitHub refused or could not be reached three times in a row (gh auth status; gh pr view %s).\n' "$n"; return 2; }
     if [ $(( $(date +%s) - start )) -ge "$limit" ]; then
-      printf 'baseline pr: FAIL. %s gave no verdict on commit %s within %ss.\n   Check that it reviews this repository, then run the same command again.\n' "$who" "${head:-?}" "$limit"
+      printf 'baseline pr: FAIL. %s gave no verdict on commit %s within %ss.\n   Check that it reviews this repository, then run: baseline pr %s (without --again: the review has been asked for)\n' "$who" "${head:-?}" "$limit" "$n"
       return 2
     fi
     sleep "$poll"
