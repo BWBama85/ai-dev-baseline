@@ -794,11 +794,13 @@ cmd_pr() {
       failures=$((failures + 1))
     fi
     # What to run next depends on whether the review that --again asks for has been requested yet.
-    next="baseline pr $n"
-    [ "$again" -eq 0 ] || [ "$(sed -n 1p "$note" 2>/dev/null)" = "${head:-}" ] || next="$next --again"
-    [ "$failures" -lt 3 ] || { printf 'baseline pr: FAIL. GitHub refused or could not be reached three times in a row (gh auth status; gh pr view %s).\n   When it can be, run: %s\n' "$n" "$next"; return 2; }
+    # It is printed as the last line, in the spelling that runs with no prompt.
+    # shellcheck disable=SC2088  # the literal tilde is that spelling
+    next="~/.claude/baseline/bin/baseline pr $n"
+    [ "$again" -eq 0 ] || { [ -n "${head:-}" ] && [ "$(sed -n 1p "$note" 2>/dev/null)" = "$head" ]; } || next="$next --again"
+    [ "$failures" -lt 3 ] || { printf 'baseline pr: FAIL. GitHub refused or could not be reached three times in a row (gh auth status; gh pr view %s).\n   When it can be, run the line below.\n%s\n' "$n" "$next"; return 2; }
     if [ $(( $(date +%s) - start )) -ge "$limit" ]; then
-      printf 'baseline pr: FAIL. %s gave no verdict on commit %s within %ss.\n   Check that it reviews this repository, then run: %s\n' "$who" "${head:-?}" "$limit" "$next"
+      printf 'baseline pr: FAIL. %s gave no verdict on commit %s within %ss.\n   Check that it reviews this repository, then run the line below.\n%s\n' "$who" "${head:-?}" "$limit" "$next"
       return 2
     fi
     sleep "$poll"

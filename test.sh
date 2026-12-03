@@ -743,6 +743,8 @@ printf '%s\n' "$src" | jq -r "$filter"
 STUBEOF
 chmod +x "$BIN/gh"
 CODEX_BOT='chatgpt-codex-connector[bot]'
+# shellcheck disable=SC2088  # the command is printed with a literal tilde
+NEXT='~/.claude/baseline/bin/baseline pr 7'
 # comment <file> <login> <commit> <status> <unresolved> [<when>]: one state comment, as Codex writes it
 comment() {
   jq -n --arg who "$2" --arg sha "$3" --arg st "$4" --argjson un "$5" --arg at "${6:-2026-01-01T00:00:00Z}" '
@@ -807,7 +809,7 @@ PR_GRACE=60 t "a state comment from any other account is not a verdict: exit 2" 
 prstubs; comment "$STUB/gh.comments" "$CODEX_BOT" headsha completed true
 t "--again asks for a new review of the same commit, and the old verdict does not count: exit 2" rc_is 2 pr 7 --again
 t "it asked"                            posted 1
-t "and since it did, the next run is without --again" sh -c 'grep -q "run: baseline pr 7$" "$1"' _ "$T/pr.out"
+t "and since it did, the command on its last line has no --again" test "$(tail -n 1 "$T/pr.out")" = "$NEXT"
 comment "$STUB/gh.comments.next" "$CODEX_BOT" headsha completed false 2026-01-03T00:00:00Z
 t "and the new verdict does: exit 0"    pr 7 --again
 t "having asked once more"              posted 2
@@ -844,7 +846,10 @@ t "after three attempts, not at the time limit" has "$T/pr.out" "three times in 
 t "which is three requests"              posted 3
 prstubs; comment "$STUB/gh.comments" "$CODEX_BOT" headsha completed true; touch "$STUB/gh.nopost"
 PR_TIMEOUT=60 t "--again whose request is refused: exit 2" rc_is 2 pr 7 --again
-t "keeps --again in the command to run next" has "$T/pr.out" "run: baseline pr 7 --again"
+t "keeps --again in the command on its last line" test "$(tail -n 1 "$T/pr.out")" = "$NEXT --again"
+prstubs; echo 1 > "$STUB/gh.rc"
+PR_TIMEOUT=60 pr 7 --again
+t "and so does one that never reached GitHub at all" test "$(tail -n 1 "$T/pr.out")" = "$NEXT --again"
 
 prstubs; pull headsha open true
 t "a draft is refused: exit 3"          rc_is 3 pr 7
