@@ -725,7 +725,10 @@ case "$*" in
   "auth status"*) exit "$(cat "$STUB/gh.auth" 2>/dev/null || echo 0)" ;;
   *addPullRequestReviewThreadReply*) src='{}' ;;
   *resolveReviewThread*) src="{\"data\":{\"resolveReviewThread\":{\"thread\":{\"isResolved\":$(cat "$STUB/gh.resolved" 2>/dev/null || echo true)}}}}" ;;
-  *reviewThreads*) [ ! -f "$STUB/gh.nothreads" ] || exit 1; src=$(cat "$STUB/gh.threads") ;;
+  *reviewThreads*)   # gh.nothreads holds how many more lookups fail
+    left=$(cat "$STUB/gh.nothreads" 2>/dev/null || echo 0)
+    [ "$left" -eq 0 ] || { echo $((left - 1)) > "$STUB/gh.nothreads"; exit 1; }
+    src=$(cat "$STUB/gh.threads") ;;
   *issues/*/comments*)
     if [ -n "$post" ]; then
       printf '%s\n' "$post" >> "$STUB/gh.posted"
@@ -812,15 +815,22 @@ prstubs; jq -n --arg who "$CODEX_BOT" '[{user: {login: $who}, updated_at: "2026-
   + ({code_review: {commit_sha: "headsha", has_unresolved_findings: false, status: "completed"},
       security_review: {commit_sha: "headsha", has_unresolved_findings: null, status: "running"}} | tojson) + " -->")}]' > "$STUB/gh.comments"
 t "a second kind of review still running holds the verdict back: exit 2" rc_is 2 pr 7
+prstubs; jq -n --arg who "$CODEX_BOT" '[{user: {login: $who}, updated_at: "2026-01-01T00:00:00Z", body: ("<!-- codex-review-state:v1 "
+  + ({code_review: {commit_sha: "headsha", has_unresolved_findings: false, status: "completed"},
+      security_review: {commit_sha: "headsha", has_unresolved_findings: true, status: null}} | tojson) + " -->")}]' > "$STUB/gh.comments"
+t "a review entry that is only half there is not a pass: exit 2" rc_is 2 pr 7
 prstubs; echo '[{"user":{"login":"chatgpt-codex-connector[bot]"},"updated_at":"2026-01-01T00:00:00Z","body":"codex-review-state:v1 not json -->"}]' > "$STUB/gh.comments"
 t "a state that cannot be read is not a verdict: exit 2" rc_is 2 pr 7
 
 # The request and the state comment can carry the same second: that is still the old verdict.
 prstubs; comment "$STUB/gh.comments" "$CODEX_BOT" headsha completed true 2026-01-02T00:00:00Z
 t "a verdict stamped the very second it was asked again is the old one: exit 2" rc_is 2 pr 7 --again
-prstubs; comment "$STUB/gh.comments" "$CODEX_BOT" headsha completed true; touch "$STUB/gh.nothreads"
-t "findings whose threads cannot be listed: exit 1" rc_is 1 pr 7
-t "and it says they could not be listed" has "$T/pr.out" "could not be listed just now"
+prstubs; comment "$STUB/gh.comments" "$CODEX_BOT" headsha completed true; echo 1 > "$STUB/gh.nothreads"
+jq -n '{data: {repository: {pullRequest: {reviewThreads: {nodes: [{id: "T_open", isResolved: false, path: "app.txt", line: 2, comments: {nodes: [{author: {login: "chatgpt-codex-connector"}, body: "counts wrong"}]}}]}}}}}' > "$STUB/gh.threads"
+PR_TIMEOUT=60 t "findings whose threads cannot be listed at first are listed on the next try: exit 1" rc_is 1 pr 7
+t "with the thread"                      has "$T/pr.out" "T_open  app.txt:2"
+prstubs; comment "$STUB/gh.comments" "$CODEX_BOT" headsha completed true; echo 9 > "$STUB/gh.nothreads"
+PR_TIMEOUT=60 t "and when they never can be, that is a failure to reach GitHub: exit 2" rc_is 2 pr 7
 prstubs; comment "$STUB/gh.comments" "$CODEX_BOT" oldsha completed false; touch "$STUB/gh.nopost"
 PR_TIMEOUT=60 t "a request for review that GitHub refuses: exit 2" rc_is 2 pr 7
 t "after three attempts, not at the time limit" has "$T/pr.out" "three times in a row"
@@ -837,9 +847,9 @@ t "and it says so"                      has "$T/pr.out" "three times in a row"
 t "no number: exit 3"                   rc_is 3 pr
 t "something that is not a number: exit 3" rc_is 3 pr seven
 
-# The default branch's block decides, so a change cannot switch its own reviewer off.
+# The default branch's block decides, so a change cannot switch its own reviewer off. A repository
+# that was never cloned has no origin/HEAD, and origin/main then stands for it.
 git -C "$PRP" update-ref refs/remotes/origin/main work
-git -C "$PRP" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
 sed -i.bak 's/^- PR review: Codex/- PR review: none/' "$PRP/AGENTS.md"; rm -f "$PRP/AGENTS.md.bak"
 prstubs; comment "$STUB/gh.comments" "$CODEX_BOT" headsha completed true; echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]}}}}}' > "$STUB/gh.threads"
 t "a change that removes the line is still held to the reviewer: exit 1" rc_is 1 pr 7
@@ -850,7 +860,7 @@ git -C "$PRP" update-ref refs/remotes/origin/main work
 t "a reviewer nobody knows: exit 3"     rc_is 3 pr 7
 ( cd "$PRP" && PATH="$BIN:$SYS" "$BASELINE" ready ) > "$T/ready.out" 2>&1
 t "and ready names it"                  has "$T/ready.out" "names no reviewer there is"
-git -C "$PRP" update-ref -d refs/remotes/origin/HEAD
+git -C "$PRP" update-ref -d refs/remotes/origin/HEAD; git -C "$PRP" update-ref -d refs/remotes/origin/main
 sed -i.bak 's/^- PR review: copilot/- PR review: codex/' "$PRP/AGENTS.md"; rm -f "$PRP/AGENTS.md.bak"
 
 # The change that adds the line: the default branch has a block, without it.
@@ -865,7 +875,7 @@ t "where the default branch's block has no such line yet, the working tree's lin
 mkdir -p "$PRP/sub"; echo 1 > "$STUB/gh.auth"
 ( cd "$PRP/sub" && PATH="$BIN:$SYS" "$BASELINE" ready ) > "$T/ready.out" 2>&1
 t "ready finds the reviewer from a subdirectory too" has "$T/ready.out" "the gh CLI is missing or not signed in"
-git -C "$PRP" update-ref -d refs/remotes/origin/HEAD
+git -C "$PRP" update-ref -d refs/remotes/origin/HEAD; git -C "$PRP" update-ref -d refs/remotes/origin/main
 git -C "$PRP" commit -q -am "the line is there again"
 
 answer() { ( cd "$PRP" && PATH="$BIN:$SYS" "$BASELINE" answer "$@" ) > "$T/answer.out" 2>&1; }

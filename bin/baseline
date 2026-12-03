@@ -665,9 +665,13 @@ pr_reviewer_of() {
 # default branch decides when it has one, so that a change cannot switch off its own reviewer.
 # Where that block has no such line yet (the change that adds it), the working tree's block does.
 project_pr_reviewer() {
-  local top ref line
+  local top ref line cand
   top=$(git rev-parse --show-toplevel 2>/dev/null) || return 0
   ref=$(git -C "$top" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null) || ref=""
+  # A repository that was not cloned has no origin/HEAD; its default branch is then looked for by name.
+  for cand in origin/main origin/master; do
+    [ -n "$ref" ] || ! git -C "$top" rev-parse --verify --quiet "$cand^{commit}" > /dev/null || ref=$cand
+  done
   line=$(cd "$top" && { { [ -n "$ref" ] && project_block "$ref" | grep -m 1 '^- PR review:'; } ||
                         project_block | grep -m 1 '^- PR review:'; }) || line=""
   printf '%s\n' "$line" | pr_reviewer_of
@@ -692,10 +696,11 @@ codex_state() {
   printf '%s\n' "$raw" | tail -n 1 | jq -R -r --arg head "$2" '
     split("\t") as $f
     | ($f[1] // "" | try fromjson catch null) as $j
-    | (if ($j | type) == "object" then [$j[] | select(type == "object" and .status != null)] else [] end) as $r
+    # A kind of review Codex is not running here is all nulls. Anything else has to read in full.
+    | (if ($j | type) == "object" then [$j[] | select(type != "object" or ([.[]] | any(. != null)))] else [] end) as $r
     | "\($f[0]) " + (
         if ($r | length) == 0 then "running"
-        elif ([$r[] | .status == "completed"] | all | not) then "running"
+        elif ([$r[] | type == "object" and .status == "completed"] | all | not) then "running"
         elif ([$r[] | .commit_sha == $head] | all | not) then "stale"
         elif ([$r[] | .has_unresolved_findings == false] | all) then "pass"
         elif ([$r[] | .has_unresolved_findings == true] | any) then "findings"
@@ -765,19 +770,21 @@ cmd_pr() {
         fi
         st=running
       fi
-      [ "$ok" -eq 0 ] || failures=0
       case "$st" in
         pass)
           printf 'baseline pr: PASS. %s passed commit %s of pull request %s.\n' "$who" "$head" "$n"; return 0 ;;
         findings)
-          printf 'baseline pr: pull request %s, commit %s\n\n== %s: FINDINGS\n' "$n" "$head" "$who"
-          if ! threads=$(codex_threads "$n" 2>/dev/null); then
-            printf '   Its review threads could not be listed just now. Read them on the pull request (gh pr view %s --comments), or run this again.\n' "$n"
-          elif [ -n "$threads" ]; then printf '%s\n' "$threads"
-          else printf '   No open review thread carries them: read its newest comment on the pull request (gh pr view %s --comments).\n' "$n"; fi
-          printf '\n== result: FAIL\n   Fix a finding and take the fix through the review again, or reply to it and resolve it with\n   baseline answer <thread-id> <reply-file>. Then run baseline pr %s again, with --again if no commit changed.\n' "$n"
-          return 1 ;;
+          # The findings are only a result once they can be shown; a lookup that fails is tried again.
+          if threads=$(codex_threads "$n" 2>/dev/null); then
+            printf 'baseline pr: pull request %s, commit %s\n\n== %s: FINDINGS\n' "$n" "$head" "$who"
+            if [ -n "$threads" ]; then printf '%s\n' "$threads"
+            else printf '   No open review thread carries them: read its newest comment on the pull request (gh pr view %s --comments).\n' "$n"; fi
+            printf '\n== result: FAIL\n   Fix a finding and take the fix through the review again, or reply to it and resolve it with\n   baseline answer <thread-id> <reply-file>. Then run baseline pr %s again, with --again if no commit changed.\n' "$n"
+            return 1
+          fi
+          ok=0; failures=$((failures + 1)) ;;
       esac
+      [ "$ok" -eq 0 ] || failures=0
     else
       failures=$((failures + 1))
     fi
