@@ -104,10 +104,8 @@ changed after the pass: commit it and start a new review, as `/peer-review` step
     `~/.claude/baseline/bin/baseline answer <thread-id> <file>`. Then run `baseline pr <number>`
     again, with `--again` when no commit changed. It asks for the new review itself. A finding
     the reviewer raises a second time is fixed, not answered again.
-  - **Exit 2, `FAIL`**: it gave no verdict, and its message says which of two things happened.
-    The wait ran out: run `baseline pr <number>` again without `--again`, since the review has
-    been asked for. GitHub refused or could not be reached: run the same command again, with
-    `--again` if you gave it. Only a cause you cannot act on
+  - **Exit 2, `FAIL`**: it gave no verdict. Its last line is the command to run next; run that,
+    exactly. Only a cause you cannot act on
     (the reviewer is not connected to this repository, a quota) goes to the owner.
 - `Merge: auto` in the project's block (the default): merge once the review has passed, CI has
   passed and the pull request's reviewer has passed, all for the commit `baseline approved`
