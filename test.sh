@@ -345,6 +345,11 @@ t "the commit of exactly what passed is approved" approved
 echo "one more line" >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "an edit after the pass"
 t "a commit that differs from what passed is not: exit 1" rc_is 1 approved
 t "and it says to review again"         has "$T/approved.out" "Run a new review"
+git -C "$PROJ" reset -q --hard HEAD~1
+t "back on the passed commit it is approved again" approved
+finding "a second look found this" > "$STUB/codex.reply"; review --task "$T/task"
+t "but not while a newer review of it has findings open: exit 1" rc_is 1 approved
+t "and it says a newer review is in progress" has "$T/approved.out" "a newer review is in progress"
 
 fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
 echo "R1-codex-1: the task asks for exactly this" > "$T/disputes"
@@ -575,6 +580,15 @@ git -C "$SOLO" rm -q -f CLAUDE.md; ready
 t "and so does a block with no CLAUDE.md at all" has "$T/ready.out" "NOT SET UP as this release expects"
 ln -s AGENTS.md "$SOLO/CLAUDE.md"; ready
 t "a CLAUDE.md that is a link to AGENTS.md is set up" has "$T/ready.out" "solo: set up"
+
+LINKED="$T/linked"; project "$LINKED" "codex"
+mkdir "$LINKED/docs"; git -C "$LINKED" mv AGENTS.md docs/instructions.md; rm "$LINKED/CLAUDE.md"
+ln -s docs/instructions.md "$LINKED/AGENTS.md"; ln -s docs/instructions.md "$LINKED/CLAUDE.md"
+git -C "$LINKED" add -A; git -C "$LINKED" commit -q -m "one instructions file, two links"; echo three >> "$LINKED/app.txt"
+PROJ=$LINKED; stubs
+t "a block reached through a tracked symlink is used by a review" review --task "$T/task" --base HEAD
+t "its reviewers line is honoured"      not test -e "$STUB/agy.prompt"
+t "and its lessons reach the reviewer"  has "$STUB/codex.prompt" "Project-lesson-marker"
 PROJ=$PROJ_KEEP
 jq '.permissions.defaultMode = "default"' "$S" > "$T/settings.tmp" && cat "$T/settings.tmp" > "$S"
 t "ready refuses a permission mode that can prompt: exit 1" rc_is 1 ready

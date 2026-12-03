@@ -76,15 +76,23 @@ Keep going until `PASS`. Do not stop to ask the owner, and never ship with a fin
 
 ## 4. Ship exactly what passed
 
-`PASS` is for one tree, which it names. Commit what was reviewed, then check:
+`PASS` is for one tree, which it names, and it closes the review.
+
+First look at what `PASS` printed under "dropped by majority". A finding dropped in this last
+round has not had its lesson considered yet: if it warrants a `Review:` lesson by the rule in
+step 3, add the line and commit it. That changes the tree, so start a new review, as below.
+
+Then commit what was reviewed and check:
 
 ```bash
 ~/.claude/baseline/bin/baseline approved
 ```
 
-Exit 0: the commit checked out is exactly what the reviewers passed. Any other answer means the
-content changed after the pass, by a single line or a staged leftover: commit it and run another
-round. Nothing is pushed or merged before `approved` exits 0.
+Exit 0: the commit it names is exactly what the reviewers passed. Any other answer means the
+content changed after the pass, by a lesson line, a single edit or a staged leftover. Commit it
+and start a **new** review from step 2: with `--task` again, and with `--base` if the first one
+used it. A closed review has no later rounds. Nothing is pushed or merged before `approved`
+exits 0, and what is merged is the commit it named.
 
 ## 5. Report
 

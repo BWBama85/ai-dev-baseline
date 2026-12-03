@@ -75,8 +75,8 @@ It ends only on `PASS`, and `PASS` is for one exact tree. What you ship is that 
 ~/.claude/baseline/bin/baseline approved
 ```
 
-Exit 0 says the commit checked out is exactly what the reviewers passed. Anything else means
-something changed afterwards: commit it and run another round.
+Exit 0 names the commit that is exactly what the reviewers passed. Anything else means something
+changed after the pass: commit it and start a new review, as `/peer-review` step 4 says.
 
 ## 6. Ship
 
@@ -88,7 +88,10 @@ something changed afterwards: commit it and run another round.
 - If the project has CI, wait for its result. Red is diagnosed and fixed, and a fix goes back
   through step 5.
 - `Merge: auto` in the project's block (the default): merge once the review has passed and CI has
-  passed. `gh pr merge --auto --squash` does both waits for you where the host supports it.
+  passed, and only the commit `baseline approved` named. On GitHub that is
+  `gh pr merge --auto --squash --match-head-commit <that commit>`, which refuses if anyone has
+  pushed to the branch since. On another host, compare the pull request's head with that commit
+  yourself before merging. If the head has moved, the new head is reviewed first.
   `Merge: manual`: stop with the pull request ready.
 - With no remote: leave the commits on the branch and say so.
 

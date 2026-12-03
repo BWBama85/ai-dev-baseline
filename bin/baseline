@@ -42,8 +42,12 @@ all_reviewers() { local f; for f in "$ROOT"/reviewers/*; do [ -x "$f" ] && print
 project_block() {
   local f text
   for f in AGENTS.md CLAUDE.md; do
-    if [ -n "${1:-}" ]; then text=$(git show "$1:$f" 2>/dev/null) || continue
-    else text=$(cat "$f" 2>/dev/null) || continue; fi
+    if [ -z "${1:-}" ]; then text=$(cat "$f" 2>/dev/null) || continue
+    else
+      text=$(git show "$1:$f" 2>/dev/null) || continue
+      # A tracked symlink holds the path it points to: read that file from the same commit.
+      case "$(git ls-tree "$1" -- "$f")" in 120000*) text=$(git show "$1:$text" 2>/dev/null) || continue ;; esac
+    fi
     case "$text" in *baseline:start*) printf '%s\n' "$text" | sed -n '/baseline:start/,/baseline:end/p'; return 0 ;; esac
   done
   return 1
@@ -526,6 +530,7 @@ cmd_approved() {
   last=$(gitpath "$top" baseline-review.last) || die "cannot find the git directory"
   want=$(cat "$last/tree" 2>/dev/null) || want=""
   have=$(git -C "$top" rev-parse --verify --quiet 'HEAD^{tree}') || have=""
+  if [ -d "${last%.last}" ]; then echo "NOT APPROVED: a newer review is in progress here and has not passed"; return 1; fi
   if [ -z "$want" ]; then echo "NOT APPROVED: no review has passed in this worktree"; return 1; fi
   if [ -n "$(git -C "$top" status --porcelain --untracked-files=no)" ]; then
     echo "NOT APPROVED: there are uncommitted changes. Commit what was reviewed, then ask again."; return 1
@@ -533,7 +538,7 @@ cmd_approved() {
   if [ "$want" != "$have" ]; then
     echo "NOT APPROVED: the commit here is not the content the reviewers passed (its tree is $have, they passed $want). Run a new review."; return 1
   fi
-  echo "APPROVED: this commit is exactly what the reviewers passed ($want)"
+  echo "APPROVED: commit $(git -C "$top" rev-parse HEAD) is exactly what the reviewers passed (tree $want)"
 }
 
 # --- ready and doctor -------------------------------------------------------------------------
