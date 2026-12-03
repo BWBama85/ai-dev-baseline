@@ -20,7 +20,9 @@ Run this first, exactly as written, with nothing else in the call:
 - A `RELOAD` line: the baseline was just updated. Read this file again from the top.
 - Exit 1: each `FIX` line names what is wrong and what to run. Fix it and run `ready` again.
   Work starts only after it prints `READY`.
-- `NOT SET UP`: follow `/adopt` first, as its own branch and pull request, then come back here.
+- `NOT SET UP`: follow `/adopt` first, as its own change, and see it landed on the default branch
+  (its step 5) before you branch for this task. The task is built on a project that has its
+  check, its reviewers and its lessons in place.
 
 ## 1. Understand
 

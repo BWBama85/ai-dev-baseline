@@ -52,6 +52,7 @@ reviewers_of() {
   local line names r out="" all
   all=" $(all_reviewers)"
   line=$(grep -m 1 '^- Reviewers:' || true)
+  [ "$all" != " " ] || die "no reviewer is installed: $ROOT/reviewers holds no executable adapter"
   [ -n "$line" ] || { all_reviewers; return 0; }
   names=$(printf '%s\n' "${line#- Reviewers:}" | tr 'A-Z,' 'a-z ')
   for r in $names; do
@@ -144,12 +145,14 @@ reply_problem() {
       | if type != "object" then "its reply is not a JSON object"
         elif (.verdict != "PASS" and .verdict != "FINDINGS") then "its reply has no verdict"
         elif (.findings | type) != "array" or (.rulings | type) != "array" then "its reply lacks the findings or rulings list"
-        elif ([.findings[] | type == "object" and (.file | type) == "string" and (.line | type) == "number"
+        elif (keys != ["findings", "rulings", "verdict"]) then "its reply has a field the schema does not allow"
+        elif ([.findings[] | type == "object" and keys == ["file", "fix", "line", "problem"] and (.file | type) == "string"
+                 and (.line | type) == "number" and (.line | floor) == .line
                  and (.problem | type) == "string" and (.fix | type) == "string"] | all | not)
-          then "a finding lacks its file, line, problem or fix"
-        elif ([.rulings[] | type == "object" and (.id | type) == "string" and (.reason | type) == "string"
-                 and (.ruling == "ISSUE" or .ruling == "NOT_AN_ISSUE")] | all | not)
-          then "a ruling lacks its reason, or is not ISSUE or NOT_AN_ISSUE"
+          then "a finding is not exactly a file, a whole-number line, a problem and a fix"
+        elif ([.rulings[] | type == "object" and keys == ["id", "reason", "ruling"] and (.id | type) == "string"
+                 and (.reason | type) == "string" and (.ruling == "ISSUE" or .ruling == "NOT_AN_ISSUE")] | all | not)
+          then "a ruling is not exactly an id, a reason and ISSUE or NOT_AN_ISSUE"
         elif (([.rulings[].id] - ($must | split(" "))) | length) > 0 then "it ruled on a finding that is not disputed"
         elif .verdict == "PASS" and (.findings | length) > 0 then "it said PASS and listed findings"
         elif .verdict == "FINDINGS" and (.findings | length) == 0 then "it said FINDINGS and listed none"
@@ -175,7 +178,8 @@ ask() {
     rc=0
     bounded "$log" "$ROOT/reviewers/$name" "$prompt" "$SCHEMA" "$reply" "$VIEW" || rc=$?
     if [ "$rc" -eq 143 ] || [ "$rc" -eq 137 ]; then why="it did not answer within ${TIMEOUT}s"
-    elif [ "$rc" -ne 0 ]; then why="its command exited $rc: $(tail -n 1 "$log" 2>/dev/null | cut -c 1-300)"
+    elif [ "$rc" -eq 127 ]; then why="its CLI is not installed (run: baseline doctor)"
+    elif [ "$rc" -ne 0 ]; then why="its command exited $rc (its own output is in the log)"
     else why=$(reply_problem "$reply" "$must"); fi
     [ -n "$why" ] || { rm -f "$dir/failed"; return 0; }
     printf 'attempt %s: %s\n' "$try" "$why" >> "$log"
@@ -229,6 +233,7 @@ probe_all() {
       [ -z "$dir" ] || { mkdir -p "$dir" && signature "$r" > "$dir/$r"; }
     else
       grep -q "^FIX      reviewer $r:" "$out" || echo "FIX      reviewer $r: its probe did not finish"
+      [ -z "$dir" ] || rm -f "$dir/$r"
       bad=1
     fi
   done
@@ -237,6 +242,25 @@ probe_all() {
 }
 
 # --- review ---------------------------------------------------------------------------------
+
+# Take $LOCK for this process, or fail. The lock is a symlink whose target is the owner's process
+# id, so it exists already owned. A lock whose owner is gone is replaced, and only one contender
+# may do that at a time: whoever holds $LOCK.reclaim, having checked that the dead owner is still
+# the one named.
+take_lock() {
+  local pid rc=1
+  ln -s $$ "$LOCK" 2>/dev/null && return 0
+  pid=$(readlink "$LOCK" 2>/dev/null) || return 1
+  case "$pid" in ''|*[!0-9]*) return 1 ;; esac
+  ! kill -0 "$pid" 2>/dev/null || return 1
+  ln -s $$ "$LOCK.reclaim" 2>/dev/null || return 1
+  if [ "$(readlink "$LOCK" 2>/dev/null)" = "$pid" ]; then
+    rm -f "${LOCK:?}"
+    ln -s $$ "$LOCK" 2>/dev/null && rc=0
+  fi
+  rm -f "${LOCK:?}.reclaim"
+  return "$rc"
+}
 
 # One commit object holding the tracked tree as it is now.
 snapshot() {
@@ -274,17 +298,10 @@ cmd_review() {
   case "$S" in */baseline-review) ;; *) die "unexpected session path $S" ;; esac
 
   # One review at a time in a worktree. A lock left by a process that is gone is taken over.
-  # The lock is a symlink whose target is the owner's process id, so it appears already owned.
   LOCK="$S.lock"
-  if ! ln -s $$ "$LOCK" 2>/dev/null; then
-    pid=$(readlink "$LOCK" 2>/dev/null) || pid=""
-    case "$pid" in *[!0-9]*) pid="" ;; esac
-    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then die "a review is already running in this worktree (process $pid)"; fi
-    rm -rf "${LOCK:?}"
-    ln -s $$ "$LOCK" 2>/dev/null || die "another review has just started in this worktree"
-  fi
+  take_lock || die "a review is already running in this worktree (process $(readlink "$LOCK" 2>/dev/null))"
   W=""
-  trap 'rm -f "${LOCK:?}"; [ -z "$W" ] || rm -rf "${W:?}"' EXIT
+  trap '[ "$(readlink "$LOCK" 2>/dev/null)" != "$$" ] || rm -f "${LOCK:?}"; [ -z "$W" ] || rm -rf "${W:?}"' EXIT
 
   branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || branch="(detached)"
   if [ -d "$S" ] && { [ "$restart" -eq 1 ] || [ "$(cat "$S/branch" 2>/dev/null)" != "$branch" ]; }; then rm -rf "$S"; fi
@@ -506,8 +523,20 @@ project_reviewers() {
   ( cd "$top" && { project_block || true; } | reviewers_of )
 }
 
+# The permission mode Claude Code is configured to start in. A command cannot see the mode of the
+# session that runs it, so this is the configured default, which a new session takes.
+mode_line() {
+  local mode
+  mode=$(jq -r '.permissions.defaultMode // "default"' "$HOME/.claude/settings.json" 2>/dev/null) || mode="unknown"
+  case "$mode" in
+    auto|bypassPermissions) echo "ok       Claude Code starts in $mode mode" ;;
+    *) echo "FIX      Claude Code is configured to start in '$mode' mode, in which a project's own commands (its check, git, the host's CLI) can stop a run at a permission prompt. This one is the owner's to change: set permissions.defaultMode to \"auto\" in ~/.claude/settings.json and start Claude Code again. A session that is already running keeps the mode it started in."
+       return 1 ;;
+  esac
+}
+
 cmd_ready() {
-  local out rc=0 bad=0 dir r names todo="" mode
+  local out rc=0 bad=0 dir r names todo=""
   out=$(cmd_update 2>&1) || rc=$?
   printf '%s\n' "$out"
   case "$out" in *"updated to"*)
@@ -530,11 +559,7 @@ cmd_ready() {
   # shellcheck disable=SC2086  # one word per reviewer
   [ -z "$todo" ] || probe_all $todo || bad=1
 
-  mode=$(jq -r '.permissions.defaultMode // "default"' "$HOME/.claude/settings.json" 2>/dev/null) || mode="unknown"
-  case "$mode" in auto|bypassPermissions) ;; *)
-    echo "FIX      Claude Code's default permission mode is '$mode', so a project's own commands (its check, git, the host's CLI) can stop a run at a permission prompt. Set permissions.defaultMode to \"auto\" in ~/.claude/settings.json."
-    bad=1 ;;
-  esac
+  mode_line || bad=1
   project_line
   if [ "$bad" -eq 0 ]; then echo "READY"; else echo "NOT READY: fix each FIX line above, then run baseline ready again"; fi
   return "$bad"
@@ -552,6 +577,7 @@ cmd_doctor() {
     # shellcheck disable=SC2046  # one word per reviewer
     probe_all $(all_reviewers) || bad=1
   fi
+  mode_line || bad=1
   project_line
   return "$bad"
 }

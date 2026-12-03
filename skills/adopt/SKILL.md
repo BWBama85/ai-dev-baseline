@@ -16,9 +16,10 @@ carries nothing else. Do this without asking; it lands as a pull request like an
 - What the project is: language and tooling, or the system it manages.
 - How a change is verified today: test and lint commands, build scripts, CI, or by hand.
 - Whether it is a git repository with a remote. If it is not a repository, run `git init`. If it
-  has no commit yet, whoever initialised it, make one empty first commit on its default branch
-  (`git commit --allow-empty -m "Start"`). Then work on a branch from there, so that a review has
-  a base to compare against.
+  has no commit yet, whoever initialised it, give its default branch an empty first commit that
+  leaves anything already staged exactly as it is:
+  `git update-ref HEAD "$(git commit-tree "$(git mktree < /dev/null)" -m Start)"`.
+  Then work on a branch from there, so that a review has a base to compare against.
 - Whether a baseline block already exists (in `AGENTS.md`, or `CLAUDE.md` from an older setup).
   If it does, this is a refresh: change only what is out of date, and keep its lessons.
 - Leftovers from baseline v3: `agents.toml`, `.ai-dev-baseline/`,
@@ -78,5 +79,9 @@ finish the rest, and tell the owner; that uninstaller is theirs to run.
 
 - Run the check once. If it fails before you changed any code, report that; it is not yours to
   fix here.
-- Commit on a branch, take it through `/peer-review`, and open a pull request when there is a
-  remote. Report what was added, what was removed, and anything left for a person.
+- Commit on a branch and take it through `/peer-review`.
+- Land it before any other work starts from the default branch. With a remote: open a pull
+  request, and with `Merge: auto` merge it once the review and CI have passed. With `Merge:
+  manual`, stop there and say that the adoption is waiting for the owner to merge it. With no
+  remote: fast-forward the default branch to the reviewed adoption commit.
+- Report what was added, what was removed, and anything left for a person.

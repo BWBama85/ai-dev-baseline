@@ -212,6 +212,7 @@ echo "$dir" > "$STUB/codex.viewpath"
 [ ! -f "$STUB/codex.sleep" ] || exec sleep "$(cat "$STUB/codex.sleep")"
 [ ! -f "$STUB/codex.deaf" ] || { trap "" TERM; sleep "$(cat "$STUB/codex.deaf")"; }
 [ ! -f "$STUB/codex.slow" ] || sleep "$(cat "$STUB/codex.slow")"
+[ ! -f "$STUB/codex.stderr" ] || cat "$STUB/codex.stderr" >&2
 [ ! -f "$STUB/codex.edit" ] || echo edited >> "$(cat "$STUB/codex.edit")"
 [ ! -f "$STUB/codex.writes" ] || echo hi > "$dir/probe-written.txt"
 if [ -f "$STUB/codex.reply.$n" ]; then cat "$STUB/codex.reply.$n" > "$out"
@@ -388,12 +389,23 @@ fresh; printf '{"verdict":"FINDINGS","findings":[{"file":"a","problem":"p","fix"
 t "a finding with no line is refused: exit 2" rc_is 2 review --task "$T/task"
 fresh; ruling R1-codex-1 NOT_AN_ISSUE > "$STUB/codex.reply"
 t "a ruling on something that is not disputed is refused: exit 2" rc_is 2 review --task "$T/task"
+fresh; printf '{"verdict":"FINDINGS","findings":[{"file":"a","line":1.5,"problem":"p","fix":"f"}],"rulings":[]}' > "$STUB/codex.reply"
+t "a line number that is not whole is refused: exit 2" rc_is 2 review --task "$T/task"
+fresh; printf '{"verdict":"PASS","findings":[],"rulings":[],"note":"extra"}' > "$STUB/codex.reply"
+t "a field the schema does not allow is refused: exit 2" rc_is 2 review --task "$T/task"
+unset BASELINE_REVIEW_ATTEMPTS
+fresh; echo 7 > "$STUB/codex.rc"; echo "Authorization: Bearer SECRET-TOKEN-123" > "$STUB/codex.stderr"
+t "a reviewer CLI that fails with a secret in its output: exit 2" rc_is 2 review --task "$T/task"
+t "the secret is not shown"             not has "$T/review.out" "SECRET-TOKEN-123"
+t "and is not sent back in the retry prompt" not has "$STUB/codex.prompt" "SECRET-TOKEN-123"
+t "it is only in that reviewer's log"   has "$PROJ/.git/baseline-review/r1/codex/log" "SECRET-TOKEN-123"
+export BASELINE_REVIEW_ATTEMPTS=1
 fresh; echo 7 > "$STUB/codex.rc"
 t "a reviewer CLI that fails: exit 2"   rc_is 2 review --task "$T/task"
 t "and the exit code is named"          has "$T/review.out" "its command exited 7"
 fresh
 REVIEW_PATH="$T/bin-codex:$SYS" t "a reviewer that is not installed: exit 2" rc_is 2 review --task "$T/task"
-t "and how to install it is named"      has "$T/review.out" "the agy (Antigravity) CLI is not on PATH"
+t "and it says the CLI is not installed" has "$T/review.out" "gemini could not answer, after every attempt: its CLI is not installed"
 fresh; echo 5 > "$STUB/codex.sleep"
 BASELINE_REVIEW_TIMEOUT=1 t "a reviewer that hangs: exit 2" rc_is 2 review --task "$T/task"
 t "and the timeout is named"            has "$T/review.out" "did not answer within 1s"
@@ -429,6 +441,18 @@ t "and the first one finishes"          has "$T/review.out" "== result: PASS"
 fresh; ln -s 999999 "$PROJ/.git/baseline-review.lock"
 t "a lock left by a process that is gone is taken over" review --task "$T/task"
 t "and released at the end"             not test -L "$PROJ/.git/baseline-review.lock"
+fresh; ln -s 999999 "$PROJ/.git/baseline-review.lock"; echo 2 > "$STUB/codex.slow"
+( cd "$PROJ" && PATH="$BIN:$SYS" "$BASELINE" review --task "$T/task" > "$T/race1.out" 2>&1; echo $? > "$T/race1.rc" ) &
+( cd "$PROJ" && PATH="$BIN:$SYS" "$BASELINE" review --task "$T/task" > "$T/race2.out" 2>&1; echo $? > "$T/race2.rc" ) &
+wait
+t "two reviews that find the same dead lock: exactly one runs" test "$(cat "$T/race1.rc" "$T/race2.rc" | sort | tr '\n' ' ')" = "0 3 "
+
+chmod -x "$CLONE"/reviewers/*
+BAD="$T/noline"; mkdir -p "$BAD"; git -C "$BAD" init -q -b main; echo one > "$BAD/a.txt"; git -C "$BAD" add -A; git -C "$BAD" commit -q -m first; echo two >> "$BAD/a.txt"
+PROJ_SAVE=$PROJ; PROJ=$BAD; stubs
+t "with no reviewer installed a review cannot pass: exit 3" rc_is 3 review --task "$T/task" --base HEAD
+t "and it says so"                      has "$T/review.out" "no reviewer is installed"
+chmod +x "$CLONE"/reviewers/*; PROJ=$PROJ_SAVE
 
 fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
 git -C "$PROJ" switch -q -c left; echo left >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am left
@@ -499,6 +523,12 @@ stubs; echo "codex-stub 3" > "$STUB/codex.version"; : > "$STUB/codex.writes"
 t "a reviewer that can write is a fault: exit 1" rc_is 1 ready
 t "and it is named"                     has "$T/ready.out" "reviewer codex: it wrote a file when asked to"
 t "and ready says NOT READY"            has "$T/ready.out" "NOT READY"
+stubs; echo "codex-stub 3" > "$STUB/codex.version"; ready
+t "that reviewer is proven again once it is sound" has "$T/ready.out" "reviewer codex: answers"
+stubs; echo "codex-stub 3" > "$STUB/codex.version"; : > "$STUB/codex.writes"
+( cd "$PROJ" && PATH="$BIN:$SYS" "$BASELINE" doctor --probe ) > /dev/null 2>&1
+stubs; echo "codex-stub 3" > "$STUB/codex.version"; ready
+t "a failed probe forgets the earlier success, so ready asks again" asked
 stubs; echo "agy-stub 2" > "$STUB/agy.version"; echo 7 > "$STUB/agy.rc"
 BASELINE_REVIEW_ATTEMPTS=1 t "a reviewer that cannot answer is a fault: exit 1" rc_is 1 ready
 t "and it is named too"                 has "$T/ready.out" "FIX      reviewer gemini:"
@@ -512,7 +542,7 @@ t "a directory that is not a repository is not set up either" has "$T/ready.out"
 PROJ=$PROJ_KEEP
 jq '.permissions.defaultMode = "default"' "$S" > "$T/settings.tmp" && cat "$T/settings.tmp" > "$S"
 t "ready refuses a permission mode that can prompt: exit 1" rc_is 1 ready
-t "and says how to fix it"              has "$T/ready.out" 'Set permissions.defaultMode to "auto"'
+t "and says it is the owner's to change" has "$T/ready.out" "This one is the owner's to change"
 jq '.permissions.defaultMode = "auto"' "$S" > "$T/settings.tmp" && cat "$T/settings.tmp" > "$S"
 git -C "$CLONE" checkout -q --detach v4.0.4
 git -C "$CLONE" remote set-url origin "$T/nowhere.git"

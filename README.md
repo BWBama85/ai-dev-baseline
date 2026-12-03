@@ -78,6 +78,10 @@ cd ~/Code/ai-dev-baseline
 ~/.claude/baseline/bin/baseline doctor --probe
 ```
 
+`doctor` also checks that Claude Code is configured to start in auto mode
+(`"permissions": {"defaultMode": "auto"}` in `~/.claude/settings.json`). The installer does not
+change that setting for you: how much Claude may do unasked is your decision.
+
 A file of yours at a path the installer wants is reported and left alone. `./uninstall.sh` removes
 exactly what was added.
 
