@@ -320,6 +320,11 @@ t "and is removed afterwards"           not test -e "$(cat "$STUB/codex.viewpath
 t "gemini is shown only its own directory" sh -c 'grep -A1 -- "--add-dir" "$1" | tail -n 1 | grep -q "/gemini$"' _ "$STUB/agy.args"
 t "each reply is kept with the session" test -s "$PROJ/.git/baseline-review.last/r1/codex/reply.json"
 
+PROVEN="$CLONE/.git/baseline-proven"
+t "a review proves its reviewers first" test -s "$PROVEN/codex" -a -s "$PROVEN/gemini"
+fresh; rm -f "$PROVEN/gemini"; review --task "$T/task"
+t "and proves again one whose proof is missing, whatever ready looked at" test -s "$PROVEN/gemini"
+
 fresh
 t "the first round needs a task: exit 3" rc_is 3 review
 t "a directory is not a task file: exit 3" rc_is 3 review --task "$T"
@@ -437,7 +442,8 @@ t "a reviewer CLI that fails: exit 2"   rc_is 2 review --task "$T/task"
 t "and the exit code is named"          has "$T/review.out" "its command exited 7"
 fresh
 REVIEW_PATH="$T/bin-codex:$SYS" t "a reviewer that is not installed: exit 2" rc_is 2 review --task "$T/task"
-t "and it says the CLI is not installed" has "$T/review.out" "gemini could not answer, after every attempt: its CLI is not installed"
+t "and it says the CLI is not installed" has "$T/review.out" "reviewer gemini: its CLI is not installed"
+t "and nothing was sent to the other reviewer either" not test -e "$STUB/codex.prompt"
 fresh; echo 5 > "$STUB/codex.sleep"
 BASELINE_REVIEW_TIMEOUT=1 t "a reviewer that hangs: exit 2" rc_is 2 review --task "$T/task"
 t "and the timeout is named"            has "$T/review.out" "did not answer within 1s"
@@ -550,6 +556,7 @@ PROJ=$PROJ_KEEP
 ready() { ( cd "$PROJ" && PATH="$BIN:$SYS" "$BASELINE" ready ) > "$T/ready.out" 2>&1; }
 asked() { test -e "$STUB/codex.prompt"; }
 git -C "$PROJ" switch -q work; stubs
+find "$PROVEN" -type f -delete   # the reviews above proved the reviewers already
 t "ready: exit 0"                       ready
 t "it says READY"                       has "$T/ready.out" "READY"
 t "each reviewer was asked for real"    has "$T/ready.out" "reviewer codex: answers, and wrote nothing when asked to"

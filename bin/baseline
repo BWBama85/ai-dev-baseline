@@ -252,6 +252,23 @@ probe_all() {
   return "$bad"
 }
 
+# Make sure every reviewer in "$@" holds a current proof, asking those that do not: a reviewer
+# is proven at most twice a day, and again whenever its CLI, its adapter or the reply schema
+# changes. Prints one line per reviewer. Returns 0 only when all of them are proven.
+ensure_proven() {
+  local dir r todo=""
+  dir=$(gitpath "$ROOT" baseline-proven 2>/dev/null) || dir=""
+  for r in "$@"; do
+    if [ -n "$dir" ] && [ -n "$(find "$dir/$r" -mmin -720 2>/dev/null)" ] && [ "$(cat "$dir/$r")" = "$(signature "$r")" ]; then
+      echo "ok       reviewer $r: proven earlier today, and nothing about it has changed"
+    else
+      todo="$todo $r"
+    fi
+  done
+  # shellcheck disable=SC2086  # one word per reviewer
+  [ -z "$todo" ] || probe_all $todo
+}
+
 # --- review ---------------------------------------------------------------------------------
 
 # Take $LOCK for this process, or fail. The lock is a symlink whose target is the owner's process
@@ -444,6 +461,16 @@ cmd_review() {
     mark=""
   fi
 
+  # The reviewers of this session are the ones that must be proven, whatever `ready` looked at.
+  # shellcheck disable=SC2086  # one word per reviewer
+  if ! ensure_proven $names > "$R/proof.out" 2>&1; then
+    printf 'baseline review: round %s was not started\n\n' "$round"
+    grep '^FIX' "$R/proof.out"
+    printf '\n== result: FAIL. A reviewer is not proven, so nothing was sent to it and nothing was recorded.\n'
+    printf '   Fix the cause, then run the same command again.\n'
+    return 2
+  fi
+
   for r in $names; do ask "$r" "$R/prompt.md" "$W/$r" "$must" & done
   wait
   # Keep each reviewer's prompt, reply and log with the session; the copy of the files goes.
@@ -585,7 +612,7 @@ mode_line() {
 }
 
 cmd_ready() {
-  local out rc=0 bad=0 dir r names todo=""
+  local out rc=0 bad=0 names
   out=$(cmd_update 2>&1) || rc=$?
   printf '%s\n' "$out"
   case "$out" in *"updated to"*)
@@ -594,19 +621,9 @@ cmd_ready() {
   [ "$rc" -ne 4 ] || { echo "FIX      the newest release could not be fetched or installed (above). Work does not start on an install that may be stale."; bad=1; }
   "$ROOT/install.sh" --check > /dev/null 2>&1 || { echo "FIX      the install is incomplete. Run: $ROOT/install.sh"; bad=1; }
 
-  # Each reviewer this project uses is proven with a real question at most twice a day, and again
-  # whenever its CLI, its adapter or the reply schema changes.
   names=$(project_reviewers) || { echo "FIX      no usable reviewer: see the line above"; names=""; bad=1; }
-  dir=$(gitpath "$ROOT" baseline-proven 2>/dev/null) || dir=""
-  for r in $names; do
-    if [ -n "$dir" ] && [ -n "$(find "$dir/$r" -mmin -720 2>/dev/null)" ] && [ "$(cat "$dir/$r")" = "$(signature "$r")" ]; then
-      echo "ok       reviewer $r: proven earlier today, and nothing about it has changed"
-    else
-      todo="$todo $r"
-    fi
-  done
   # shellcheck disable=SC2086  # one word per reviewer
-  [ -z "$todo" ] || probe_all $todo || bad=1
+  ensure_proven $names || bad=1
 
   mode_line || bad=1
   project_line

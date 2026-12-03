@@ -92,8 +92,10 @@ changed after the pass: commit it and start a new review, as `/peer-review` step
   is satisfied, then ask for an immediate merge that is conditional on that commit. On GitHub:
   `gh pr merge --squash --match-head-commit <that commit>`, which refuses if anyone has pushed to
   the branch since. Do not arm a merge for later (`--auto`): the head can move before it fires.
-  On a host whose merge cannot be made conditional on a commit, do not merge: leave the pull
-  request ready and say so. If the head has moved, the new head is reviewed first.
+  Where an immediate, conditional merge is not available (a host that cannot condition a merge
+  on a commit, or a branch that merges through a queue), do not merge: leave the pull request
+  ready and say so. If the head has moved, the new head is reviewed first. Afterwards ask the host
+  whether the pull request is merged, and report it as merged only when the host says so.
   `Merge: manual`: stop with the pull request ready.
 - With no remote: leave the commits on the branch and say so.
 

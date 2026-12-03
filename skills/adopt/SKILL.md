@@ -88,8 +88,9 @@ finish the rest, and tell the owner; that uninstaller is theirs to run.
   fix here.
 - Commit on a branch and take it through `/peer-review`, which starts with `baseline ready`.
 - Land it before any other work starts from the default branch. With a remote: open a pull
-  request, and with `Merge: auto` merge it once the review and CI have passed. With `Merge:
-  manual`, stop there and say that the adoption is waiting for the owner to merge it. With no
+  request, and with `Merge: auto` merge it exactly as `/implement` step 6 does: only the commit
+  `baseline approved` named, at once and conditional on that commit. With `Merge: manual`, stop
+  there and say that the adoption is waiting for the owner to merge it. With no
   remote: fast-forward the default branch to the reviewed adoption commit, unless the default
   branch is checked out with work in progress, in which case leave it and say which branch holds
   the adoption.
