@@ -98,7 +98,8 @@ Projects hold no copy of the baseline, so there is nothing to update per project
 follows the newest release tag: at session start, at most once every four hours, the hook fetches
 and fast-forwards the clone to the newest `v*` tag, then re-runs the installer. It never moves a
 clone that has uncommitted changes or sits on a feature branch; it tells you instead.
-`baseline update` does the same on demand.
+`baseline update` does the same on demand. A fresh clone sits on `main`, which can be a few merged
+changes ahead of the newest release; it joins the release line at the next tag.
 
 ## Testing, on purpose light
 

@@ -11,7 +11,9 @@ You wrote the change. Codex and Gemini review it. Each answers PASS or a list of
 ## 1. Prepare
 
 - Work from inside the project's git repository, with the change on disk. The review covers
-  everything that differs from the default branch: commits, uncommitted edits and untracked files.
+  everything that differs from the default branch: commits, staged and unstaged edits.
+- `git add` every new file that belongs to the change. Untracked files are never sent to a
+  reviewer, so that a stray credentials file cannot leak; the command lists what it left out.
 - Write the task to a file (`mktemp`): what was asked and what "done" means, in the owner's terms.
   Use the issue text or the request itself. The reviewers judge the change against it, so do not
   describe your solution there.
@@ -71,6 +73,10 @@ Keep the list short enough to be read every session:
 - Delete a lesson once a check enforces it, or once the code it was about is gone.
 - Twenty lines at most. To add another, merge or drop the least useful.
 - A lesson that would hold in any project belongs in the baseline's own rules. Tell the owner.
+
+A check you add is part of the change. Run the project's check again, and if anything changed
+after the last passing round, other than a lesson line in CLAUDE.md, run one more round before
+you report.
 
 An owner correcting you, and a check failing after you believed the work was done, are lessons by
 the same procedure. If CLAUDE.md has no baseline block, offer `/adopt`. Do not add the block

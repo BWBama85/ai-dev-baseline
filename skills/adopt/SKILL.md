@@ -50,10 +50,15 @@ nothing else in the file. If the directory is not a git repository, ask before r
 
 ## 4. v3 leftovers
 
-Nothing in v4 reads them. List what you found and offer to remove it in the same change. Before
-removing `.ai-dev-baseline/`, carry over what is still worth having: a rule in `patterns.md` that
-still applies becomes a lesson; `decisions.md` is the project's history, so ask whether to keep it
-elsewhere. Delete nothing without a yes.
+If `.ai-dev-baseline/upstream.toml` says `mode = "pinned"`, the project carries a vendored v3
+install (`.claude/adb/` or `.codex/adb/`, with skills and hooks of its own). That one has its own
+uninstaller, `.claude/adb/lib/pinned-install.sh`. Stop and have the owner decide; it is removed
+with that uninstaller, not by hand, before the v4 block is added.
+
+Otherwise nothing in v4 reads the leftovers. List what you found and offer to remove it in the
+same change. Before removing `.ai-dev-baseline/`, carry over what is still worth having: a rule in
+`patterns.md` that still applies becomes a lesson; `decisions.md` is the project's history, so ask
+whether to keep it elsewhere. Delete nothing without a yes.
 
 ## 5. Verify
 

@@ -47,5 +47,5 @@ Installs follow the newest `v*` tag, not `main`. To release: bump `VERSION` and 
 - A test that needs a temporary directory exits when `mktemp` fails; an empty path turns every `git -C "$dir"` into a write to the real checkout.
 - A new check is finished only after it has been seen failing on input it should reject.
 - Paths can hold spaces and non-ASCII characters: read file lists from git with `-z`, and quote a path wherever a shell will parse it again.
-- A reviewer CLI's read-only mode is proven by asking it to write a file, never taken from its help text. Plain `agy -p` writes.
+- A reviewer CLI's read-only mode is proven by probing it, never taken from its help text: plain `agy -p` writes files, and `agy --mode plan` answers a refused shell command with an empty reply.
 <!-- baseline:end -->

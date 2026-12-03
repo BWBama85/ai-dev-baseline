@@ -15,6 +15,9 @@ export HOME="$T/home dir" TMPDIR="$T/tmp"
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid
 export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
 export GIT_CONFIG_NOSYSTEM=1
+# A caller's GIT_DIR or GIT_INDEX_FILE would aim the fixture commands at the caller's repository.
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 unset BASELINE_REVIEW_TIMEOUT
 mkdir -p "$HOME" "$TMPDIR"
 
@@ -128,6 +131,10 @@ t "and then wires no hook into it" not grep -q session-start.sh "$S"
 rm -r "$HOME/.claude/baseline"
 t "install recovers once that is moved" "$CLONE/install.sh"
 
+git clone -q "$ORIGIN" "$T/second"
+t "uninstalling from another clone exits 0" "$T/second/uninstall.sh"
+t "and leaves this clone's install whole" "$CLONE/install.sh" --check
+
 # --- update -----------------------------------------------------------------------------------
 
 release() { # release <tag>: publish one more commit on origin and tag it
@@ -217,6 +224,8 @@ git -C "$PROJ" commit -q -am second
 echo three >> "$PROJ/app.txt"
 echo brand-new-file > "$PROJ/new.txt"
 echo accented-name > "$PROJ/café.txt"
+git -C "$PROJ" add new.txt café.txt
+echo not-added-secret > "$PROJ/stray.env"
 echo "make it count to three" > "$T/task"
 echo "finding 1 was answered" > "$T/notes"
 
@@ -232,8 +241,10 @@ t "the prompt carries the task"        has "$STUB/codex.prompt" "make it count t
 t "the prompt carries the notes"       has "$STUB/agy.prompt" "finding 1 was answered"
 t "the prompt carries committed work"  has "$STUB/codex.prompt" "+two"
 t "the prompt carries uncommitted work" has "$STUB/codex.prompt" "+three"
-t "the prompt carries untracked files" has "$STUB/agy.prompt" "+brand-new-file"
+t "the prompt carries newly added files" has "$STUB/agy.prompt" "+brand-new-file"
 t "and one with a non-ASCII name"      has "$STUB/agy.prompt" "+accented-name"
+t "an untracked file is never sent"    not has "$STUB/codex.prompt" "not-added-secret"
+t "and is listed as not reviewed"      has "$T/review.out" "stray.env"
 
 stubs; printf '1. `app.txt:2` - counts wrong\n\nVERDICT: FINDINGS\n' > "$STUB/codex.reply"
 t "one reviewer has findings: exit 1"  rc_is 1 review
@@ -274,22 +285,22 @@ BASELINE_REVIEW_TIMEOUT=1 t "a reviewer that ignores TERM is killed: exit 2" rc_
 t "and that is a timeout too"          has "$T/review.out" "codex: ERROR timed out after 1s"
 
 stubs; echo "$PROJ/new.txt" > "$STUB/codex.edit"
-t "a reviewer that edits an untracked file: exit 2" rc_is 2 review
+t "a reviewer that edits a newly added file: exit 2" rc_is 2 review
 t "and the change is reported"         has "$T/review.out" "working tree changed"
 
 stubs; echo "$PROJ/app.txt" > "$STUB/codex.edit"
 t "a reviewer that edits a tracked file: exit 2" rc_is 2 review
 
 stubs; head -c 150000 /dev/zero | tr '\0' 'x' > "$PROJ/big.txt"
+git -C "$PROJ" add big.txt
 t "a change too large to inline is still reviewed" review
 t "the prompt then points at the patch file" has "$STUB/codex.prompt" "/change.patch"
 t "and does not carry the patch"       not has "$STUB/codex.prompt" "+brand-new-file"
 t "gemini is given the directory that holds it" has "$STUB/agy.args" "--add-dir"
-rm "$PROJ/big.txt"
+git -C "$PROJ" rm -q -f big.txt
 
 stubs
-git -C "$PROJ" checkout -q -- app.txt
-rm "$PROJ/new.txt" "$PROJ/café.txt"
+git -C "$PROJ" reset -q --hard
 git -C "$PROJ" switch -q main
 t "nothing to review: exit 2"          rc_is 2 review
 t "and no reviewer is started"         not test -e "$STUB/codex.prompt"
@@ -299,10 +310,11 @@ git -C "$T/fresh" init -q -b main
 echo hello > "$T/fresh/first.txt"
 PROJ="$T/fresh"
 stubs
+t "only untracked files: nothing to review (exit 2)" rc_is 2 review
+git -C "$T/fresh" add -A
 t "a repository with no commits is reviewed whole" review
 t "its files are in the prompt"        has "$STUB/codex.prompt" "+hello"
 
-git -C "$T/fresh" add -A
 git -C "$T/fresh" commit -q -m first
 git -C "$T/fresh" branch -q -m trunk
 echo more >> "$T/fresh/first.txt"

@@ -3,7 +3,8 @@
 #
 #   baseline review [--base <ref>] [--task <file>] [--notes <file>] [codex] [gemini]
 #       Ask the reviewers about everything that differs from <ref> (default: the merge-base with
-#       the default branch), uncommitted and untracked files included.
+#       the default branch): commits, staged and unstaged edits. Untracked files are left out and
+#       listed; `git add` a new file to have it reviewed.
 #       Exit 0 every reviewer passed · 1 findings · 2 no findings, but a reviewer did not complete.
 #   baseline update     Move this install to the newest release tag. Fast-forward only.
 #                       Exit 0 current or updated · 3 skipped (dirty or on a branch) · 4 failed.
@@ -109,22 +110,11 @@ review_one() {
   fi
 }
 
-# The whole change as one patch: tracked differences from $1, then each untracked file as an addition.
-change_patch() {
-  local f rc
-  git diff "$1" -- || return 1
-  while IFS= read -r -d '' f; do
-    [ -f "$f" ] || continue
-    git diff --no-index -- /dev/null "$f"; rc=$?
-    [ "$rc" -le 1 ] || return 1
-  done < <(git ls-files -z --others --exclude-standard)
-}
-
-# Everything a reviewer could have changed: the commit, the index, and the content under review.
-tree_state() { git rev-parse --verify --quiet HEAD; git status --porcelain; change_patch "$1" | cksum; }
+# The commit and the index, which together with the patch are everything a review depends on.
+tree_state() { git rev-parse --verify --quiet HEAD; git status --porcelain; }
 
 cmd_review() {
-  local base="" task="" notes="" reviewers="" r cand before status result=0 errors=0 inline_max=100000
+  local base="" task="" notes="" reviewers="" r cand before left_out status result=0 errors=0 inline_max=100000
   while [ $# -gt 0 ]; do
     case "$1" in
       --base)  [ $# -ge 2 ] || die "--base needs a ref";  base=$2;  shift 2 ;;
@@ -163,8 +153,10 @@ cmd_review() {
 
   OUT=$(mktemp -d "${TMPDIR:-/tmp}/baseline-review.XXXXXX") || die "cannot create a temporary directory"
   PROMPT="$OUT/prompt.md"
-  change_patch "$base" > "$OUT/change.patch" || { rm -rf "$OUT"; die "could not build the patch for this change"; }
-  [ -s "$OUT/change.patch" ] || { rm -rf "$OUT"; die "nothing to review: no difference from $(git rev-parse --short "$base" 2>/dev/null || echo "$base") (pass --base <ref> to choose another base)"; }
+  left_out=$(git ls-files --others --exclude-standard | sed 's/^/     /')
+  before=$(tree_state)
+  git diff "$base" -- > "$OUT/change.patch" || { rm -rf "$OUT"; die "could not build the patch for this change"; }
+  [ -s "$OUT/change.patch" ] || { rm -rf "$OUT"; die "nothing to review: no tracked difference from $(git rev-parse --short "$base" 2>/dev/null || echo "$base"). Pass --base <ref> for another base; git add new files."; }
 
   {
     cat "$ROOT/prompts/review.md"
@@ -182,7 +174,6 @@ cmd_review() {
       "$OUT/change.patch" >> "$PROMPT"
   fi
 
-  before=$(tree_state "$base")
   for r in $reviewers; do review_one "$r" & done
   wait
 
@@ -197,7 +188,10 @@ cmd_review() {
       *) errors=1; cat "$OUT/$r.md" 2>/dev/null; tail -n 3 "$OUT/$r.log" 2>/dev/null ;;
     esac
   done
-  if [ "$before" != "$(tree_state "$base")" ]; then
+  if [ -n "$left_out" ]; then
+    printf '\n== not reviewed, because untracked (git add a file to include it):\n%s\n' "$left_out"
+  fi
+  if [ "$before" != "$(tree_state)" ] || [ "$(cksum < "$OUT/change.patch")" != "$(git diff "$base" -- | cksum)" ]; then
     errors=1
     printf '\n== the working tree changed while the reviewers ran. Nobody may edit during a review: read `git status`, then review again.\n'
   fi

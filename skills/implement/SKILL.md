@@ -48,9 +48,8 @@ Commit the work, then follow `/peer-review` from its step 1 through its step 4 (
 `~/.claude/skills/peer-review/SKILL.md` if it is not loaded). The task file is what you wrote in
 step 1.
 
-Commit every fix and every check the loop produces. What you ship must be what the reviewers
-passed: if anything changed after the last passing round, other than a lesson line added to
-CLAUDE.md, run the check and one more round first.
+Commit every fix and every check the loop produces. What you ship is the commit the reviewers
+passed.
 
 ## 6. Ship
 
