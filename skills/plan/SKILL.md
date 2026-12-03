@@ -80,4 +80,5 @@ Do not describe the solution. The reviewers judge the change against this text.
 The issues in order, bottom layer first, one line each, and the command that builds them:
 `/implement <parent issue>` where the layers are its sub-issues, `/implement <issue> <issue> ...`
 with every layer in order where the tracker has no sub-issues, or `/implement <issue>` for a
-single layer.
+single layer. An issue you filed apart from the stack, because it does not depend on it, gets
+its own `/implement <issue>` line.
