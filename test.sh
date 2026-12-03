@@ -211,6 +211,7 @@ ls -a "$dir" > "$STUB/codex.view" 2>/dev/null
 echo "$dir" > "$STUB/codex.viewpath"
 [ ! -f "$STUB/codex.sleep" ] || exec sleep "$(cat "$STUB/codex.sleep")"
 [ ! -f "$STUB/codex.deaf" ] || { trap "" TERM; sleep "$(cat "$STUB/codex.deaf")"; }
+[ ! -f "$STUB/codex.deafchild" ] || { ( trap "" TERM; exec sleep "$(cat "$STUB/codex.deafchild")" ) & echo $! > "$STUB/codex.childpid"; wait; }
 [ ! -f "$STUB/codex.child" ] || { sleep "$(cat "$STUB/codex.child")" & echo $! > "$STUB/codex.childpid"; wait; }
 [ ! -f "$STUB/codex.slow" ] || sleep "$(cat "$STUB/codex.slow")"
 [ ! -f "$STUB/codex.stderr" ] || cat "$STUB/codex.stderr" >&2
@@ -455,6 +456,9 @@ BASELINE_REVIEW_TIMEOUT=1 t "a reviewer that ignores TERM is killed: exit 2" rc_
 fresh; echo 30 > "$STUB/codex.child"
 BASELINE_REVIEW_TIMEOUT=1 t "a reviewer that hangs with a process of its own: exit 2" rc_is 2 review --task "$T/task"
 t "and that process is stopped with it" not kill -0 "$(cat "$STUB/codex.childpid")"
+fresh; echo 30 > "$STUB/codex.deafchild"
+BASELINE_REVIEW_TIMEOUT=1 t "a reviewer that stops on TERM and leaves a process that ignores it: exit 2" rc_is 2 review --task "$T/task"
+t "and that process is killed"          not kill -0 "$(cat "$STUB/codex.childpid")"
 unset BASELINE_REVIEW_ATTEMPTS
 
 # --- review: the edges -----------------------------------------------------------------------
@@ -585,6 +589,22 @@ t "outside a repository: exit 3"        rc_is 3 review --task "$T/task"
 PROJ=$TRUNK
 t "an unknown argument is refused: exit 3" rc_is 3 review --task "$T/task" codex
 PROJ=$PROJ_KEEP
+
+fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
+stubs; chmod a-r "$PROJ/.git/baseline-review/reviewers"
+t "a round whose list of reviewers cannot be read is refused: exit 3" rc_is 3 review
+chmod u+r "$PROJ/.git/baseline-review/reviewers"
+# A copy of the ledger that fails part-way leaves an empty file, which would read as "no findings".
+mkdir "$T/bin-cp"
+cat > "$T/bin-cp/cp" <<'EOF2'
+#!/bin/bash
+case "$*" in *next.json) : > "${@: -1}"; exit 1 ;; esac
+exec /bin/cp "$@"
+EOF2
+chmod +x "$T/bin-cp/cp"
+REVIEW_PATH="$T/bin-cp:$BIN:$SYS" t "a round whose record cannot be copied is refused: exit 3" rc_is 3 review
+t "and nothing is approved"             rc_is 1 approved
+fresh
 
 # --- ready and doctor -------------------------------------------------------------------------
 

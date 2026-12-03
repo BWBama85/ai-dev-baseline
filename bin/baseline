@@ -146,7 +146,13 @@ bounded() {
   (
     sleep "$TIMEOUT" & nap=$!
     trap 'kill "$nap" 2>/dev/null; exit 0' TERM
-    wait "$nap" && { kill -TERM -- "-$pid"; sleep 5; kill -KILL -- "-$pid"; } 2>/dev/null
+    # Once the time is up the group is seen off to the end, even after the command itself is gone.
+    wait "$nap" && {
+      trap '' TERM
+      kill -TERM -- "-$pid"
+      n=0; while [ "$n" -lt 5 ] && kill -0 -- "-$pid"; do sleep 1; n=$((n + 1)); done
+      kill -KILL -- "-$pid"
+    } 2>/dev/null
   ) > /dev/null 2>&1 &
   dog=$!
   wait "$pid"; rc=$?
@@ -422,6 +428,7 @@ cmd_review() {
     printf '%s\n' "$names" > "$S/reviewers"
   fi
   names=$(cat "$S/reviewers")
+  [ -n "$names" ] || die "the session's list of reviewers cannot be read; run with --restart"
   prev=$(cat "$S/snap" 2>/dev/null) || prev=""
   left_out=$(git ls-files --others --exclude-standard | sed 's/^/     /')
 
