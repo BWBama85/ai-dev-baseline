@@ -450,12 +450,14 @@ cmd_review() {
       if [ -n "$cand" ]; then
         [ "$(git rev-parse --verify --quiet "refs/heads/$cand^{commit}")" = "$base" ] ||
           die "'$branch' is a layer on top of '$cand', which is not at the base given. Review it without --base, after gh stack rebase --upstack from '$cand' if that has moved."
+        git merge-base --is-ancestor "$base" HEAD ||
+          die "this layer is not on top of '$cand' as it is now. Run gh stack rebase --upstack from '$cand', then review again."
         parent=$cand
       fi
     else
       # A layer of a stack is reviewed against the layer below it, so each review is one layer.
       cand=$(stack_parent "$branch") ||
-        die "gh stack could not say whether '$branch' is a layer of a stack (gh stack view --json). Fix that, or pass --base <ref>."
+        die "gh stack could not say whether '$branch' is a layer of a stack (gh stack view --json). Fix that first: a layer cannot be reviewed without knowing what is below it."
       if [ -n "$cand" ]; then
         parent=$cand
         base=$(git rev-parse --verify --quiet "refs/heads/$cand^{commit}") || die "the layer below, '$cand', is not a branch here"

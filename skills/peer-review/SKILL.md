@@ -98,8 +98,8 @@ Exit 0: the commit it names is exactly what the reviewers passed. Any other answ
 content changed after the pass, by a lesson line, a single edit or a staged leftover. Commit it
 and start a **new** review from step 2: with `--task` again, and with `--base` set to the base id
 that `PASS` printed, so that the new review compares against the same point even though your
-branch has moved. On a layer of a stack leave `--base` out: its base is the layer below, as
-it is now. A closed review has no later rounds. Nothing is pushed or merged before
+branch has moved. On a layer of a `gh stack` stack leave `--base` out: its base is the layer
+below, as it is now. A closed review has no later rounds. Nothing is pushed or merged before
 `approved` exits 0, and what is merged is the commit it named.
 
 ## 5. Report

@@ -195,7 +195,9 @@ again.
 - `Merge: manual`: stop with every pull request ready, and give the owner the merge command.
 - With no remote: leave the commits on the branch and say so. Further layers are then built one
   on the other locally: branch the next from the approved commit of the one before, pass that
-  branch as `--base` to its review, and report the branches in order at the end.
+  commit as `--base` to its review, and report the branches in order at the end. Nothing tracks
+  the layer below there, so build and review bottom first, and after any change to a lower
+  layer bring the ones above onto it and review them again.
 
 ## 7. Report
 

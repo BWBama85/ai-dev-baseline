@@ -53,7 +53,7 @@ An issue titled `lesson: ...` is a lesson some project found that holds everywhe
 - Check: `./test.sh && shellcheck --severity=warning install.sh uninstall.sh bin/baseline hooks/session-start.sh reviewers/codex reviewers/gemini test.sh`
 - Reviewers: codex, gemini
 - Versions: latest stable
-- Merge: manual
+- Merge: auto
 - PR review: codex
 
 ### Lessons

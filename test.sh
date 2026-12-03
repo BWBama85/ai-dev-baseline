@@ -972,6 +972,11 @@ t "a layer reviewed with the layer below named as its base is approved" sapprove
 git -C "$STK" switch -q layer2; stack
 t "a layer of a stack cannot be reviewed against any other base: exit 3" rc_is 3 sreview --restart --task "$T/task" --base main
 t "and it says to leave --base out"      has "$T/review.out" "Review it without --base"
+git -C "$STK" switch -q work; git -C "$STK" commit -q --allow-empty -m "the layer below, ahead of the one above"
+git -C "$STK" switch -q layer2; stack
+t "nor against the layer below once that has moved ahead of it: exit 3" rc_is 3 sreview --restart --task "$T/task" --base work
+t "and it says the layer is not on top"  has "$T/review.out" "is not on top of 'work'"
+git -C "$STK" rebase -q work
 git -C "$STK" switch -q work
 
 echo four > "$STK/other.txt"; git -C "$STK" add other.txt; git -C "$STK" commit -q -m "the layer below moved on"
@@ -994,7 +999,9 @@ t "once the layer below has merged, the next one is reviewed against the default
 t "and its patch holds what the stack still has to land" sh -c 'sed -n "/BEGIN PATCH/,/END PATCH/p" "$1" | grep -qxF "+two"' _ "$STUB/codex.prompt"
 stack; echo 4 > "$STUB/gh.stackrc"
 t "when gh stack cannot say which layer this is, nothing is reviewed: exit 3" rc_is 3 sreview --task "$T/task"
-t "and it says to fix that or name the base" has "$T/review.out" "pass --base"
+t "and it says to fix that first"       has "$T/review.out" "Fix that first"
+stack; echo 4 > "$STUB/gh.stackrc"
+t "naming a base does not get around it: exit 3" rc_is 3 sreview --restart --task "$T/task" --base work
 stack; echo '{"trunk":"main"' > "$STUB/gh.stack"
 t "nor when its answer cannot be read: exit 3" rc_is 3 sreview --task "$T/task"
 stubs
