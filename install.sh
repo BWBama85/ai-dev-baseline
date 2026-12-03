@@ -108,7 +108,7 @@ link_all() {
 }
 
 # The settings change, as a jq program. `wire` is 1 to add the hook and 0 to only take hooks out.
-# $legacy holds the five commands v3 wired, each dead once its link is gone. Only an exact match is taken out.
+# $legacy holds the commands v3 wired that are this install's to remove. Only an exact match is taken out.
 JQ_HOOKS='
 def ours: ((.command? // "") | tostring) as $c | ($c == $cmd) or any($legacy[]; . == $c);
 def strip:
@@ -154,15 +154,19 @@ ALLOW=$(unsandboxed | jq -R '"Bash(" + . + ")"' 2>/dev/null | jq -s . 2>/dev/nul
 
 # Add (1) or remove (0) this install's entries. The file is rewritten only when its content would change.
 settings() {
-  local wire=$1 tmp legacy
+  local wire=$1 tmp legacy name
   [ -f "$SETTINGS" ] || { [ "$wire" -eq 1 ] || return 0; mkdir -p "$CLAUDE" && printf '{}\n' > "$SETTINGS"; }
   if ! command -v jq >/dev/null 2>&1; then
     problem "jq is not installed, so $(short "$SETTINGS") was not touched. Install jq and re-run, or run 'baseline update' by hand."
     return 0
   fi
   tmp=$(mktemp "${TMPDIR:-/tmp}/baseline-settings.XXXXXX") || { problem "could not create a temporary file"; return 0; }
-  legacy=$(printf '%s\n' precommit-gate implement-issue-gate state-claim-gate session-currency session-context |
-           jq -R --arg dir "$CLAUDE/scripts" '$dir + "/" + . + ".sh"' | jq -s .)
+  # A v3 hook entry is taken out when its script is gone or is still a link into this clone. A
+  # file of the owner's under one of those names keeps its hook.
+  legacy=$(for name in precommit-gate implement-issue-gate state-claim-gate session-currency session-context; do
+             name="$CLAUDE/scripts/$name.sh"
+             if ours "$name" || { [ ! -e "$name" ] && [ ! -L "$name" ]; }; then printf '%s\n' "$name"; fi
+           done | jq -R . | jq -s .)
   if ! jq --arg cmd "$HOOK_CMD" --argjson wire "$wire" --argjson legacy "$legacy" \
           --argjson exclude "$EXCLUDE" --argjson allow "$ALLOW" "$JQ_HOOKS" "$SETTINGS" > "$tmp" 2>/dev/null; then
     rm -f "$tmp"

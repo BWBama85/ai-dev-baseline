@@ -387,6 +387,13 @@ cmd_review() {
   # A different task is a different review: its base, its reviewers and what was settled do not carry over.
   if [ -n "$task" ] && [ -d "$S" ] && ! cmp -s "$task" "$S/task.md"; then rm -rf "$S"; fi
 
+  # A review in progress keeps the base it started with. Asking for another one is not ignored.
+  if [ -d "$S" ] && [ -n "$base" ]; then
+    cand=$(git rev-parse --verify --quiet "$base^{commit}" || git rev-parse --verify --quiet "$base^{tree}") ||
+      die "--base '$base' is not a commit or tree here"
+    [ "$cand" = "$(cat "$S/base")" ] ||
+      die "the review in progress compares against $(cat "$S/base"). To review against '$base', start over with --restart --task <file> --base $base"
+  fi
   if [ ! -d "$S" ]; then
     [ -z "$disputes" ] || die "there is no review in progress to dispute"
     [ -n "$task" ] || die "the first round needs --task <file>: what was asked and what done means"

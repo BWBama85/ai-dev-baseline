@@ -56,6 +56,7 @@ echo mine > "$HOME/.claude/rules/context7.md"
 ln -s "$CLONE/agents/claude/CLAUDE.md"                 "$HOME/.claude/CLAUDE.md"
 ln -s "$CLONE/agents/claude/scripts/precommit-gate.sh" "$HOME/.claude/scripts/precommit-gate.sh"
 ln -s "$CLONE/scripts/lib"                             "$HOME/.claude/scripts/lib"
+echo "the owner's own script, under a name v3 also used" > "$HOME/.claude/scripts/session-context.sh"
 ln -s "$CLONE/agents/claude/reference"                 "$HOME/.claude/ai-dev-baseline/reference"
 ln -s "$CLONE/agents/claude/skills/adopt"              "$HOME/.claude/skills/adopt"
 ln -s "$CLONE/agents/claude/skills/implement-issue"    "$HOME/.claude/skills/implement-issue"
@@ -96,14 +97,15 @@ t "links each skill"           test "$HOME/.claude/skills/implement" -ef "$CLONE
 t "replaces a v3 skill link of the same name" test "$HOME/.claude/skills/adopt" -ef "$CLONE/skills/adopt"
 t "removes the v3 root doc link"      not test -L "$HOME/.claude/CLAUDE.md"
 t "removes the v3 skill link"         not test -L "$HOME/.claude/skills/implement-issue"
-t "removes the v3 scripts directory"  not test -e "$HOME/.claude/scripts"
+t "removes the v3 script links, and keeps the owner's file beside them" sh -c '! test -e "$1/precommit-gate.sh" && ! test -e "$1/lib" && test -f "$1/session-context.sh"' _ "$HOME/.claude/scripts"
 t "removes v3 links under ~/.codex"   not test -L "$HOME/.codex/skills/debug"
 t "keeps the owner's skill"           has "$HOME/.claude/skills/mine/SKILL.md" mine
 t "keeps the owner's rule"            has "$HOME/.claude/rules/context7.md" mine
 t "keeps a link that points elsewhere" test -L "$HOME/.claude/skills/foreign"
 t "wires exactly one update hook" test "$(jq --arg c "$HOOK_CMD" '[.hooks.SessionStart[].hooks[] | select(.command == $c)] | length' "$S")" = 1
 t "the hook command runs from a home with a space in it" sh -c "$HOOK_CMD"
-t "removes every v3 hook"       not grep -qE 'implement-issue-gate|state-claim-gate|session-currency|session-context' "$S"
+t "removes every v3 hook"       not grep -qE 'implement-issue-gate|state-claim-gate|session-currency' "$S"
+t "keeps the hook of a script that is the owner's own file" test "$(jq -r '[.hooks.SessionStart[].hooks[].command] | map(select(endswith("session-context.sh"))) | length' "$S")" = 1
 t "the v3 Stop gate among them" test "$(grep -c 'precommit-gate' "$S")" = 1
 t "keeps an owner's hook that only mentions a v3 path" test "$(jq -r '.hooks.Stop[0].hooks[1].command' "$S")" = "echo $HOME/.claude/scripts/precommit-gate.sh"
 t "keeps the owner's hook"      test "$(jq -r '.hooks.Stop[0].hooks[0].command' "$S")" = "echo mine"
@@ -342,6 +344,7 @@ fresh; finding "counts wrong" > "$STUB/codex.reply"
 t "a finding: exit 1"                   rc_is 1 review --task "$T/task"
 t "it is given an id"                   has "$T/review.out" "R1-codex-1  app.txt:2"
 t "and listed to fix"                   has "$T/review.out" "to fix: R1-codex-1"
+t "another base in the middle of a review is refused: exit 3" rc_is 3 review --base HEAD
 echo "R9-nobody-1: no such finding" > "$T/disputes"
 t "an unknown id cannot be disputed: exit 3" rc_is 3 review --disputes "$T/disputes"
 stubs; echo four >> "$PROJ/app.txt"
