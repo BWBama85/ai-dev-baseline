@@ -539,7 +539,7 @@ cmd_review() {
   fi
 
   # Record the round: each reviewer's rulings and new findings, then the count on every dispute.
-  cp "$R/ledger.json" "$R/next.json" && jq -e 'type == "array"' "$R/next.json" > /dev/null || die "could not start the record of this round"
+  cp "$R/ledger.json" "$R/next.json" || die "could not start the record of this round"
   voters=1
   for r in $names; do
     voters=$((voters + 1))
