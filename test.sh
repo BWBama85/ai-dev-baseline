@@ -65,7 +65,7 @@ ln -s "$T/elsewhere"                                   "$HOME/.claude/skills/for
 cat > "$HOME/.claude/settings.json" <<EOF
 {
   "model": "opus",
-  "permissions": {"allow": ["Bash(git status)"]},
+  "permissions": {"allow": ["Bash(git status)"], "defaultMode": "auto"},
   "sandbox": {"enabled": true, "excludedCommands": ["git *"]},
   "hooks": {
     "Stop": [
@@ -207,7 +207,8 @@ while [ $# -gt 0 ]; do
 done
 n=$(( $(cat "$STUB/codex.n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$STUB/codex.n"
 cat > "$STUB/codex.prompt"
-ls "$dir" > "$STUB/codex.view" 2>/dev/null
+ls -a "$dir" > "$STUB/codex.view" 2>/dev/null
+echo "$dir" > "$STUB/codex.viewpath"
 [ ! -f "$STUB/codex.sleep" ] || exec sleep "$(cat "$STUB/codex.sleep")"
 [ ! -f "$STUB/codex.deaf" ] || { trap "" TERM; sleep "$(cat "$STUB/codex.deaf")"; }
 [ ! -f "$STUB/codex.slow" ] || sleep "$(cat "$STUB/codex.slow")"
@@ -301,7 +302,10 @@ t "an untracked file is never sent"     not has "$STUB/codex.prompt" "not-added-
 t "and is listed as not reviewed"       has "$T/review.out" "stray.env"
 t "a reviewer is pointed at a copy of the tracked files" has "$STUB/codex.view" "new.txt"
 t "which the untracked file is not in"  not has "$STUB/codex.view" "stray.env"
-t "the copy is removed afterwards"      not test -e "$PROJ/.git/baseline-review.last/r1/view"
+t "the copy is outside the repository"  not has "$STUB/codex.viewpath" "$PROJ"
+t "and is removed afterwards"           not test -e "$(cat "$STUB/codex.viewpath")"
+t "gemini is shown only its own directory" sh -c 'grep -A1 -- "--add-dir" "$1" | tail -n 1 | grep -q "/gemini$"' _ "$STUB/agy.args"
+t "each reply is kept with the session" test -s "$PROJ/.git/baseline-review.last/r1/codex/reply.json"
 
 fresh
 t "the first round needs a task: exit 3" rc_is 3 review
@@ -362,6 +366,16 @@ stubs
 t "the same command then works"         review --task "$T/task"
 t "as round 1"                          has "$T/review.out" "round 1,"
 
+fresh; printf '%s\n' 'tracked.txt export-ignore' > "$PROJ/.gitattributes"; echo kept > "$PROJ/tracked.txt"
+git -C "$PROJ" add .gitattributes tracked.txt
+t "a file marked export-ignore is reviewed like any other" review --task "$T/task"
+t "and is in the reviewers' copy"       has "$STUB/codex.view" "tracked.txt"
+
+fresh; finding "counts wrong" > "$STUB/agy.reply"; review --task "$T/task"
+stubs; sed -i.bak 's/^- Reviewers: .*/- Reviewers: codex/' "$PROJ/AGENTS.md"; rm -f "$PROJ/AGENTS.md.bak"
+review
+t "dropping a reviewer from the block mid-review does not drop it from the review" test -e "$STUB/agy.prompt"
+
 export BASELINE_REVIEW_ATTEMPTS=1
 fresh; printf '{"verdict":"PASS","findings":[{"file":"a","line":1,"problem":"p","fix":"f"}],"rulings":[]}' > "$STUB/agy.reply"
 t "PASS with findings is not a usable reply: exit 2" rc_is 2 review --task "$T/task"
@@ -370,6 +384,10 @@ t "a blank reply is not a pass: exit 2" rc_is 2 review --task "$T/task"
 t "and it says what was wrong"          has "$T/review.out" "not exactly one JSON object"
 fresh; { echo "$PASS"; finding "second object"; } > "$STUB/codex.reply"
 t "two objects in one reply are refused: exit 2" rc_is 2 review --task "$T/task"
+fresh; printf '{"verdict":"FINDINGS","findings":[{"file":"a","problem":"p","fix":"f"}],"rulings":[]}' > "$STUB/codex.reply"
+t "a finding with no line is refused: exit 2" rc_is 2 review --task "$T/task"
+fresh; ruling R1-codex-1 NOT_AN_ISSUE > "$STUB/codex.reply"
+t "a ruling on something that is not disputed is refused: exit 2" rc_is 2 review --task "$T/task"
 fresh; echo 7 > "$STUB/codex.rc"
 t "a reviewer CLI that fails: exit 2"   rc_is 2 review --task "$T/task"
 t "and the exit code is named"          has "$T/review.out" "its command exited 7"
@@ -392,7 +410,7 @@ t "and that is what it says"            has "$T/review.out" "changed while the r
 fresh; head -c 150000 /dev/zero | tr '\0' 'x' > "$PROJ/big.txt"; git -C "$PROJ" add big.txt
 t "a change too large for one argument is still reviewed" review --task "$T/task"
 t "codex still gets the whole patch"    has "$STUB/codex.prompt" "+brand-new-file"
-t "gemini is pointed at the prompt file" has "$STUB/agy.prompt" "gemini.prompt.md"
+t "gemini is pointed at the prompt file" has "$STUB/agy.prompt" "gemini/prompt.md"
 t "and is not handed the patch as an argument" not has "$STUB/agy.prompt" "+brand-new-file"
 t "and is given the directory that holds it" has "$STUB/agy.args" "--add-dir"
 
@@ -408,6 +426,9 @@ sleep 1
 t "a second review in the same worktree is refused: exit 3" rc_is 3 sh -c 'cd "$1" && PATH="$2" "$3" review' _ "$PROJ" "$BIN:$SYS" "$BASELINE"
 wait
 t "and the first one finishes"          has "$T/review.out" "== result: PASS"
+fresh; ln -s 999999 "$PROJ/.git/baseline-review.lock"
+t "a lock left by a process that is gone is taken over" review --task "$T/task"
+t "and released at the end"             not test -L "$PROJ/.git/baseline-review.lock"
 
 fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
 git -C "$PROJ" switch -q -c left; echo left >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am left
@@ -451,6 +472,8 @@ git -C "$TRUNK" add -A; git -C "$TRUNK" commit -q -m first; echo more >> "$TRUNK
 t "no main or master to compare with: exit 3" rc_is 3 review --task "$T/task"
 t "and --base is asked for"             has "$T/review.out" "Pass --base"
 t "--base HEAD then reviews the uncommitted work" review --task "$T/task" --base HEAD
+git -C "$TRUNK" config init.defaultBranch trunk; git -C "$TRUNK" switch -q -c feature
+t "the configured default branch is found as the base" review --task "$T/task"
 PROJ="$T/elsewhere"
 t "outside a repository: exit 3"        rc_is 3 review --task "$T/task"
 PROJ=$TRUNK
@@ -484,7 +507,13 @@ BASELINE_REVIEW_ATTEMPTS=1 t "a project that does not use that reviewer is still
 stubs; PROJ=$TRUNK
 t "ready in a project with no block still passes" ready
 t "and says the project is not set up"  has "$T/ready.out" "NOT SET UP"
+PROJ="$T/elsewhere"; ready
+t "a directory that is not a repository is not set up either" has "$T/ready.out" "not a git repository: NOT SET UP"
 PROJ=$PROJ_KEEP
+jq '.permissions.defaultMode = "default"' "$S" > "$T/settings.tmp" && cat "$T/settings.tmp" > "$S"
+t "ready refuses a permission mode that can prompt: exit 1" rc_is 1 ready
+t "and says how to fix it"              has "$T/ready.out" 'Set permissions.defaultMode to "auto"'
+jq '.permissions.defaultMode = "auto"' "$S" > "$T/settings.tmp" && cat "$T/settings.tmp" > "$S"
 git -C "$CLONE" checkout -q --detach v4.0.4
 git -C "$CLONE" remote set-url origin "$T/nowhere.git"
 t "ready fails when the newest release cannot be fetched: exit 1" rc_is 1 ready
@@ -511,7 +540,7 @@ t "uninstall removes the links"        not test -e "$HOME/.claude/baseline"
 t "uninstall removes the skills"       not test -e "$HOME/.claude/skills/adopt"
 t "uninstall removes the hook"         not grep -q session-start.sh "$S"
 t "uninstall removes its no-prompt entries" not grep -q 'baseline/bin/baseline' "$S"
-t "uninstall keeps the owner's entries" test "$(jq -c '[.permissions.allow, .sandbox.excludedCommands]' "$S")" = '[["Bash(git status)"],["git *"]]'
+t "uninstall keeps the owner's entries" test "$(jq -c '[.permissions.allow, .permissions.defaultMode, .sandbox.excludedCommands]' "$S")" = '[["Bash(git status)"],"auto",["git *"]]'
 t "uninstall keeps the owner's hook"   test "$(jq -r '.hooks.Stop[0].hooks[0].command' "$S")" = "echo mine"
 t "uninstall keeps the owner's skill"  has "$HOME/.claude/skills/mine/SKILL.md" mine
 t "--check fails after uninstall"      rc_is 1 "$CLONE/install.sh" --check

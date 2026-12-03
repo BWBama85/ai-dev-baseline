@@ -15,9 +15,10 @@ carries nothing else. Do this without asking; it lands as a pull request like an
 
 - What the project is: language and tooling, or the system it manages.
 - How a change is verified today: test and lint commands, build scripts, CI, or by hand.
-- Whether it is a git repository with a remote. If it is not a repository, run `git init`, make
-  one empty first commit on the default branch (`git commit --allow-empty -m "Start"`), and work
-  on a branch from there, so that a review has a base to compare against.
+- Whether it is a git repository with a remote. If it is not a repository, run `git init`. If it
+  has no commit yet, whoever initialised it, make one empty first commit on its default branch
+  (`git commit --allow-empty -m "Start"`). Then work on a branch from there, so that a review has
+  a base to compare against.
 - Whether a baseline block already exists (in `AGENTS.md`, or `CLAUDE.md` from an older setup).
   If it does, this is a refresh: change only what is out of date, and keep its lessons.
 - Leftovers from baseline v3: `agents.toml`, `.ai-dev-baseline/`,

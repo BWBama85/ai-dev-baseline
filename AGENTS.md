@@ -64,4 +64,6 @@ An issue titled `lesson: ...` is a lesson some project found that holds everywhe
 - For `agy`, neither `--mode plan` nor `--sandbox` is containment: plan mode ends the run on a refused command, and a sandboxed command is retried with the sandbox bypassed. The deny rules in `reviewers/gemini` are what hold.
 - Claude Code matches a sandbox exclusion or allow rule against the text of the call, so both the `~/` and the full-path spelling are installed, and a `cd`, pipe or redirect in the call defeats them.
 - A reviewer CLI can update itself between two runs on the same day. Behaviour that matters is proven by `baseline ready`, not remembered.
+- A reviewer's files and the copy it reads live outside the repository and apart from the other reviewers': its CLI loads instruction files from the directories above it, and can read what sits beside its prompt.
+- A claim about Claude Code or a reviewer CLI ("a trailing ` *` matches the bare command") is settled by a headless probe, not by argument.
 <!-- baseline:end -->

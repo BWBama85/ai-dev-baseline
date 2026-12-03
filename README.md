@@ -56,8 +56,14 @@ therefore adds `baseline ready|review|doctor` to `sandbox.excludedCommands` and 
 and in auto mode. Nothing else is opened up.
 
 The baseline cannot pre-approve a project's own commands (its check, `git push`, the host's CLI),
-because it does not know them. For a run with no prompts at all, use Claude Code's auto mode;
-`baseline ready` says so when the default mode is something else.
+because it does not know them. A run with no prompts at all therefore needs Claude Code's auto
+mode as the default permission mode, and `baseline ready` refuses to start work without it.
+
+What a reviewer is sent is the patch and a copy of the tracked files, placed outside the project.
+Untracked and ignored files are never sent. The baseline does not fence a reviewer's CLI off from
+the rest of your disk, any more than it does Claude's: Codex runs in its own read-only sandbox
+and Gemini with its shell and file-writing tools denied, so neither can change anything, but both
+can read what your account can read.
 
 ## Install
 

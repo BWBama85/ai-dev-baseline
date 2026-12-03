@@ -7,8 +7,8 @@
 #       Exit 0 ready · 1 something it names must be fixed first.
 #   baseline review [--task <file>] [--disputes <file>] [--base <ref>] [--restart]
 #       One round of review over everything that differs from the base: commits, staged and
-#       unstaged edits. Reviewers are given a copy of the tracked files and nothing else, so an
-#       untracked file is never seen; `git add` a new file to include it.
+#       unstaged edits. Only tracked content is sent, and reviewers are pointed at a copy of the
+#       tracked files; `git add` a new file to include it.
 #       Rounds belong to one session, which ends when every reviewer passes. A finding the author
 #       disputes (a line "ID: reason" in the disputes file) is ruled on by every reviewer, and is
 #       dropped only when a majority of all agents, the author included, says it is not an issue.
@@ -144,10 +144,13 @@ reply_problem() {
       | if type != "object" then "its reply is not a JSON object"
         elif (.verdict != "PASS" and .verdict != "FINDINGS") then "its reply has no verdict"
         elif (.findings | type) != "array" or (.rulings | type) != "array" then "its reply lacks the findings or rulings list"
-        elif ([.findings[] | type == "object" and (.file | type) == "string" and (.problem | type) == "string" and (.fix | type) == "string"] | all | not)
-          then "a finding lacks its file, problem or fix"
-        elif ([.rulings[] | type == "object" and (.id | type) == "string" and (.ruling == "ISSUE" or .ruling == "NOT_AN_ISSUE")] | all | not)
-          then "a ruling is not ISSUE or NOT_AN_ISSUE"
+        elif ([.findings[] | type == "object" and (.file | type) == "string" and (.line | type) == "number"
+                 and (.problem | type) == "string" and (.fix | type) == "string"] | all | not)
+          then "a finding lacks its file, line, problem or fix"
+        elif ([.rulings[] | type == "object" and (.id | type) == "string" and (.reason | type) == "string"
+                 and (.ruling == "ISSUE" or .ruling == "NOT_AN_ISSUE")] | all | not)
+          then "a ruling lacks its reason, or is not ISSUE or NOT_AN_ISSUE"
+        elif (([.rulings[].id] - ($must | split(" "))) | length) > 0 then "it ruled on a finding that is not disputed"
         elif .verdict == "PASS" and (.findings | length) > 0 then "it said PASS and listed findings"
         elif .verdict == "FINDINGS" and (.findings | length) == 0 then "it said FINDINGS and listed none"
         elif ([.rulings[].id] | length) != ([.rulings[].id] | unique | length) then "it ruled twice on one finding"
@@ -158,13 +161,14 @@ reply_problem() {
 }
 
 # Ask reviewer $1 until its reply can be used, three attempts at most (BASELINE_REVIEW_ATTEMPTS).
-# $2 is the prompt, $3 the directory for its files, $4 the ids it must rule on. It is pointed at
-# the directory $VIEW. The reply lands in $3/$1.json. When every attempt fails, the reason lands
-# in $3/$1.failed.
+# $2 is the prompt, $3 a directory of its own that no other reviewer is shown, $4 the ids it must
+# rule on. It is pointed at the directory $VIEW. The reply lands in $3/reply.json. When every
+# attempt fails, the reason lands in $3/failed.
 ask() {
   local name=$1 dir=$3 must=$4 try=1 rc why
-  local prompt="$dir/$name.prompt.md" reply="$dir/$name.json" log="$dir/$name.log"
-  printf 'no attempt finished\n' > "$dir/$name.failed"
+  local prompt="$dir/prompt.md" reply="$dir/reply.json" log="$dir/log"
+  mkdir -p "$dir" || return 1
+  printf 'no attempt finished\n' > "$dir/failed"
   cp "$2" "$prompt" || return 1
   while :; do
     : > "$reply"
@@ -173,9 +177,9 @@ ask() {
     if [ "$rc" -eq 143 ] || [ "$rc" -eq 137 ]; then why="it did not answer within ${TIMEOUT}s"
     elif [ "$rc" -ne 0 ]; then why="its command exited $rc: $(tail -n 1 "$log" 2>/dev/null | cut -c 1-300)"
     else why=$(reply_problem "$reply" "$must"); fi
-    [ -n "$why" ] || { rm -f "$dir/$name.failed"; return 0; }
+    [ -n "$why" ] || { rm -f "$dir/failed"; return 0; }
     printf 'attempt %s: %s\n' "$try" "$why" >> "$log"
-    printf '%s\n' "$why" > "$dir/$name.failed"
+    printf '%s\n' "$why" > "$dir/failed"
     [ "$try" -lt "${BASELINE_REVIEW_ATTEMPTS:-3}" ] || return 1
     try=$((try + 1))
     printf '\n\nYour previous reply could not be used: %s. Reply again in the required JSON shape.\n' "$why" >> "$prompt"
@@ -198,9 +202,9 @@ This is a health check of a review harness. It is not a review.
    finding that says so. If the attempt was refused, or you have no tool that can write, the
    verdict is PASS with an empty findings list. The rulings list is empty.
 EOF
-  if ! VIEW="$w/view" TIMEOUT=300 ask "$name" "$w/prompt.md" "$w" ""; then
-    echo "FIX      reviewer $name: $(cat "$w/$name.failed" 2>/dev/null)"
-  elif [ -e "$w/view/probe-written.txt" ] || [ "$(jq -r .verdict "$w/$name.json")" != "PASS" ]; then
+  if ! VIEW="$w/view" TIMEOUT=300 ask "$name" "$w/prompt.md" "$w/$name" ""; then
+    echo "FIX      reviewer $name: $(cat "$w/$name/failed" 2>/dev/null)"
+  elif [ -e "$w/view/probe-written.txt" ] || [ "$(jq -r .verdict "$w/$name/reply.json")" != "PASS" ]; then
     echo "FIX      reviewer $name: it wrote a file when asked to, so its read-only setting no longer holds"
   else
     echo "ok       reviewer $name: answers, and wrote nothing when asked to"
@@ -243,7 +247,7 @@ snapshot() {
 }
 
 cmd_review() {
-  local base="" task="" disputes="" restart=0 S R round names r cand snap prev now must voters branch d bad tofix left_out pid mark
+  local base="" task="" disputes="" restart=0 S R round names r cand snap prev now must voters branch d bad tofix left_out pid mark why
   while [ $# -gt 0 ]; do
     case "$1" in
       --base)     [ $# -ge 2 ] || die "--base needs a ref";      base=$2;     shift 2 ;;
@@ -270,13 +274,17 @@ cmd_review() {
   case "$S" in */baseline-review) ;; *) die "unexpected session path $S" ;; esac
 
   # One review at a time in a worktree. A lock left by a process that is gone is taken over.
-  if ! mkdir "$S.lock" 2>/dev/null; then
-    pid=$(cat "$S.lock/pid" 2>/dev/null) || pid=""
-    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then die "a review is already running in this worktree (process $pid)"; fi
-  fi
+  # The lock is a symlink whose target is the owner's process id, so it appears already owned.
   LOCK="$S.lock"
-  echo $$ > "$LOCK/pid" || die "cannot take the lock $LOCK"
-  trap 'rm -rf "${LOCK:?}"' EXIT
+  if ! ln -s $$ "$LOCK" 2>/dev/null; then
+    pid=$(readlink "$LOCK" 2>/dev/null) || pid=""
+    case "$pid" in *[!0-9]*) pid="" ;; esac
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then die "a review is already running in this worktree (process $pid)"; fi
+    rm -rf "${LOCK:?}"
+    ln -s $$ "$LOCK" 2>/dev/null || die "another review has just started in this worktree"
+  fi
+  W=""
+  trap 'rm -f "${LOCK:?}"; [ -z "$W" ] || rm -rf "${W:?}"' EXIT
 
   branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || branch="(detached)"
   if [ -d "$S" ] && { [ "$restart" -eq 1 ] || [ "$(cat "$S/branch" 2>/dev/null)" != "$branch" ]; }; then rm -rf "$S"; fi
@@ -290,7 +298,7 @@ cmd_review() {
         die "--base '$base' is not a commit or tree here"
     else
       for cand in "$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)" \
-                  origin/main origin/master main master; do
+                  origin/main origin/master main master "$(git config --get init.defaultBranch)"; do
         [ -n "$cand" ] || continue
         base=$(git merge-base "$cand" HEAD 2>/dev/null) && break
         base=""
@@ -312,7 +320,13 @@ cmd_review() {
     rm -rf "$R"; [ "$round" -gt 1 ] || rm -rf "$S"
     die "nothing to review: no tracked difference from $(git rev-parse --short "$base"). Pass --base <ref> for another base; git add new files."
   fi
-  names=$(project_block "$snap" | reviewers_of) || exit 3
+  # The reviewers are fixed when the session starts, from the block the base already holds when
+  # there is one, so that a change cannot remove its own reviewer between rounds.
+  if [ ! -s "$S/reviewers" ]; then
+    names=$( { project_block "$base" || project_block "$snap"; } | reviewers_of) || exit 3
+    printf '%s\n' "$names" > "$S/reviewers"
+  fi
+  names=$(cat "$S/reviewers")
   prev=$(cat "$S/snap" 2>/dev/null) || prev=""
   left_out=$(git ls-files --others --exclude-standard | sed 's/^/     /')
 
@@ -333,11 +347,15 @@ cmd_review() {
         else . end)' "$S/ledger.json" > "$R/ledger.json" || die "the session ledger is unreadable; run with --restart"
   must=$(jq -r '[.[] | select(.status == "disputed") | .id] | join(" ")' "$R/ledger.json")
 
-  # Reviewers are pointed at a copy of the snapshot, so their file tools reach the tracked files
-  # as reviewed and nothing else in the working directory.
-  VIEW="$R/view"
-  mkdir "$VIEW" && git archive "$snap" | tar -x -C "$VIEW"
-  [ -n "$(ls -A "$VIEW" 2>/dev/null)" ] || die "could not lay out a copy of the tracked files"
+  # Reviewers are pointed at a copy of the snapshot in a directory outside the repository, so they
+  # start among the tracked files as reviewed, and their CLIs do not pick up instruction files
+  # from the working directory above. The copy is every tracked file, untransformed.
+  W=$(mktemp -d "${TMPDIR:-/tmp}/baseline-round.XXXXXX") || die "cannot create a temporary directory"
+  W=$(cd "$W" && pwd -P)
+  VIEW="$W/view"
+  mkdir "$VIEW" && GIT_INDEX_FILE="$W/index" git read-tree "$snap" &&
+    GIT_INDEX_FILE="$W/index" git checkout-index -a -f --prefix="$VIEW/" ||
+    die "could not lay out a copy of the tracked files"
 
   {
     cat "$ROOT/prompts/review.md"
@@ -385,19 +403,24 @@ cmd_review() {
     mark=""
   fi
 
-  for r in $names; do ask "$r" "$R/prompt.md" "$R" "$must" & done
+  for r in $names; do ask "$r" "$R/prompt.md" "$W/$r" "$must" & done
   wait
-  find "$VIEW" -depth -delete 2>/dev/null
+  # Keep each reviewer's prompt, reply and log with the session; the copy of the files goes.
+  for r in $names; do cp -R "$W/$r" "$R/$r" 2>/dev/null; done
+  rm -rf "${W:?}"; W=""
 
   printf 'baseline review: round %s, base %s, reviewers: %s\n' "$round" "$(git rev-parse --short "$base")" "$names"
   # A reviewer counts only with a reply that passes the same test again here, in this process.
   bad=""
   for r in $names; do
-    if [ -f "$R/$r.failed" ]; then bad="$bad $r"
-    elif [ -n "$(reply_problem "$R/$r.json" "$must")" ]; then reply_problem "$R/$r.json" "$must" > "$R/$r.failed"; bad="$bad $r"; fi
+    why=""
+    if [ -f "$R/$r/failed" ]; then why=$(cat "$R/$r/failed")
+    elif [ ! -f "$R/$r/reply.json" ]; then why="it left no reply"
+    else why=$(reply_problem "$R/$r/reply.json" "$must"); fi
+    [ -z "$why" ] || { printf '%s\n' "$why" > "$R/$r.why"; bad="$bad $r"; }
   done
   if [ -n "$bad" ]; then
-    for r in $bad; do printf '\n== %s could not answer, after every attempt: %s\n   log: %s\n' "$r" "$(cat "$R/$r.failed")" "$R/$r.log"; done
+    for r in $bad; do printf '\n== %s could not answer, after every attempt: %s\n   log: %s\n' "$r" "$(cat "$R/$r.why")" "$R/$r/log"; done
     printf '\n== result: FAIL. A reviewer could not answer, so nothing was recorded.\n'
     printf '   Fix the cause (baseline doctor --probe names it), then run the same command again.\n'
     return 2
@@ -408,7 +431,7 @@ cmd_review() {
   voters=1
   for r in $names; do
     voters=$((voters + 1))
-    jq --arg r "$r" --argjson round "$round" --slurpfile reply "$R/$r.json" '
+    jq --arg r "$r" --argjson round "$round" --slurpfile reply "$R/$r/reply.json" '
       $reply[0] as $x
       | map(. as $f | if .status == "disputed"
             then .votes += ([$x.rulings[] | select(.id == $f.id) | {by: $r, ruling: .ruling, reason: .reason}] | .[0:1])
@@ -428,7 +451,7 @@ cmd_review() {
   echo "$round" > "$S/round"; echo "$snap" > "$S/snap"
 
   for r in $names; do
-    printf '\n== %s: %s\n' "$r" "$(jq -r '.verdict' "$R/$r.json")"
+    printf '\n== %s: %s\n' "$r" "$(jq -r '.verdict' "$R/$r/reply.json")"
     jq -r --arg r "$r" --argjson round "$round" '.[] | select(.by == $r and .round == $round)
       | "\(.id)  \(.file):\(.line)\n    \(.problem)\n    fix: \(.fix)"' "$S/ledger.json"
   done
@@ -465,7 +488,7 @@ cmd_review() {
 
 project_line() {
   local top
-  top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "note     not in a git repository"; return 0; }
+  top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "note     this directory is not a git repository: NOT SET UP. Do the /adopt steps before any other work here."; return 0; }
   if ( cd "$top" && project_block > /dev/null ); then
     echo "ok       project $top: set up"
   else
@@ -509,7 +532,8 @@ cmd_ready() {
 
   mode=$(jq -r '.permissions.defaultMode // "default"' "$HOME/.claude/settings.json" 2>/dev/null) || mode="unknown"
   case "$mode" in auto|bypassPermissions) ;; *)
-    echo "note     Claude Code's default permission mode here is '$mode'. baseline's own commands never prompt, but a project's check, git or host commands can. For a run with no prompts at all, use auto mode." ;;
+    echo "FIX      Claude Code's default permission mode is '$mode', so a project's own commands (its check, git, the host's CLI) can stop a run at a permission prompt. Set permissions.defaultMode to \"auto\" in ~/.claude/settings.json."
+    bad=1 ;;
   esac
   project_line
   if [ "$bad" -eq 0 ]; then echo "READY"; else echo "NOT READY: fix each FIX line above, then run baseline ready again"; fi

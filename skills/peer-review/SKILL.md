@@ -28,7 +28,9 @@ lets it run outside the sandbox without a permission prompt.
 ```
 
 Later rounds drop `--task` and add `--disputes /full/path/to/file` when you dispute something.
-Run it as a background task and act when it finishes. Do not poll it.
+Run it as a background task and act when it finishes. Do not poll it. In a repository with no
+remote whose default branch is not `main` or `master`, add `--base <that branch>` to the first
+round.
 
 - **Exit 0, `PASS`**: every reviewer passed. Go to step 4.
 - **Exit 1, `FAIL`**: findings, each with an id such as `R1-codex-2`. Go to step 3.
@@ -41,7 +43,9 @@ Run it as a background task and act when it finishes. Do not poll it.
 
 The reviewers decide whether the change passes. For each finding:
 
-- **You agree.** Fix it. Look for the same mistake elsewhere in the change and fix that too.
+- **You agree.** Fix it, and look for the same mistake elsewhere in the change and fix that too.
+  Where a test, a lint rule, a type or an assertion can catch this class of mistake, add it now,
+  with the fix, so that the reviewers see it in the next round.
 - **You believe it is wrong, or outside the task.** Do not change the code. Add a line
   `ID: your reason` to a disputes file. In the next round every reviewer rules on it, including
   the one who did not raise it. You count as one vote for "not an issue". It is dropped only when
@@ -57,15 +61,11 @@ Keep going until `PASS`. Do not stop to ask the owner, and never ship with a fin
 
 Do this after `PASS`, for what the review taught.
 
-**Each finding you fixed.** Take the first that fits:
-
-1. **A check.** If a test, a lint rule, a type or an assertion can catch this class of mistake,
-   add it. That needs no lesson.
-2. **A lesson.** If the same kind of mistake could happen in this project again, add one line
-   under `### Lessons` in the project's baseline block. Write the rule for the class of mistake,
-   not the story of this one: "Escape user input in every `$wpdb` query", not "the search form
-   had an injection bug".
-3. **Nothing.** A one-off slip with no general rule teaches nothing.
+**Each finding you fixed.** If you added a check for it in step 3, that is the lesson, and it
+needs no words. Otherwise, if the same kind of mistake could happen in this project again, add one
+line under `### Lessons` in the project's baseline block. Write the rule for the class of mistake,
+not the story of this one: "Escape user input in every `$wpdb` query", not "the search form had
+an injection bug". A one-off slip with no general rule teaches nothing: write nothing.
 
 **Each finding the majority dropped.** That was a reviewer's mistake. If the same kind was
 dropped before in this project, or plainly will come up again, add a lesson that starts with
@@ -80,8 +80,8 @@ dropped before in this project, or plainly will come up again, add a lesson that
   baseline's repository titled `lesson: <the rule>`. It reaches every project with the next
   release.
 
-A check you add is part of the change: run the project's check, commit, and run one more round.
-A lesson line alone does not need another round.
+A lesson line is the only thing that may change after `PASS`. `PASS` closes the review, so any
+other edit after it starts a new one: run step 2 again with `--task`.
 
 ## 5. Report
 
