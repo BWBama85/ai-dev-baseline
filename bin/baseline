@@ -650,15 +650,15 @@ cmd_approved() {
 
 # --- the pull request's own reviewer -----------------------------------------------------------
 
-# The pull-request reviewer a block (on stdin) names, or nothing when it names none.
+# The pull-request reviewer a block (on stdin) names: `codex`, `none`, or nothing when the block
+# has no such line.
 pr_reviewer_of() {
   local line v
   line=$(grep -m 1 '^- PR review:' || true)
   [ -n "$line" ] || return 0
   v=$(printf '%s\n' "${line#- PR review:}" | tr 'A-Z' 'a-z' | tr -d '[:space:]')
   case "$v" in
-    none) ;;
-    codex) echo codex ;;
+    none|codex) echo "$v" ;;
     *) die "the PR review line names no pull-request reviewer there is: '$v' (there are: codex, none)" ;;
   esac
 }
@@ -737,7 +737,9 @@ cmd_pr() {
   top=$(git rev-parse --show-toplevel 2>/dev/null) || die "pr needs a git repository"
   cd "$top" || die "cannot enter $top"
   who=$(project_pr_reviewer) || exit 3
-  if [ -z "$who" ]; then
+  # Only a block that says `none` skips the wait. One with no line at all has not been set up for it.
+  [ -n "$who" ] || die "this project's baseline block has no PR review line. Do the /adopt steps, as a refresh, then run this again."
+  if [ "$who" = none ]; then
     echo "baseline pr: PASS. This project names no pull-request reviewer (PR review: none)."; return 0
   fi
   command -v gh >/dev/null 2>&1 || die "pr needs the gh CLI"
@@ -876,7 +878,7 @@ cmd_ready() {
 
   # A run should not learn at its last step that it cannot reach the pull request's reviewer.
   if who=$(project_pr_reviewer); then
-    [ -z "$who" ] || gh auth status > /dev/null 2>&1 ||
+    [ "$who" != codex ] || gh auth status > /dev/null 2>&1 ||
       { echo "FIX      this project's pull requests are reviewed by $who, and the gh CLI is missing or not signed in. Run: gh auth login"; bad=1; }
   else
     echo "FIX      the PR review line of this project's block names no reviewer there is: see the line above"; bad=1

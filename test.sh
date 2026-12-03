@@ -888,6 +888,11 @@ mkdir -p "$PRP/sub"; echo 1 > "$STUB/gh.auth"
 t "ready finds the reviewer from a subdirectory too" has "$T/ready.out" "the gh CLI is missing or not signed in"
 git -C "$PRP" update-ref -d refs/remotes/origin/HEAD; git -C "$PRP" update-ref -d refs/remotes/origin/main
 git -C "$PRP" commit -q -am "the line is there again"
+grep -v '^- PR review:' "$PRP/AGENTS.md" > "$PRP/AGENTS.md.new" && mv "$PRP/AGENTS.md.new" "$PRP/AGENTS.md"
+prstubs
+t "a block with no PR review line at all is not a pass: exit 3" rc_is 3 pr 7
+t "and it says to refresh the setup"     has "$T/pr.out" "has no PR review line"
+git -C "$PRP" checkout -q -- AGENTS.md
 
 answer() { ( cd "$PRP" && PATH="$BIN:$SYS" "$BASELINE" answer "$@" ) > "$T/answer.out" 2>&1; }
 prstubs; echo "It is deliberate: see the task." > "$T/reply"
