@@ -8,8 +8,9 @@ argument-hint: <issue number | what to do>
 
 ## 1. Understand
 
-- An issue number: read it (`gh issue view <n>`) and confirm it describes this repository. If it
-  describes another codebase, stop and say which.
+- An issue number: read it from the project's tracker (`gh issue view <n>` on GitHub,
+  `glab issue view <n>` on GitLab; if you cannot tell where issues live, ask) and confirm it
+  describes this repository. If it describes another codebase, stop and say which.
 - Free text: that is the task.
 - Read the project's CLAUDE.md, including the lessons in its baseline block, and the code or
   system you are about to change.
@@ -27,8 +28,11 @@ with it.
 Make the smallest change that meets the goal. Where the project has tests, changed behaviour gets
 a test. Run targeted tests as you go.
 
-For a live system, follow "Live systems" in the baseline rules: dry run first, one change at a
-time, a known way back.
+A change to a live system is reviewed before it is made. Write a change record first: what will
+change and why, the exact commands, the dry-run output, how to undo it, and how you will verify
+it. Keep it as a file in a git repository (the infrastructure repository, or a repository of
+change records kept for that system), take the record through step 5, and only then run it,
+following "Live systems" in the baseline rules. Add the outcome to the record.
 
 ## 4. Check
 
@@ -44,11 +48,15 @@ Commit the work, then follow `/peer-review` from its step 1 through its step 4 (
 `~/.claude/skills/peer-review/SKILL.md` if it is not loaded). The task file is what you wrote in
 step 1.
 
+Commit every fix and every check the loop produces. What you ship must be what the reviewers
+passed: if anything changed after the last passing round, other than a lesson line added to
+CLAUDE.md, run the check and one more round first.
+
 ## 6. Ship
 
-- With a remote: push the branch and open a pull request. The body says what changed, how it was
-  checked, and the review result (reviewers, rounds, verdicts). Use `Closes #n` only for an issue
-  the change fully resolves.
+- With a remote: push the branch and open a pull request, or whatever the host calls it. The body
+  says what changed, how it was checked, and the review result (reviewers, rounds, verdicts). Use
+  a closing keyword such as `Closes #n` only for an issue the change fully resolves.
 - If the project has CI, read its result on the pull request once it finishes. Red is diagnosed.
 - Merging is the owner's, unless the project's CLAUDE.md says otherwise.
 - With no remote: leave the commits on the branch and say so.

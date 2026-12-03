@@ -18,7 +18,8 @@ set -u
 ROOT=$(cd "$(dirname "$0")" && pwd -P) || exit 1
 CLAUDE="$HOME/.claude"
 SETTINGS="$CLAUDE/settings.json"
-HOOK_CMD="$CLAUDE/baseline/hooks/session-start.sh"
+# Claude Code hands a hook command to a shell, so the path is stored quoted.
+HOOK_CMD="\"$CLAUDE/baseline/hooks/session-start.sh\""
 MODE=install
 QUIET=0
 PROBLEMS=0
@@ -99,10 +100,9 @@ link_all() {
 }
 
 # The settings change, as a jq program. `wire` is 1 to add the hook and 0 to only take hooks out.
-# v3's five hook scripts lived in ~/.claude/scripts; an entry naming one is dead once its link is gone.
+# $legacy holds the five commands v3 wired, each dead once its link is gone. Only an exact match is taken out.
 JQ_HOOKS='
-def ours: ((.command? // "") | tostring) as $c
-  | ($c == $cmd) or ($c | test("/\\.claude/scripts/(precommit-gate|implement-issue-gate|state-claim-gate|session-currency|session-context)\\.sh$"));
+def ours: ((.command? // "") | tostring) as $c | ($c == $cmd) or any($legacy[]; . == $c);
 def strip:
   if (.hooks | type) == "object" then
     .hooks |= with_entries(
@@ -124,20 +124,27 @@ strip
 
 # Add (1) or remove (0) the hook entry. The file is rewritten only when its content would change.
 settings() {
-  local wire=$1 tmp
+  local wire=$1 tmp legacy
   [ -f "$SETTINGS" ] || { [ "$wire" -eq 1 ] || return 0; mkdir -p "$CLAUDE" && printf '{}\n' > "$SETTINGS"; }
   if ! command -v jq >/dev/null 2>&1; then
     problem "jq is not installed, so $(short "$SETTINGS") was not touched. Install jq and re-run, or run 'baseline update' by hand."
     return 0
   fi
   tmp=$(mktemp "${TMPDIR:-/tmp}/baseline-settings.XXXXXX") || { problem "could not create a temporary file"; return 0; }
-  if ! jq --arg cmd "$HOOK_CMD" --argjson wire "$wire" "$JQ_HOOKS" "$SETTINGS" > "$tmp" 2>/dev/null; then
+  legacy=$(printf '%s\n' precommit-gate implement-issue-gate state-claim-gate session-currency session-context |
+           jq -R --arg dir "$CLAUDE/scripts" '$dir + "/" + . + ".sh"' | jq -s .)
+  if ! jq --arg cmd "$HOOK_CMD" --argjson wire "$wire" --argjson legacy "$legacy" "$JQ_HOOKS" "$SETTINGS" > "$tmp" 2>/dev/null; then
     rm -f "$tmp"
     problem "$(short "$SETTINGS") is not JSON this installer can read. It was not touched."
     return 0
   fi
   if ! jq -e -n --slurpfile a "$SETTINGS" --slurpfile b "$tmp" '$a == $b' >/dev/null 2>&1; then
-    cp -p "$SETTINGS" "$SETTINGS.baseline-backup" 2>/dev/null
+    if ! cp -p "$SETTINGS" "$SETTINGS.baseline-backup"; then
+      rm -f "$tmp"
+      problem "could not back up $(short "$SETTINGS"), so it was not touched"
+      return 0
+    fi
+    # Written in place, not renamed over, so a settings file that is a symlink stays one.
     if cat "$tmp" > "$SETTINGS"; then say "updated  $(short "$SETTINGS") (previous copy: settings.json.baseline-backup)"
     else problem "could not write $(short "$SETTINGS")"; fi
   fi
@@ -171,7 +178,9 @@ case "$MODE" in
   install)
     prune 1
     link_all
-    settings 1
+    # The hook runs whatever is at ~/.claude/baseline, so it is wired only when that is this clone.
+    if [ "$CLAUDE/baseline" -ef "$ROOT" ]; then settings 1
+    else problem "the update hook was not wired, because $(short "$CLAUDE/baseline") is not this clone"; fi
     if check > /dev/null; then say "baseline $(cat "$ROOT/VERSION" 2>/dev/null) installed from $ROOT"
     else problem "the install is incomplete:"; check | grep '^MISSING' >&2; fi
     ;;

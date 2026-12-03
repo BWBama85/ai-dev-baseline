@@ -4,7 +4,7 @@ One development workflow for every project on your machine: **Claude builds, Cod
 review, and what the reviewers catch becomes a lesson.**
 
 It is deliberately small. There is one page of rules, three skills, one script and one hook, about
-a thousand lines in all, and you can read the whole thing in ten minutes.
+1,300 lines in all with its tests, and you can read the whole thing in ten minutes.
 
 ## The loop
 
@@ -17,8 +17,9 @@ you ──▶ Claude: understand ▶ build ▶ check ──▶ Codex ─┐
 
 1. **Claude** does the work: reads the task and the code, makes the smallest change that meets the
    goal, and runs the project's check once.
-2. **Codex and Gemini** each review the change independently and read-only. Each answers `PASS` or
-   a numbered list of findings.
+2. **Codex and Gemini** each review the change independently. Codex runs in its read-only sandbox
+   and Gemini in plan mode, so neither can edit. Each answers `PASS` or a numbered list of
+   findings.
 3. **Claude** fixes the findings that are right, answers the ones that are wrong, and asks for a
    fresh review. This repeats until both pass. If it has not converged after three rounds, Claude
    stops and asks you.
@@ -42,8 +43,9 @@ Gemini: they are handed a prompt when a review runs.
 
 ## Install
 
-You need Claude Code, `git`, `jq`, and the reviewers' CLIs signed in: `codex`, and `agy`
-(Antigravity) or `gemini`. Works on macOS, Linux and Windows through WSL, with any bash from 3.2.
+You need Claude Code, `git`, `jq`, and the reviewers' CLIs signed in: `codex`, and `agy` (the
+Antigravity CLI, which is how Gemini is reached). Works on macOS and Linux (WSL included), with
+any bash from 3.2.
 
 ```bash
 git clone https://github.com/BWBama85/ai-dev-baseline ~/Code/ai-dev-baseline

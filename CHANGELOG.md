@@ -4,7 +4,7 @@ Installs follow the newest `v*` tag, so each entry here reaches every project at
 
 ## 4.0.0
 
-A reset. v3 had grown to about 207,000 lines across 240 files; v4 is about a thousand lines and
+A reset. v3 had grown to about 207,000 lines across 240 files; v4 is about 1,300 lines and
 does one thing: Claude builds, Codex and Gemini review, and findings become lessons.
 
 ### What v4 is

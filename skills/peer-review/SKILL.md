@@ -27,6 +27,8 @@ You wrote the change. Codex and Gemini review it. Each answers PASS or a list of
 - This starts the reviewers' own CLIs, which the Bash sandbox blocks. Run it with the sandbox
   disabled.
 - It takes minutes. Run it as a background task and act when it finishes. Do not poll it.
+- Change nothing in the repository while it runs. A tree that changed during a review makes the
+  review incomplete.
 - Exit 0: every reviewer passed. Exit 1: findings, printed in full. Exit 2: no findings, but a
   reviewer did not complete (not installed, not signed in, timed out). That is not a pass.
 

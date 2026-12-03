@@ -46,4 +46,6 @@ Installs follow the newest `v*` tag, not `main`. To release: bump `VERSION` and 
 - A script an update can replace while it runs (`bin/baseline`, the hook) is all functions and ends in `main "$@"; exit`, because bash reads a script from disk as it goes.
 - A test that needs a temporary directory exits when `mktemp` fails; an empty path turns every `git -C "$dir"` into a write to the real checkout.
 - A new check is finished only after it has been seen failing on input it should reject.
+- Paths can hold spaces and non-ASCII characters: read file lists from git with `-z`, and quote a path wherever a shell will parse it again.
+- A reviewer CLI's read-only mode is proven by asking it to write a file, never taken from its help text. Plain `agy -p` writes.
 <!-- baseline:end -->

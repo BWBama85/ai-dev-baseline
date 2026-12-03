@@ -41,6 +41,10 @@ cmd_update() {
   latest=$(git -C "$ROOT" tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)
   [ -n "$latest" ] || { echo "baseline: no release tags yet"; return 0; }
   if git -C "$ROOT" merge-base --is-ancestor "$latest" HEAD 2>/dev/null; then
+    # An earlier update may have checked a release out and then failed to install it.
+    if [ "$HOME/.claude/baseline" -ef "$ROOT" ] && ! "$ROOT/install.sh" --check >/dev/null 2>&1; then
+      "$ROOT/install.sh" --quiet || { echo "baseline: update failed: $(version) is checked out but its install.sh reported a problem"; return 4; }
+    fi
     echo "baseline: current ($(version))"; return 0
   fi
   if ! git -C "$ROOT" merge-base --is-ancestor HEAD "$latest" 2>/dev/null; then
@@ -53,7 +57,8 @@ cmd_update() {
 
 # --- review ---------------------------------------------------------------------------------
 
-# Run "$@" with stdin, stdout and stderr on the three named files, killed after $TIMEOUT seconds.
+# Run "$@" with stdin, stdout and stderr on the three named files. After $TIMEOUT seconds it is
+# sent TERM, and KILL five seconds later if it is still there.
 bounded() {
   local in=$1 out=$2 err=$3 pid dog rc
   shift 3
@@ -62,7 +67,7 @@ bounded() {
   (
     sleep "$TIMEOUT" & nap=$!
     trap 'kill "$nap" 2>/dev/null; exit 0' TERM
-    wait "$nap" && kill -TERM "$pid" 2>/dev/null
+    wait "$nap" && { kill -TERM "$pid"; sleep 5; kill -KILL "$pid"; } 2>/dev/null
   ) > /dev/null 2>&1 &
   dog=$!
   wait "$pid"; rc=$?
@@ -83,39 +88,40 @@ review_one() {
         codex exec --sandbox read-only --cd "$REPO" --output-last-message "$reply" - || rc=$?
       ;;
     gemini)
-      if command -v agy >/dev/null 2>&1; then
-        bounded /dev/null "$reply" "$log" agy -p "$(cat "$PROMPT")" || rc=$?
-      elif command -v gemini >/dev/null 2>&1; then
-        bounded "$PROMPT" "$reply" "$log" gemini --approval-mode plan -p "Review the change as instructed above." || rc=$?
-      else
-        echo "ERROR neither the agy nor the gemini CLI is on PATH" > "$OUT/$name.status"; return
-      fi
+      # Gemini is reached through the Antigravity CLI. Plan mode is what keeps it from writing:
+      # without it `agy -p` creates and edits files.
+      command -v agy >/dev/null 2>&1 || { echo "ERROR the agy CLI is not on PATH" > "$OUT/$name.status"; return; }
+      bounded /dev/null "$reply" "$log" agy --mode plan --add-dir "$OUT" -p "$(cat "$PROMPT")" || rc=$?
       ;;
   esac
-  if [ "$rc" -eq 143 ]; then
+  if [ "$rc" -eq 143 ] || [ "$rc" -eq 137 ]; then
     echo "ERROR timed out after ${TIMEOUT}s" > "$OUT/$name.status"
   elif [ "$rc" -ne 0 ]; then
     echo "ERROR its CLI exited $rc" > "$OUT/$name.status"
   else
-    verdict=$(grep -Eo 'VERDICT:[[:space:]]*(PASS|FINDINGS)' "$reply" | tail -n 1 | grep -Eo '(PASS|FINDINGS)$')
+    # The verdict is the last line that is not blank, and nothing else on that line.
+    verdict=$(grep -v '^[[:space:]]*$' "$reply" | tail -n 1 | tr -d '*`[:space:]')
     case "$verdict" in
-      PASS|FINDINGS) echo "$verdict" > "$OUT/$name.status" ;;
-      *) echo "ERROR its reply has no VERDICT line" > "$OUT/$name.status" ;;
+      VERDICT:PASS) echo PASS > "$OUT/$name.status" ;;
+      VERDICT:FINDINGS) echo FINDINGS > "$OUT/$name.status" ;;
+      *) echo "ERROR its reply does not end in a VERDICT line" > "$OUT/$name.status" ;;
     esac
   fi
 }
 
 # The whole change as one patch: tracked differences from $1, then each untracked file as an addition.
 change_patch() {
-  local f
-  git diff "$1" --
-  git ls-files --others --exclude-standard | while IFS= read -r f; do
-    git diff --no-index -- /dev/null "$f"
-  done
+  local f rc
+  git diff "$1" -- || return 1
+  while IFS= read -r -d '' f; do
+    [ -f "$f" ] || continue
+    git diff --no-index -- /dev/null "$f"; rc=$?
+    [ "$rc" -le 1 ] || return 1
+  done < <(git ls-files -z --others --exclude-standard)
 }
 
-# What the working tree looks like, to tell whether a reviewer changed it.
-tree_state() { git status --porcelain; git diff | cksum; }
+# Everything a reviewer could have changed: the commit, the index, and the content under review.
+tree_state() { git rev-parse --verify --quiet HEAD; git status --porcelain; change_patch "$1" | cksum; }
 
 cmd_review() {
   local base="" task="" notes="" reviewers="" r cand before status result=0 errors=0 inline_max=100000
@@ -148,13 +154,17 @@ cmd_review() {
       base=$(git merge-base "$cand" HEAD 2>/dev/null) && break
       base=""
     done
-    [ -n "$base" ] || base=$(git hash-object -t tree /dev/null)
+    if [ -z "$base" ]; then
+      ! git rev-parse --verify --quiet HEAD >/dev/null ||
+        die "cannot tell what this change is based on: no main or master branch here. Pass --base <ref>."
+      base=$(git hash-object -t tree /dev/null)
+    fi
   fi
 
   OUT=$(mktemp -d "${TMPDIR:-/tmp}/baseline-review.XXXXXX") || die "cannot create a temporary directory"
   PROMPT="$OUT/prompt.md"
-  change_patch "$base" > "$OUT/change.patch"
-  [ -s "$OUT/change.patch" ] || die "nothing to review: no difference from $(git rev-parse --short "$base" 2>/dev/null || echo "$base") (pass --base <ref> to choose another base)"
+  change_patch "$base" > "$OUT/change.patch" || { rm -rf "$OUT"; die "could not build the patch for this change"; }
+  [ -s "$OUT/change.patch" ] || { rm -rf "$OUT"; die "nothing to review: no difference from $(git rev-parse --short "$base" 2>/dev/null || echo "$base") (pass --base <ref> to choose another base)"; }
 
   {
     cat "$ROOT/prompts/review.md"
@@ -162,16 +172,17 @@ cmd_review() {
     if [ -n "$task" ]; then cat "$task"; else echo "(Not stated. Infer the intent from the change and say what you inferred.)"; fi
     if [ -n "$notes" ]; then printf '\n## Author'"'"'s notes on earlier findings\n\n'; cat "$notes"; fi
     printf '\n## The change\n\nRepository: %s\nBase: %s\n\n' "$REPO" "$base"
-    if [ "$(wc -c < "$OUT/change.patch")" -le "$inline_max" ]; then
-      printf -- '----- BEGIN PATCH -----\n'; cat "$OUT/change.patch"; printf -- '----- END PATCH -----\n'
-    else
-      printf 'The patch is too large to include. Read it yourself from inside the repository:\n\n'
-      printf '    git diff %s --\n\nUntracked files that are part of the change (read each one):\n\n' "$base"
-      git ls-files --others --exclude-standard | sed 's/^/    /'
-    fi
   } > "$PROMPT"
+  # One reviewer takes its prompt as a single argument, which Linux caps at 128 KiB.
+  [ "$(wc -c < "$PROMPT")" -le "$inline_max" ] || { rm -rf "$OUT"; die "the task and notes are too large to send to a reviewer"; }
+  if [ $(( $(wc -c < "$PROMPT") + $(wc -c < "$OUT/change.patch") )) -le "$inline_max" ]; then
+    { printf -- '----- BEGIN PATCH -----\n'; cat "$OUT/change.patch"; printf -- '----- END PATCH -----\n'; } >> "$PROMPT"
+  else
+    printf 'The patch is too large to include here. It is this file, which you must read in full:\n\n    %s\n' \
+      "$OUT/change.patch" >> "$PROMPT"
+  fi
 
-  before=$(tree_state)
+  before=$(tree_state "$base")
   for r in $reviewers; do review_one "$r" & done
   wait
 
@@ -183,12 +194,12 @@ cmd_review() {
     case "$status" in
       PASS) ;;
       FINDINGS) result=1; cat "$OUT/$r.md"; echo ;;
-      *) errors=1; tail -n 3 "$OUT/$r.log" 2>/dev/null ;;
+      *) errors=1; cat "$OUT/$r.md" 2>/dev/null; tail -n 3 "$OUT/$r.log" 2>/dev/null ;;
     esac
   done
-  if [ "$before" != "$(tree_state)" ]; then
+  if [ "$before" != "$(tree_state "$base")" ]; then
     errors=1
-    printf '\n== the working tree changed while the reviewers ran. A reviewer may have edited files: read `git status` before going on.\n'
+    printf '\n== the working tree changed while the reviewers ran. Nobody may edit during a review: read `git status`, then review again.\n'
   fi
   [ "$result" -ne 0 ] || [ "$errors" -eq 0 ] || result=2
   case "$result" in
@@ -209,8 +220,7 @@ cmd_doctor() {
   if command -v codex >/dev/null 2>&1; then echo "ok       reviewer codex: $(command -v codex)"
   else echo "MISSING  reviewer codex: no codex CLI on PATH"; fi
   if command -v agy >/dev/null 2>&1; then echo "ok       reviewer gemini: $(command -v agy)"
-  elif command -v gemini >/dev/null 2>&1; then echo "ok       reviewer gemini: $(command -v gemini)"
-  else echo "MISSING  reviewer gemini: no agy or gemini CLI on PATH"; fi
+  else echo "MISSING  reviewer gemini: no agy (Antigravity) CLI on PATH"; fi
   if top=$(git rev-parse --show-toplevel 2>/dev/null); then
     if grep -q 'baseline:start' "$top/CLAUDE.md" 2>/dev/null; then echo "ok       project $top: adopted"
     else echo "note     project $top: no baseline block in CLAUDE.md (run /adopt)"; fi
