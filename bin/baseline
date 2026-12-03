@@ -312,6 +312,9 @@ cmd_review() {
   branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || branch="(detached)"
   if [ -d "$S" ] && { [ "$restart" -eq 1 ] || [ "$(cat "$S/branch" 2>/dev/null)" != "$branch" ]; }; then rm -rf "$S"; fi
 
+  # A session whose first round never completed holds nothing: it starts over from the arguments.
+  if [ -d "$S" ] && [ "$(cat "$S/round" 2>/dev/null)" = 0 ]; then rm -rf "$S"; fi
+
   if [ ! -d "$S" ]; then
     [ -z "$disputes" ] || die "there is no review in progress to dispute"
     [ -n "$task" ] || die "the first round needs --task <file>: what was asked and what done means"
@@ -512,8 +515,10 @@ cmd_review() {
 project_line() {
   local top
   top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "note     this directory is not a git repository: NOT SET UP. Do the /adopt steps before any other work here."; return 0; }
-  if ( cd "$top" && project_block > /dev/null ); then
+  if grep -q 'baseline:start' "$top/AGENTS.md" 2>/dev/null && grep -q '^@AGENTS\.md' "$top/CLAUDE.md" 2>/dev/null; then
     echo "ok       project $top: set up"
+  elif ( cd "$top" && project_block > /dev/null ); then
+    echo "note     project $top: NOT SET UP as this release expects (the block belongs in AGENTS.md, imported by CLAUDE.md). Do the /adopt steps, as a refresh, before any other work here."
   else
     echo "note     project $top: NOT SET UP. Do the /adopt steps before any other work here."
   fi

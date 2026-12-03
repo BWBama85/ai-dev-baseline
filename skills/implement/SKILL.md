@@ -21,8 +21,10 @@ Run this first, exactly as written, with nothing else in the call:
 - Exit 1: each `FIX` line names what is wrong and what to run. Fix it and run `ready` again.
   Work starts only after it prints `READY`.
 - `NOT SET UP`: follow `/adopt` first, as its own change, and see it landed on the default branch
-  (its step 5) before you branch for this task. The task is built on a project that has its
-  check, its reviewers and its lessons in place.
+  (its step 5) before you branch for this task. Where its step 5 says the adoption stays on its
+  own branch (no remote, and a default branch with work in progress), branch for this task from
+  the reviewed adoption commit instead, and say in your report where both sets of commits are.
+  Either way the task is built on a project that has its check, reviewers and lessons in place.
 
 ## 1. Understand
 

@@ -18,7 +18,7 @@ export GIT_CONFIG_NOSYSTEM=1
 # A caller's GIT_DIR or GIT_INDEX_FILE would aim the fixture commands at the caller's repository.
 # shellcheck disable=SC2046
 unset $(git rev-parse --local-env-vars)
-unset BASELINE_REVIEW_TIMEOUT BASELINE_REVIEW_ATTEMPTS
+unset BASELINE_REVIEW_TIMEOUT BASELINE_REVIEW_ATTEMPTS CODEX_HOME
 mkdir -p "$HOME" "$TMPDIR"
 
 FAIL=0
@@ -256,6 +256,7 @@ project() { # project <dir> <reviewers line>
   git -C "$1" init -q -b main
   echo one > "$1/app.txt"
   printf '# Project\n\n<!-- baseline:start -->\n## Baseline\n\n- Check: `true`\n- Reviewers: %s\n\n### Lessons\n\n- Project-lesson-marker: count from one.\n<!-- baseline:end -->\n' "$2" > "$1/AGENTS.md"
+  echo '@AGENTS.md' > "$1/CLAUDE.md"
   git -C "$1" add -A
   git -C "$1" commit -q -m first
   git -C "$1" switch -q -c work
@@ -278,7 +279,7 @@ fresh() {
 }
 project "$PROJ" "codex, gemini"
 mkdir -p "$HOME/.codex"
-printf 'model = "owner-model-9"\nmodel_reasoning_effort = "high"\n\n[profiles.other]\nmodel = "not-this-one"\n' > "$HOME/.codex/config.toml"
+printf 'model = "owner-model-9" # the team default\nmodel_reasoning_effort = \047high\047\n\n[profiles.other]\nmodel = "not-this-one"\n' > "$HOME/.codex/config.toml"
 printf 'Make it count to three.\n\nAssumptions\n- none\n' > "$T/task"
 
 # --- review: one clean round ------------------------------------------------------------------
@@ -290,6 +291,8 @@ t "the session is closed and kept as a record" test -d "$PROJ/.git/baseline-revi
 t "codex runs read-only"                has "$STUB/codex.args" "--sandbox read-only"
 t "codex runs without the owner's config, apps or plugins" has "$STUB/codex.args" "--ignore-user-config --disable apps --disable plugins"
 t "but with the owner's choice of model" has "$STUB/codex.args" 'model="owner-model-9"'
+t "and reasoning effort"                has "$STUB/codex.args" 'model_reasoning_effort="high"'
+t "and not a model from a profile"      not has "$STUB/codex.args" "not-this-one"
 t "gemini is denied its MCP tools"      has "$STUB/agy.args" 'mcp(*)'
 t "codex is held to the reply schema"   has "$STUB/codex.args" "--output-schema"
 t "gemini is denied the shell"          has "$STUB/agy.args" 'command(*)'
@@ -468,6 +471,9 @@ git -C "$PROJ" merge -q left > /dev/null 2>&1
 t "an unresolved merge cannot be reviewed: exit 3" rc_is 3 review --task "$T/task"
 t "and it says why"                     has "$T/review.out" "could not snapshot"
 git -C "$PROJ" merge --abort; git -C "$PROJ" reset -q --hard HEAD~1; git -C "$PROJ" branch -q -D left
+echo five >> "$PROJ/app.txt"; stubs
+t "a first round that failed is retried from its arguments, base included" review --task "$T/task" --base HEAD
+t "so the new base is the one used"     not has "$STUB/codex.prompt" "+two"
 
 fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
 git -C "$PROJ" commit -q -am "work in progress"; git -C "$PROJ" switch -q -c other; stubs
@@ -547,6 +553,8 @@ t "ready in a project with no block still passes" ready
 t "and says the project is not set up"  has "$T/ready.out" "NOT SET UP"
 PROJ="$T/elsewhere"; ready
 t "a directory that is not a repository is not set up either" has "$T/ready.out" "not a git repository: NOT SET UP"
+PROJ=$SOLO; git -C "$SOLO" rm -q -f CLAUDE.md; ready
+t "a block that CLAUDE.md does not import needs a refresh" has "$T/ready.out" "NOT SET UP as this release expects"
 PROJ=$PROJ_KEEP
 jq '.permissions.defaultMode = "default"' "$S" > "$T/settings.tmp" && cat "$T/settings.tmp" > "$S"
 t "ready refuses a permission mode that can prompt: exit 1" rc_is 1 ready
