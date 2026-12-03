@@ -211,8 +211,9 @@ again.
     issue, which no keyword names, once all its sub-issues are closed. An issue whose pull request has not
     merged stays as it is.
 - `Merge: manual`: stop with every pull request ready. Give the owner the merge command above
-  with its numbers and commit filled in, and the command that closes the parent issue, which the
-  merge does not close.
+  with its numbers and commit filled in. Where the layers have a parent issue and this merge
+  closes the last of its sub-issues, add the command that closes the parent, which the merge
+  does not.
 - With no remote: leave the commits on the branch and say so. Further layers are then built one
   on the other locally: branch the next from the approved commit of the one before, pass that
   commit as `--base` to its review, and report the branches in order at the end. Nothing tracks
