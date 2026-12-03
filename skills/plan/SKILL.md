@@ -1,0 +1,84 @@
+---
+name: plan
+description: Turn a request into issues sized for stacked pull requests, one issue per reviewable layer, in order. Use for work larger than one small change, to split an issue that is too big, or to file work for later. /implement runs it for you when given plain text.
+argument-hint: <what is wanted | issue number to split>
+---
+
+# /plan
+
+An issue is one layer of work: one branch, one pull request, one review. A reviewer who is shown
+one small change finds what is wrong with it; shown a large one, they find something different
+every time and the review never settles. So the plan decides how well everything after it goes.
+
+Do this without asking. Where the request leaves a choice open, settle it and write it in the
+issue under `Assumptions`.
+
+## 1. Understand
+
+- Read the request, or the issue you were asked to split, and confirm it describes this
+  repository. The commands here are GitHub's (`gh issue view <n>`); on another host use its own
+  tracker (`glab issue view <n>` on GitLab) for each step.
+- Read the code or system it changes. A plan made without reading it is a guess.
+- Search the tracker before filing anything, so that nothing is filed twice:
+  `gh issue list --state open --search "<key words>"`.
+
+## 2. Split it into layers
+
+Most requests are one layer. Do not split for the sake of it. Split when the change has parts a
+reviewer would want to judge separately, using these rules:
+
+- **One concern per layer.** A refactor that makes room for a change is its own layer, below the
+  change. A behaviour change and a rename never share one.
+- **Small enough to hold in mind.** Aim for under about 300 changed lines, not counting generated
+  files, lockfiles and pure moves. A layer that will pass about 1,000 is split again.
+- **The project works after every layer.** Its check passes with that layer and the ones below
+  it, without the ones above. Tests travel with the code they test.
+- **Ordered by what depends on what.** What the rest builds on goes at the bottom: a data shape
+  before the logic that uses it, the logic before the interface on top of it.
+- **Only what depends on each other is stacked.** Work that could land in any order is not a
+  layer of this stack. Give it its own issue, and it gets its own pull request.
+
+## 3. Write the issues
+
+One issue per layer. The title is the outcome, in plain words. The body:
+
+```markdown
+## Goal
+
+What is wanted and why, in the owner's terms.
+
+## Done means
+
+- Each line is something a reviewer can check.
+
+## Scope
+
+What this layer changes, and what it leaves to which later layer.
+
+## Assumptions
+
+Each choice the request left open, and how it was settled. Leave the heading out when there are none.
+```
+
+Do not describe the solution. The reviewers judge the change against this text.
+
+- **One layer:** file the issue.
+  `gh issue create --title "<outcome>" --body-file <file>`
+- **More than one:** first a parent issue that holds the whole request in the owner's words and
+  the order of the layers. Then each layer as its sub-issue, bottom layer first, each from the
+  second on blocked by the one before it:
+  `gh issue create --parent <parent> --blocked-by <previous layer> --title "<outcome>" --body-file <file>`
+  Where the host's tracker has no sub-issues or blocking links, list the layers in order in the
+  parent issue and name the parent in each layer's issue.
+- **An issue you were asked to split** becomes the parent: leave its text as it is and file the
+  layers under it.
+- **No tracker** (no remote, or a host without issues): write the same plan into a file, one
+  section per layer in order. That file is what `/implement` works from.
+
+## 4. Report
+
+The issues in order, bottom layer first, one line each, and the command that builds them:
+`/implement <parent issue>` where the layers are its sub-issues, `/implement <issue> <issue> ...`
+with every layer in order where the tracker has no sub-issues, or `/implement <issue>` for a
+single layer. An issue you filed apart from the stack, because it does not depend on it, gets
+its own `/implement <issue>` line.

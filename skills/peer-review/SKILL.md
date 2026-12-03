@@ -14,7 +14,9 @@ passes, and not before: there is no round limit.
 - Unless `/implement` already did so for this task, run `~/.claude/baseline/bin/baseline ready`
   first and fix whatever it names. It proves the reviewers before they are handed the project.
 - Work from inside the project's git repository, with at least one commit. The review covers
-  everything that differs from the default branch: commits, staged and unstaged edits.
+  everything that differs from the default branch: commits, staged and unstaged edits. On a
+  layer of a stack of pull requests it covers that layer alone: what differs from the layer
+  below, which the command works out.
 - `git add` every new file that belongs to the change. Untracked files are never sent to a
   reviewer, so that a stray credentials file cannot leak. The command lists what it left out.
 - Write the task to a file (`mktemp`): what was asked and what "done" means, in the owner's
@@ -78,7 +80,9 @@ Keep going until `PASS`. Do not stop to ask the owner, and never ship with a fin
 
 ## 4. Ship exactly what passed
 
-`PASS` is for one tree, which it names, and it closes the review.
+`PASS` is for one tree, which it names, and it closes the review. The pass is kept for the
+branch: its tree, and what it was reviewed against. `baseline approved <branch>` can therefore
+answer for any layer of a stack later, and says no once the branch or the layer below it changes.
 
 First look at what `PASS` printed under "dropped by majority". A finding dropped in this last
 round has not had its lesson considered yet: if it warrants a `Review:` lesson by the rule in
@@ -94,7 +98,8 @@ Exit 0: the commit it names is exactly what the reviewers passed. Any other answ
 content changed after the pass, by a lesson line, a single edit or a staged leftover. Commit it
 and start a **new** review from step 2: with `--task` again, and with `--base` set to the base id
 that `PASS` printed, so that the new review compares against the same point even though your
-branch has moved. A closed review has no later rounds. Nothing is pushed or merged before
+branch has moved. On a layer of a `gh stack` stack leave `--base` out: its base is the layer
+below, as it is now. A closed review has no later rounds. Nothing is pushed or merged before
 `approved` exits 0, and what is merged is the commit it named.
 
 ## 5. Report

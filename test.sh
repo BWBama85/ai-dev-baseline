@@ -366,7 +366,7 @@ git -C "$PROJ" reset -q --hard HEAD~1
 t "back on the passed commit it is approved again" approved
 finding "a second look found this" > "$STUB/codex.reply"; review --task "$T/task"
 t "but not while a newer review of it has findings open: exit 1" rc_is 1 approved
-t "and it says a newer review is in progress" has "$T/approved.out" "a newer review is in progress"
+t "and it says a newer review is in progress" has "$T/approved.out" "is in progress here"
 find "$PROJ/.git" -maxdepth 1 -name 'baseline-review' -exec rm -rf {} +
 t "nor after that newer review is abandoned: the old pass does not come back" rc_is 1 approved
 
@@ -723,6 +723,8 @@ for a in "$@"; do
 done
 case "$*" in
   "auth status"*) exit "$(cat "$STUB/gh.auth" 2>/dev/null || echo 0)" ;;
+  stack*--help*) [ ! -f "$STUB/gh.nostack" ] || exit 1; cat "$STUB/gh.stackhelp" 2>/dev/null || echo "--json --auto --open --yes --upstack"; exit 0 ;;
+  "stack view --json"*) [ ! -f "$STUB/gh.stackrc" ] || exit "$(cat "$STUB/gh.stackrc")"; [ -f "$STUB/gh.stack" ] || exit 2; src=$(cat "$STUB/gh.stack") ;;
   *addPullRequestReviewThreadReply*) src='{}' ;;
   *resolveReviewThread*) src="{\"data\":{\"resolveReviewThread\":{\"thread\":{\"isResolved\":$(cat "$STUB/gh.resolved" 2>/dev/null || echo true)}}}}" ;;
   *reviewThreads*)   # gh.nothreads holds how many more lookups fail
@@ -921,6 +923,106 @@ t "and not where they are not"          not has "$T/ready.out" "gh CLI"
 grep -v '^- Merge:' "$PRP/AGENTS.md" > "$PRP/AGENTS.md.new" && mv "$PRP/AGENTS.md.new" "$PRP/AGENTS.md"
 ( cd "$PRP" && PATH="$BIN:$SYS" "$BASELINE" ready ) > "$T/ready.out" 2>&1
 t "a block that lacks a line this release writes needs a refresh" has "$T/ready.out" "its block has no line for: Merge"
+
+# --- a stack of pull requests -----------------------------------------------------------------
+
+# Two layers: `work` on main, `layer2` on work. gh stack is asked which branch is below which.
+STK="$T/stack"
+project "$STK" "codex"
+git -C "$STK" switch -q -c layer2
+echo layer-two >> "$STK/app.txt"; git -C "$STK" commit -q -am third
+git -C "$STK" config remote.origin.url https://github.com/example/project.git
+stack() { stubs; printf '{"trunk":"main","currentBranch":"x","branches":[{"name":"work","isMerged":%s},{"name":"layer2","isMerged":false}]}\n' "${1:-false}" > "$STUB/gh.stack"; }
+sreview()   { ( cd "$STK" && PATH="$BIN:$SYS" "$BASELINE" review "$@" ) > "$T/review.out" 2>&1; }
+sapproved() { ( cd "$STK" && "$BASELINE" approved "$@" ) > "$T/approved.out" 2>&1; }
+patch() { sed -n '/BEGIN PATCH/,/END PATCH/p' "$STUB/codex.prompt"; }
+
+git -C "$STK" tag layer2 main   # a tag named like the branch, there from before the review
+stack
+t "a layer of a stack is reviewed"       sreview --task "$T/task"
+t "against the layer below it"           has "$STUB/codex.prompt" "Base: $(git -C "$STK" rev-parse work)"
+t "so the reviewers see that layer"      sh -c 'sed -n "/BEGIN PATCH/,/END PATCH/p" "$1" | grep -qxF "+layer-two"' _ "$STUB/codex.prompt"
+t "and not the one below"                sh -c '! sed -n "/BEGIN PATCH/,/END PATCH/p" "$1" | grep -qxF "+two"' _ "$STUB/codex.prompt"
+t "the layer is approved"                sapproved
+git -C "$STK" switch -q work
+stack
+t "the bottom layer is reviewed against the default branch" sreview --task "$T/task"
+t "which is its base"                    has "$STUB/codex.prompt" "Base: $(git -C "$STK" rev-parse main)"
+t "it is approved"                       sapproved
+t "and the layer above still is, by name" sapproved layer2
+t "a branch nobody reviewed is not: exit 1" rc_is 1 sapproved main
+git -C "$STK" branch copy work
+t "a tag with a branch's name does not stand in for it" sh -c 'cd "$1" && "$2" approved layer2 | grep -q "$(git rev-parse refs/heads/layer2)"' _ "$STK" "$BASELINE"
+git -C "$STK" tag -d layer2 > /dev/null
+t "nor one that merely has the same content as a branch that passed: exit 1" rc_is 1 sapproved copy
+t "nor a name that is no commit: exit 1" rc_is 1 sapproved no-such-branch
+t "a review that never starts leaves the pass in place" sh -c 'cd "$1" && PATH="$2:$3" "$4" review --task /no/such/file; "$4" approved' _ "$STK" "$BIN" "$SYS" "$BASELINE"
+echo '{"verdict":"MAYBE"}' > "$STUB/codex.reply"
+BASELINE_REVIEW_ATTEMPTS=1 sreview --task "$T/task"
+t "one that reaches the reviewers withdraws it, whatever comes of it: exit 1" rc_is 1 sapproved work
+stack; sreview --task "$T/task"
+finding "counts wrong" > "$STUB/codex.reply"; sreview --task "$T/task"
+t "a review in progress on one layer does not unapprove another" sapproved layer2
+t "but it does unapprove its own: exit 1" rc_is 1 sapproved work
+find "$STK/.git" -maxdepth 1 -name 'baseline-review' -exec rm -rf {} +
+git -C "$STK" switch -q layer2
+stack; sreview --restart --task "$T/task" --base work
+git -C "$STK" switch -q work
+t "a layer reviewed with the layer below named as its base is approved" sapproved layer2
+git -C "$STK" switch -q layer2; stack
+t "a layer of a stack cannot be reviewed against any other base: exit 3" rc_is 3 sreview --restart --task "$T/task" --base main
+t "and it says to leave --base out"      has "$T/review.out" "Review it without --base"
+git -C "$STK" switch -q work; git -C "$STK" commit -q --allow-empty -m "the layer below, ahead of the one above"
+git -C "$STK" switch -q layer2; stack
+t "nor against the layer below once that has moved ahead of it: exit 3" rc_is 3 sreview --restart --task "$T/task" --base work
+t "and it says the layer is not on top"  has "$T/review.out" "is not on top of 'work'"
+git -C "$STK" rebase -q work
+git -C "$STK" switch -q work
+
+echo four > "$STK/other.txt"; git -C "$STK" add other.txt; git -C "$STK" commit -q -m "the layer below moved on"
+t "a layer whose layer below has moved on is no longer approved: exit 1" rc_is 1 sapproved layer2
+t "and it says why"                      has "$T/approved.out" "the layer below, work, has changed since layer2 passed"
+git -C "$STK" switch -q layer2
+stack
+t "a layer that is not on top of the one below is refused: exit 3" rc_is 3 sreview --task "$T/task"
+t "with the command that fixes it"       has "$T/review.out" "gh stack rebase --upstack"
+git -C "$STK" rebase -q work
+stack; finding "counts wrong" > "$STUB/codex.reply"; sreview --task "$T/task"
+git -C "$STK" switch -q work; git -C "$STK" commit -q --allow-empty -m "and moved again, in the middle of a review"
+git -C "$STK" switch -q layer2
+stack
+t "a review whose layer below moves between rounds cannot go on: exit 3" rc_is 3 sreview
+t "and it says to start again on the new one" has "$T/review.out" "has changed since this review began"
+find "$STK/.git" -maxdepth 1 -name 'baseline-review' -exec rm -rf {} +
+stack true
+t "once the layer below has merged, the next one is reviewed against the default branch" sreview --task "$T/task"
+t "and its patch holds what the stack still has to land" sh -c 'sed -n "/BEGIN PATCH/,/END PATCH/p" "$1" | grep -qxF "+two"' _ "$STUB/codex.prompt"
+stack; echo 4 > "$STUB/gh.stackrc"
+t "when gh stack cannot say which layer this is, nothing is reviewed: exit 3" rc_is 3 sreview --task "$T/task"
+t "and it says to fix that first"       has "$T/review.out" "Fix that first"
+stack; echo 4 > "$STUB/gh.stackrc"
+t "naming a base does not get around it: exit 3" rc_is 3 sreview --restart --task "$T/task" --base work
+stack; echo '{"trunk":"main"' > "$STUB/gh.stack"
+t "nor when its answer cannot be read: exit 3" rc_is 3 sreview --task "$T/task"
+stubs
+SIDE=$(git -C "$STK" commit-tree -p main -m "a commit this branch does not contain" "main^{tree}")
+t "a base that the branch does not contain is refused: exit 3" rc_is 3 sreview --restart --task "$T/task" --base "$SIDE"
+t "a branch that is in no stack is reviewed as before" sreview --task "$T/task"
+t "against the default branch"           has "$STUB/codex.prompt" "Base: $(git -C "$STK" rev-parse main)"
+
+git -C "$STK" config remote.origin.url https://gitlab.example/project.git
+stack; echo 4 > "$STUB/gh.stackrc"
+t "on another host gh stack is not asked, and the review runs" sreview --restart --task "$T/task"
+git -C "$STK" config remote.origin.url https://github.com/example/project.git
+stubs; echo 1 > "$STUB/gh.nostack"
+( cd "$STK" && PATH="$BIN:$SYS" "$BASELINE" ready ) > "$T/ready.out" 2>&1
+t "ready names a missing gh stack extension on a GitHub project" has "$T/ready.out" "gh extension install github/gh-stack"
+stubs; echo "an old extension: --short only" > "$STUB/gh.stackhelp"
+( cd "$STK" && PATH="$BIN:$SYS" "$BASELINE" ready ) > "$T/ready.out" 2>&1
+t "and an outdated one, with the upgrade command" has "$T/ready.out" "gh extension upgrade stack"
+stubs
+( cd "$STK" && PATH="$BIN:$SYS" "$BASELINE" ready ) > "$T/ready.out" 2>&1
+t "and is content when it is there"      not has "$T/ready.out" "gh extension install"
 
 # --- uninstall --------------------------------------------------------------------------------
 

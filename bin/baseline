@@ -13,9 +13,10 @@
 #       disputes (a line "ID: reason" in the disputes file) is ruled on by every reviewer, and is
 #       dropped only when a majority of all agents, the author included, says it is not an issue.
 #       Exit 0 PASS · 1 FAIL, findings to fix · 2 FAIL, a reviewer could not answer · 3 usage.
-#   baseline approved
-#       Is the commit checked out here exactly what the last review in this worktree passed?
-#       Exit 0 yes · 1 no, or nothing has passed.
+#       On a layer of a stack of pull requests (gh stack) the base is the layer below.
+#   baseline approved [<branch>]
+#       Is the commit checked out here, or the one <branch> points to, exactly what a review
+#       passed? Exit 0 yes · 1 no.
 #   baseline pr <number> [--again]
 #       Wait for the pull request's own reviewer (the `PR review:` line of the project's block) to
 #       give its verdict on the pull request's current head commit. A verdict on an earlier commit
@@ -352,8 +353,43 @@ snapshot() {
   else git commit-tree "$tree" -p HEAD -m "baseline review snapshot"; fi
 }
 
+# The object id a --base argument names: a branch of that name first, then any commit, then a tree.
+resolve_base() {
+  git rev-parse --verify --quiet "refs/heads/$1^{commit}" || git rev-parse --verify --quiet "$1^{commit}" ||
+    git rev-parse --verify --quiet "$1^{tree}"
+}
+
+# True when gh has a stack extension with the options this workflow uses.
+stack_tool() {
+  gh stack view --help 2>/dev/null | grep -q -- '--json' && gh stack submit --help 2>/dev/null | grep -q -- '--open' &&
+    gh stack merge --help 2>/dev/null | grep -q -- '--yes' && gh stack rebase --help 2>/dev/null | grep -q -- '--upstack'
+}
+
+# The branch below $1 in its stack of pull requests, or nothing when $1 is not in a stack or is
+# the lowest layer still to merge. Fails when gh stack is there and cannot say, so that a layer is
+# never reviewed against the wrong base by default.
+stack_parent() {
+  local out rc=0
+  # Stacks of pull requests are GitHub's. Elsewhere, or with no gh stack, a branch is just a branch.
+  case "$(git config --get remote.origin.url 2>/dev/null)" in *github.com*) ;; *) return 0 ;; esac
+  gh stack view --help > /dev/null 2>&1 || return 0
+  out=$(gh stack view --json 2>/dev/null) || rc=$?
+  [ "$rc" -ne 2 ] || return 0   # gh stack's own answer for "this branch is in no stack"
+  [ "$rc" -eq 0 ] || return 1
+  printf '%s\n' "$out" | jq -r --arg me "$1" '
+    ([.branches[] | select(.isMerged != true) | .name]) as $n | ($n | index($me)) as $i
+    | if $i == null or $i == 0 then empty else $n[$i - 1] end'
+}
+
+# Where the pass of branch $1 is kept: one file per branch, holding the tree that passed, the base
+# it was reviewed against, and the branch below it when it is a layer of a stack. It is shared by
+# every worktree of the repository, since the layers of a stack may be checked out in several.
+approval_of() {
+  printf '%s/baseline-approved/%s\n' "$(cd "$(git rev-parse --git-common-dir)" && pwd -P)" "$(printf '%s' "$1" | git hash-object --stdin)"
+}
+
 cmd_review() {
-  local base="" task="" disputes="" restart=0 S R round names r cand snap prev now must voters branch d bad tofix left_out pid mark why
+  local base="" parent="" task="" disputes="" restart=0 S R A round names r cand snap prev now must voters branch d bad tofix left_out pid mark why
   while [ $# -gt 0 ]; do
     case "$1" in
       --base)     [ $# -ge 2 ] || die "--base needs a ref";      base=$2;     shift 2 ;;
@@ -387,7 +423,8 @@ cmd_review() {
   W=""
   trap '[ "$(readlink "$LOCK" 2>/dev/null)" != "$$" ] || rm -f "${LOCK:?}"; [ -z "$W" ] || rm -rf "${W:?}"' EXIT
 
-  branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || branch="(detached)"
+  # The full name is read and trimmed, since the short form changes when a tag has the same name.
+  branch=$(git symbolic-ref --quiet HEAD 2>/dev/null) && branch=${branch#refs/heads/} || branch="(detached)"
   if [ -d "$S" ] && { [ "$restart" -eq 1 ] || [ "$(cat "$S/branch" 2>/dev/null)" != "$branch" ]; }; then rm -rf "$S"; fi
 
   # A session whose first round never completed holds nothing: it starts over from the arguments.
@@ -397,8 +434,7 @@ cmd_review() {
 
   # A review in progress keeps the base it started with. Asking for another one is not ignored.
   if [ -d "$S" ] && [ -n "$base" ]; then
-    cand=$(git rev-parse --verify --quiet "$base^{commit}" || git rev-parse --verify --quiet "$base^{tree}") ||
-      die "--base '$base' is not a commit or tree here"
+    cand=$(resolve_base "$base") || die "--base '$base' is not a branch, commit or tree here"
     [ "$cand" = "$(cat "$S/base")" ] ||
       die "the review in progress compares against $(cat "$S/base"). To review against '$base', start over with --restart --task <file> --base $base"
   fi
@@ -407,10 +443,31 @@ cmd_review() {
     [ -n "$task" ] || die "the first round needs --task <file>: what was asked and what done means"
     if [ -n "$base" ]; then
       # Stored as an object id, so that a later commit cannot move it.
-      base=$(git rev-parse --verify --quiet "$base^{commit}" || git rev-parse --verify --quiet "$base^{tree}") ||
-        die "--base '$base' is not a commit or tree here"
+      base=$(resolve_base "$base") || die "--base '$base' is not a branch, commit or tree here"
+      # On a layer of a stack the base is the layer below as it is now, and nothing else.
+      cand=$(stack_parent "$branch") ||
+        die "gh stack could not say whether '$branch' is a layer of a stack (gh stack view --json). Fix that first."
+      if [ -n "$cand" ]; then
+        [ "$(git rev-parse --verify --quiet "refs/heads/$cand^{commit}")" = "$base" ] ||
+          die "'$branch' is a layer on top of '$cand', which is not at the base given. Review it without --base, after gh stack rebase --upstack from '$cand' if that has moved."
+        git merge-base --is-ancestor "$base" HEAD ||
+          die "this layer is not on top of '$cand' as it is now. Run gh stack rebase --upstack from '$cand', then review again."
+        parent=$cand
+      elif git rev-parse --verify --quiet "$base^{commit}" > /dev/null && ! git merge-base --is-ancestor "$base" HEAD; then
+        # The review is of what this branch adds to its base, so the branch has to contain it.
+        die "the base given is not a commit this branch contains. Pass the commit it started from (git merge-base <ref> HEAD), or bring the branch up to date with it."
+      fi
     else
-      for cand in "$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)" \
+      # A layer of a stack is reviewed against the layer below it, so each review is one layer.
+      cand=$(stack_parent "$branch") ||
+        die "gh stack could not say whether '$branch' is a layer of a stack (gh stack view --json). Fix that first: a layer cannot be reviewed without knowing what is below it."
+      if [ -n "$cand" ]; then
+        parent=$cand
+        base=$(git rev-parse --verify --quiet "refs/heads/$cand^{commit}") || die "the layer below, '$cand', is not a branch here"
+        git merge-base --is-ancestor "$base" HEAD ||
+          die "this layer is not on top of '$cand' as it is now. Run gh stack rebase --upstack from '$cand', then review again."
+      fi
+      [ -n "$base" ] || for cand in "$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)" \
                   origin/main origin/master main master "$(git config --get init.defaultBranch)"; do
         [ -n "$cand" ] || continue
         base=$(git merge-base "$cand" HEAD 2>/dev/null) && break
@@ -420,12 +477,16 @@ cmd_review() {
     fi
     mkdir -p "$S" || die "cannot create $S"
     printf '%s\n' "$branch" > "$S/branch"; printf '%s\n' "$base" > "$S/base"; echo 0 > "$S/round"; echo '[]' > "$S/ledger.json"
-    # A new review supersedes the last pass in this worktree, whatever becomes of the new one.
-    rm -f "$S.last/tree"
+    printf '%s\n' "$parent" > "$S/parent"
   fi
   [ -z "$task" ] || cp "$task" "$S/task.md" || die "could not copy the task into the session"
   [ -s "$S/task.md" ] || die "the session has no task; run with --restart and --task <file>"
   base=$(cat "$S/base")
+  # A review of a layer is of that layer on the layer below as it was. If that has moved, the
+  # findings and rulings so far are about another change.
+  parent=$(cat "$S/parent" 2>/dev/null) || parent=""
+  [ -z "$parent" ] || [ "$(git rev-parse --verify --quiet "refs/heads/$parent^{commit}")" = "$base" ] ||
+    die "the layer below, '$parent', has changed since this review began. Bring this layer onto it (gh stack rebase --upstack from '$parent'), then start the review again: --restart --task <file>"
   round=$(( $(cat "$S/round") + 1 ))
   R="$S/r$round"
   rm -rf "$R"; mkdir -p "$R" || die "cannot create $R"
@@ -437,6 +498,7 @@ cmd_review() {
          sort | uniq -d | tr '\n' ' ')
   [ -z "$bad" ] || die "staged and unstaged changes differ in: $bad. Stage or unstage them, so that what is reviewed is what gets committed."
   snap=$(snapshot) || die "git could not snapshot the working tree. Check that user.name and user.email are set."
+  A=$(approval_of "$branch") && [ -n "$A" ] || die "cannot find the git directory"
   # A submodule moving to another commit is part of the change, whatever diff.ignoreSubmodules says.
   git diff --ignore-submodules=none "$base" "$snap" -- > "$R/change.patch" || die "could not build the patch for this change"
   if [ ! -s "$R/change.patch" ]; then
@@ -538,6 +600,9 @@ cmd_review() {
     return 2
   fi
 
+  # From here the reviewers are looking at this branch again, which supersedes an earlier pass
+  # of it, whatever becomes of this round.
+  rm -f "$A"
   for r in $names; do ask "$r" "$R/prompt.md" "$W/$r" "$must" & done
   wait
   # Keep each reviewer's prompt, reply and log with the session; the copy of the files goes.
@@ -614,7 +679,9 @@ cmd_review() {
   fi
   # PASS is for one tree, and is announced only once that is on record. `baseline approved`
   # holds the commit that ships to it.
-  git rev-parse "$snap^{tree}" > "$S/tree" && [ -s "$S/tree" ] && rm -rf "$S.last" && mv "$S" "$S.last" || {
+  # The pass goes on record for every worktree only once this review's own record is saved.
+  git rev-parse "$snap^{tree}" > "$S/tree" && [ -s "$S/tree" ] && rm -rf "$S.last" && mv "$S" "$S.last" &&
+    mkdir -p "$(dirname "$A")" && printf '%s\n%s\n%s\n' "$(cat "$S.last/tree")" "$base" "$parent" > "$A" || {
     printf '\n== result: FAIL. Every reviewer passed, but the result could not be saved in %s.\n   Free the space or fix the permissions, then run baseline review again.\n' "$S"
     return 1
   }
@@ -628,24 +695,43 @@ cmd_review() {
 }
 
 cmd_approved() {
-  local top last want have head dirty
+  local top ref=${1:-HEAD} S A head have branch dirty want="" base="" parent=""
   top=$(git rev-parse --show-toplevel 2>/dev/null) || die "approved needs a git repository"
-  last=$(gitpath "$top" baseline-review.last) || die "cannot find the git directory"
-  want=$(cat "$last/tree" 2>/dev/null) || want=""
-  # HEAD is read once: the commit that is checked is the commit that is named.
-  head=$(git -C "$top" rev-parse --verify --quiet 'HEAD^{commit}') || head=""
-  have=$(git -C "$top" rev-parse --verify --quiet "$head^{tree}") || have=""
-  if [ -d "${last%.last}" ]; then echo "NOT APPROVED: a newer review is in progress here and has not passed"; return 1; fi
-  if [ -z "$want" ]; then echo "NOT APPROVED: no review has passed in this worktree"; return 1; fi
-  dirty=$(git -C "$top" status --porcelain --untracked-files=no --ignore-submodules=dirty) ||
-    { echo "NOT APPROVED: git could not report the state of this worktree"; return 1; }
-  if [ -n "$dirty" ]; then
-    echo "NOT APPROVED: there are uncommitted changes. Commit what was reviewed, then ask again."; return 1
+  cd "$top" || die "cannot enter $top"
+  S=$(gitpath "$top" baseline-review) || die "cannot find the git directory"
+  # The commit is read once: the commit that is checked is the commit that is named.
+  # A name is a branch's name, never a tag's that happens to match.
+  if [ "$ref" = HEAD ]; then head=$(git rev-parse --verify --quiet 'HEAD^{commit}') || head=""
+  else head=$(git rev-parse --verify --quiet "refs/heads/$ref^{commit}") || head=""; fi
+  [ -n "$head" ] || { echo "NOT APPROVED: '$ref' is not a branch here"; return 1; }
+  have=$(git rev-parse --verify --quiet "$head^{tree}") || have=""
+  branch=$ref
+  [ "$ref" != HEAD ] || { branch=$(git symbolic-ref --quiet HEAD 2>/dev/null) && branch=${branch#refs/heads/}; } || branch="(detached)"
+  A=$(approval_of "$branch") || die "cannot find the git directory"
+  # A review that has reached the reviewers is in progress. One that never started holds nothing.
+  if [ -d "$S" ] && [ "$(cat "$S/branch" 2>/dev/null)" = "$branch" ] && [ "$(cat "$S/round" 2>/dev/null)" != 0 ]; then
+    echo "NOT APPROVED: a newer review of $branch is in progress here and has not passed"; return 1
   fi
+  if [ "$ref" = HEAD ]; then
+    dirty=$(git status --porcelain --untracked-files=no --ignore-submodules=dirty) ||
+      { echo "NOT APPROVED: git could not report the state of this worktree"; return 1; }
+    if [ -n "$dirty" ]; then
+      echo "NOT APPROVED: there are uncommitted changes. Commit what was reviewed, then ask again."; return 1
+    fi
+  fi
+  [ -f "$A" ] && { read -r want && read -r base && read -r parent; } < "$A" || want=""
+  if [ -z "$want" ]; then echo "NOT APPROVED: no review of $branch has passed. Run a review."; return 1; fi
   if [ "$want" != "$have" ]; then
-    echo "NOT APPROVED: the commit here is not the content the reviewers passed (its tree is $have, they passed $want). Run a new review."; return 1
+    echo "NOT APPROVED: commit $head is not the content the reviewers passed for $branch (its tree is $have, they passed $want). Run a new review."; return 1
   fi
-  echo "APPROVED: commit $head is exactly what the reviewers passed (tree $want)"
+  # A pass is for this content on the base it was reviewed against.
+  if [ -n "$parent" ] && [ "$(git rev-parse --verify --quiet "refs/heads/$parent^{commit}")" != "$base" ]; then
+    echo "NOT APPROVED: the layer below, $parent, has changed since $branch passed. Bring $branch onto it and run a new review."; return 1
+  fi
+  if git rev-parse --verify --quiet "$base^{commit}" > /dev/null && ! git merge-base --is-ancestor "$base" "$head"; then
+    echo "NOT APPROVED: $branch is no longer on the base it was reviewed against ($base). Run a new review."; return 1
+  fi
+  echo "APPROVED: commit $head is exactly what the reviewers passed (tree $have)"
 }
 
 # --- the pull request's own reviewer -----------------------------------------------------------
@@ -889,6 +975,12 @@ cmd_ready() {
     echo "FIX      the PR review line of this project's block names no reviewer there is: see the line above"; bad=1
   fi
 
+  # Larger work is built as a stack of pull requests, which on GitHub is the gh stack extension.
+  case "$(git config --get remote.origin.url 2>/dev/null)" in *github.com*)
+    stack_tool ||
+      { echo "FIX      stacked pull requests need the gh CLI and a current stack extension. Run: gh extension install github/gh-stack, or gh extension upgrade stack if it is installed"; bad=1; } ;;
+  esac
+
   mode_line || bad=1
   project_line
   if [ "$bad" -eq 0 ]; then echo "READY"; else echo "NOT READY: fix each FIX line above, then run baseline ready again"; fi
@@ -919,13 +1011,13 @@ main() {
   case "$cmd" in
     ready)   cmd_ready ;;
     review)  cmd_review "$@" ;;
-    approved) cmd_approved ;;
+    approved) cmd_approved "$@" ;;
     pr)      cmd_pr "$@" ;;
     answer)  cmd_answer "$@" ;;
     update)  cmd_update ;;
     doctor)  cmd_doctor "$@" ;;
     version|--version) version ;;
-    help|-h|--help) sed -n '2,31p' "$ROOT/bin/baseline" | sed 's/^# \{0,1\}//' ;;
+    help|-h|--help) sed -n '2,32p' "$ROOT/bin/baseline" | sed 's/^# \{0,1\}//' ;;
     *) die "unknown command '$cmd' (try: baseline help)" ;;
   esac
 }
