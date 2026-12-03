@@ -210,6 +210,13 @@ anything outdated, deprecated or superseded.
 - **Shared with every project.** A lesson that holds everywhere is filed as an issue on this
   repository, lands in `rules/lessons.md`, and reaches every project with the next release.
 - **Kept short.** Twenty lines per list. A lesson is merged, or deleted once a check enforces it.
+- **From the tools moving on.** Claude Code, Codex and Antigravity ship new versions most weeks.
+  Once a day a scheduled workflow in this repository (`.github/workflows/watch.yml`) reads each
+  one's newest stable release and lists the new ones in a single GitHub issue, "Agent CLI
+  releases to review", saying what in the baseline depends on each. `/implement <that issue>`
+  reads the release notes and changes what needs changing. A day with no release does nothing,
+  and nothing is stored in the repository. On each machine, `baseline ready` already proves a
+  reviewer again whenever its CLI's version changes.
 
 ## Testing, on purpose light
 

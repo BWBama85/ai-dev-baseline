@@ -1028,6 +1028,78 @@ stubs
 ( cd "$STK" && PATH="$BIN:$SYS" "$BASELINE" ready ) > "$T/ready.out" 2>&1
 t "and is content when it is there"      not has "$T/ready.out" "gh extension install"
 
+# --- the daily watch for CLI releases ---------------------------------------------------------
+
+mkdir "$T/bin-watch"
+cat > "$T/bin-watch/gh" <<'STUBEOF'
+#!/bin/bash
+printf '%s\n' "$*" >> "$STUB/ghw.calls"
+filter=.; prev=""
+for a in "$@"; do [ "$prev" != "--jq" ] || filter=$a; prev=$a; done
+case "$*" in
+  "api repos/"*"/releases/latest"*) f="$STUB/ghw.rel.$(echo "$2" | cut -d/ -f3)"; [ -f "$f" ] || exit 1; src=$(cat "$f") ;;
+  "issue list"*in:title,body,comments*) src=$(cat "$STUB/ghw.older" 2>/dev/null || echo '[]') ;;
+  "issue list"*) [ ! -f "$STUB/ghw.nolist" ] || exit 1; src=$(cat "$STUB/ghw.issues" 2>/dev/null || echo '[]') ;;
+  "issue create"*) printf '%s\n' "$*" > "$STUB/ghw.created"; exit 0 ;;
+  "issue edit"*) printf '%s\n' "$*" > "$STUB/ghw.edited"; exit 0 ;;
+  *) exit 1 ;;
+esac
+printf '%s\n' "$src" | jq -r "$filter"
+STUBEOF
+chmod +x "$T/bin-watch/gh"
+rel() { printf '{"tag_name":"%s","published_at":"2026-01-0%sT00:00:00Z","html_url":"https://example.invalid/%s"}\n' "$2" "$3" "$2" > "$STUB/ghw.rel.$1"; }
+# issue <number> <state> <title> <body> [<comment>]: one issue as gh lists it, appended to the list
+issue() {
+  jq -n --argjson n "$1" --arg st "$2" --arg t "$3" --arg b "$4" --arg c "${5:-}" \
+    '{number: $n, state: $st, title: $t, body: $b, comments: (if $c == "" then [] else [{body: $c}] end)}' >> "$STUB/ghw.issues.raw"
+  jq -s . "$STUB/ghw.issues.raw" > "$STUB/ghw.issues"
+}
+three() { stubs; rel claude-code v1 1; rel codex v8 2; rel antigravity-cli 3 3; }
+watch() { ( PATH="$T/bin-watch:$SYS" "$SRC/bin/watch-releases" ) > "$T/watch.out" 2>&1; }
+
+three
+t "with no issue yet: exit 0"           watch
+t "one is opened under the fixed title" has "$STUB/ghw.created" "--title Agent CLI releases to review"
+t "listing each CLI's newest release"   has "$STUB/ghw.created" "**Codex v8** (2026-01-02) https://example.invalid/v8"
+t "with what to look at"                has "$STUB/ghw.created" "the flags in reviewers/codex"
+t "all three of them"                   sh -c 'grep -c "^- \*\*" "$1" | grep -qx 3' _ "$STUB/ghw.created"
+three; rel codex v9 4
+issue 5 OPEN "Agent CLI releases to review, later" "- **Codex v9** x"
+issue 9 OPEN "Agent CLI releases to review" "- **Claude Code v1** x
+- **Codex v8** y" "- **Antigravity 3** z"
+t "with the issue open and one release it lacks: exit 0" watch
+t "no second issue is opened"           not test -e "$STUB/ghw.created"
+t "the release is added to the body of the issue with exactly that title" has "$STUB/ghw.edited" "issue edit 9"
+t "and it is the new one"               has "$STUB/ghw.edited" "**Codex v9**"
+t "after what the body held"            has "$STUB/ghw.edited" "- **Codex v8** y"
+t "one release, once"                   sh -c 'grep -c "Codex v9" "$1" | grep -qx 1' _ "$STUB/ghw.edited"
+t "not one the issue lists already in a comment" not has "$STUB/ghw.edited" "Antigravity"
+t "the newest issues are asked for"     has "$STUB/ghw.calls" "sort:created-desc"
+three
+issue 9 CLOSED "Agent CLI releases to review" "- **Claude Code v1** x
+- **Codex v8** y
+- **Antigravity 3** z"
+t "releases listed in an issue the owner has closed: exit 0" watch
+t "are not reported again"              sh -c '! test -e "$1/ghw.created" && ! test -e "$1/ghw.edited"' _ "$STUB"
+three; rel codex v9 4
+issue 9 CLOSED "Agent CLI releases to review" "- **Claude Code v1** x
+- **Codex v8** y
+- **Antigravity 3** z"
+t "a release after that: exit 0"        watch
+t "opens a new issue"                   has "$STUB/ghw.created" "**Codex v9**"
+t "with that release alone"             not has "$STUB/ghw.created" "Claude Code"
+three
+jq -n '[{title: "Agent CLI releases to review", body: "- **Claude Code v1** x\n- **Codex v8** y\n- **Antigravity 3** z", comments: []}]' > "$STUB/ghw.older"
+t "releases listed only in an issue older than the newest thirty: exit 0" watch
+t "are found by name and not reported again" sh -c '! test -e "$1/ghw.created" && ! test -e "$1/ghw.edited"' _ "$STUB"
+three; rm "$STUB/ghw.rel.antigravity-cli"
+t "a CLI whose releases cannot be read: exit 1" rc_is 1 watch
+t "and it is named"                     has "$T/watch.out" "could not read the latest release of Antigravity"
+t "the others are still reported"       has "$STUB/ghw.created" "**Codex v8**"
+three; touch "$STUB/ghw.nolist"
+t "issues that cannot be listed: exit 1" rc_is 1 watch
+t "and nothing is opened blind"         not test -e "$STUB/ghw.created"
+
 # --- uninstall --------------------------------------------------------------------------------
 
 chmod a-w "$S.baseline-backup"

@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# watch-releases: tell the owner when a CLI this workflow drives has a new stable release.
+#
+#   watch-releases     Run daily by .github/workflows/watch.yml, with GH_TOKEN allowed to read and
+#                      write this repository's issues.
+#
+# A release is new when no issue with the title below, open or closed, lists it yet. New releases
+# go into the body of the open issue with that title: created when there is none, added to when
+# there is one. The issues are the only record: nothing is stored in the repository, and a day with no
+# release changes nothing.
+# Exit 0 when every CLI was read and reported · 1 when one could not be.
+#
+# Runs on bash 3.2 and later, and needs gh and jq.
+
+set -u
+
+TITLE="Agent CLI releases to review"
+TAB=$(printf '\t')
+
+# name <TAB> the repository whose releases are the CLI's <TAB> what here depends on it
+clis() {
+  printf '%s\t%s\t%s\n' \
+    "Claude Code" anthropics/claude-code "the skills, hooks/session-start.sh and the settings entries in install.sh" \
+    "Codex" openai/codex "the flags in reviewers/codex, and the review state \`baseline pr\` reads" \
+    "Antigravity" google-antigravity/antigravity-cli "the flags and deny rules in reviewers/gemini"
+}
+
+command -v gh >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || { echo "watch-releases: needs gh and jq" >&2; exit 1; }
+
+bad=0 found="" new=""
+while IFS="$TAB" read -r name repo uses; do
+  rel=$(gh api "repos/$repo/releases/latest" --jq '[.tag_name, .published_at, .html_url] | @tsv' 2>/dev/null) && [ -n "$rel" ] ||
+    { echo "watch-releases: could not read the latest release of $name ($repo)" >&2; bad=1; continue; }
+  IFS="$TAB" read -r tag at url <<<"$rel"
+  found="$found- **$name $tag** (${at%%T*}) $url: look at $uses
+"
+done < <(clis)
+[ -n "$found" ] || exit "$bad"
+
+# The newest issues that carried the title, with what each one lists. The list is kept in the
+# issue's body, where whoever reads the issue sees all of it.
+issues=$(gh issue list --state all --search "\"$TITLE\" in:title sort:created-desc" --limit 30 --json number,title,state,body,comments) &&
+  have=$(printf '%s\n' "$issues" | jq -r --arg t "$TITLE" '.[] | select(.title == $t) | .body, .comments[].body') &&
+  open=$(printf '%s\n' "$issues" | jq -r --arg t "$TITLE" '[.[] | select(.title == $t and .state == "OPEN") | .number] | first // empty') ||
+  { echo "watch-releases: could not list this repository's issues" >&2; exit 1; }
+
+while IFS= read -r line; do
+  key=${line#*\*\*}; key=${key%%\*\**}
+  # Not among the newest issues: an older one may still list it, so that one release is asked for by name.
+  case "$have" in *"**$key**"*) ;; *)
+    older=$(gh issue list --state all --search "\"$key\" \"$TITLE\" in:title,body,comments" --limit 10 --json title,body,comments) &&
+      older=$(printf '%s\n' "$older" | jq -r --arg t "$TITLE" '.[] | select(.title == $t) | .body, .comments[].body') ||
+      { echo "watch-releases: could not search this repository's issues" >&2; exit 1; }
+    have="$have
+$older" ;;
+  esac
+  case "$have" in *"**$key**"*) echo "watch-releases: $key is already listed" ;; *) new="$new$line
+" ;; esac
+done <<<"${found%
+}"
+[ -n "$new" ] || exit "$bad"
+
+if [ -n "$open" ]; then
+  body=$(printf '%s\n' "$issues" | jq -r --argjson n "$open" '.[] | select(.number == $n) | .body') &&
+    gh issue edit "$open" --body "$body
+$new" > /dev/null || { echo "watch-releases: could not add to issue $open" >&2; exit 1; }
+  echo "watch-releases: added to issue $open"
+else
+  gh issue create --title "$TITLE" --body "New stable releases of the CLIs this workflow drives. For each one, read the release notes for anything that changes what the baseline relies on, update the machine, and run \`baseline doctor --probe\`. \`/implement\` with this issue's number does that. Close the issue when they have been looked at.
+
+$new" || { echo "watch-releases: could not open the issue" >&2; exit 1; }
+fi
+exit "$bad"

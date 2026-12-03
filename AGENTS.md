@@ -31,6 +31,7 @@ machine and every project uses. README.md says what it does for a user.
 | `reviewers/<name>` | One adapter per reviewer: `codex`, `gemini` |
 | `bin/baseline` | `ready`, `review`, `approved`, `pr`, `answer`, `update`, `doctor` |
 | `hooks/session-start.sh` | Calls `baseline update`, throttled |
+| `bin/watch-releases`, `.github/workflows/watch.yml` | Once a day, lists new releases of the three CLIs in one issue |
 | `install.sh`, `uninstall.sh` | Links and settings entries, and their removal |
 | `test.sh` | Every test |
 
@@ -53,7 +54,7 @@ An issue titled `lesson: ...` is a lesson some project found that holds everywhe
 <!-- baseline:start -->
 ## Baseline
 
-- Check: `./test.sh && shellcheck --severity=warning install.sh uninstall.sh bin/baseline hooks/session-start.sh reviewers/codex reviewers/gemini test.sh`
+- Check: `./test.sh && shellcheck --severity=warning install.sh uninstall.sh bin/baseline bin/watch-releases hooks/session-start.sh reviewers/codex reviewers/gemini test.sh`
 - Reviewers: codex, gemini
 - Versions: latest stable
 - Merge: manual
