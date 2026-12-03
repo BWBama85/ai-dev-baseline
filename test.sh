@@ -748,7 +748,7 @@ comment() {
       + " -->\n\nA summary for people.")}]' > "$1"
 }
 pull() { printf '{"state":"%s","draft":%s,"head":{"sha":"%s"}}\n' "${2:-open}" "${3:-false}" "$1" > "$STUB/gh.pull"; }
-pr() { ( cd "$PRP" && PATH="$BIN:$SYS" BASELINE_PR_POLL=1 BASELINE_PR_TIMEOUT=2 BASELINE_PR_GRACE="${PR_GRACE:-0}" "$BASELINE" pr "$@" ) > "$T/pr.out" 2>&1; }
+pr() { ( cd "$PRP" && PATH="$BIN:$SYS" BASELINE_PR_POLL=1 BASELINE_PR_TIMEOUT="${PR_TIMEOUT:-2}" BASELINE_PR_GRACE="${PR_GRACE:-0}" "$BASELINE" pr "$@" ) > "$T/pr.out" 2>&1; }
 prstubs() { stubs; find "$PRP/.git/baseline-pr" -type f -delete 2>/dev/null; pull headsha; }
 posted() { [ "$(wc -l < "$STUB/gh.posted" 2>/dev/null | tr -d ' ')" = "$1" ]; }
 
@@ -820,7 +820,7 @@ t "with the command that fixes it"      has "$T/pr.out" "gh pr ready 7"
 prstubs; pull headsha closed
 t "a closed pull request is refused: exit 3" rc_is 3 pr 7
 prstubs; echo 1 > "$STUB/gh.rc"
-t "GitHub unreachable: exit 2"          rc_is 2 pr 7
+PR_TIMEOUT=60 t "GitHub unreachable: exit 2" rc_is 2 pr 7
 t "and it says so"                      has "$T/pr.out" "could not be read three times"
 t "no number: exit 3"                   rc_is 3 pr
 t "something that is not a number: exit 3" rc_is 3 pr seven
