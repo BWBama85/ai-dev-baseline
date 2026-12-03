@@ -202,10 +202,12 @@ again.
     up to date locally; each layer whose content changed with it is reviewed again before
     `gh stack submit` pushes anything.
   - Afterwards ask the host whether each pull request is merged, and report it as merged only
-    when the host says so. Then, where the layers have issues, see that each one is closed. A closing keyword does not fire
-    for a pull request that was opened against another layer's branch, so close what the host
-    left open, naming the pull request (`gh issue close <n> --comment "Done in #<pr>"`), and the
-    parent issue once all its sub-issues are closed.
+    when the host says so. Then, for each pull request the host reports as merged and whose
+    layer has an issue, see that the issue is closed. A closing keyword does not fire for a pull
+    request that was opened against another layer's branch, so close the issue yourself where
+    the host left it open, naming the pull request (`gh issue close <n> --comment "Done in #<pr>"`),
+    and the parent issue once all its sub-issues are closed. An issue whose pull request has not
+    merged stays as it is.
 - `Merge: manual`: stop with every pull request ready, and give the owner the merge command
   above with its numbers and commit filled in.
 - With no remote: leave the commits on the branch and say so. Further layers are then built one
