@@ -182,15 +182,20 @@ again.
       -f sha=<the top layer's approved commit> -f merge_method=squash -f merge_action=direct_merge
     ```
 
-    The answer carries a `uuid`. Ask for the outcome until its `status` is `merged` or `failed`:
-    `gh api "repos/{owner}/{repo}/pulls/<top number>/merge-async/<uuid>" --jq .status`. Use
-    `merge` or `rebase` as the method where the repository does not allow squashing.
+    The answer has a `status`. `merged`: done. `pending`: it carries a `uuid`; ask
+    `gh api "repos/{owner}/{repo}/pulls/<top number>/merge-async/<uuid>" --jq .status` until it
+    is no longer pending. `enqueued`: a merge queue took it, which is the case below. `failed`:
+    read why and fix it. Use `merge` or `rebase` as the method where the repository does not
+    allow squashing.
 
     The condition covers every layer: a push to the top changes its head, and a push to a layer
     below leaves the stack out of line, which GitHub refuses to merge until it is rebased. Do not
     use `gh stack merge <number>` (it reads a bare number as a stack's number first, so it can
     address another stack) or `gh pr merge` on a layer. With a squash every layer lands as its
-    own commit, bottom first, or none does. Never merge part of a stack. Where the default branch
+    own commit, bottom first. It is meant to land whole, and you never merge part of a stack on
+    purpose. If it stops part-way all the same, ask the host which pull requests merged, close
+    their issues, bring the rest onto the default branch with `gh stack sync`, and take what
+    changed through step 5 again. Where the default branch
     merges through a queue, a direct merge is refused: leave the stack ready and say so. If
     the default branch has moved and GitHub asks for a rebase, `gh stack rebase` brings the stack
     up to date locally; each layer whose content changed with it is reviewed again before

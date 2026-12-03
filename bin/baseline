@@ -719,7 +719,7 @@ cmd_approved() {
       echo "NOT APPROVED: there are uncommitted changes. Commit what was reviewed, then ask again."; return 1
     fi
   fi
-  { read -r want && read -r base && read -r parent; } < "$A" 2>/dev/null || want=""
+  [ -f "$A" ] && { read -r want && read -r base && read -r parent; } < "$A" || want=""
   if [ -z "$want" ]; then echo "NOT APPROVED: no review of $branch has passed. Run a review."; return 1; fi
   if [ "$want" != "$have" ]; then
     echo "NOT APPROVED: commit $head is not the content the reviewers passed for $branch (its tree is $have, they passed $want). Run a new review."; return 1
