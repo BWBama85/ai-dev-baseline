@@ -1028,6 +1028,68 @@ stubs
 ( cd "$STK" && PATH="$BIN:$SYS" "$BASELINE" ready ) > "$T/ready.out" 2>&1
 t "and is content when it is there"      not has "$T/ready.out" "gh extension install"
 
+# --- the daily watch for CLI releases ---------------------------------------------------------
+
+mkdir "$T/bin-watch"
+cat > "$T/bin-watch/gh" <<'STUBEOF'
+#!/bin/bash
+printf '%s\n' "$*" >> "$STUB/ghw.calls"
+filter=.; prev=""
+for a in "$@"; do [ "$prev" != "--jq" ] || filter=$a; prev=$a; done
+case "$*" in
+  "run list"*) src=$(cat "$STUB/ghw.runs" 2>/dev/null || echo '[]') ;;
+  "api repos/"*"/releases/latest"*) f="$STUB/ghw.rel.$(echo "$2" | cut -d/ -f3)"; [ -f "$f" ] || exit 1; src=$(cat "$f") ;;
+  "issue list"*) src=$(cat "$STUB/ghw.issues" 2>/dev/null || echo '[]') ;;
+  "issue view"*) src=$(cat "$STUB/ghw.issue") ;;
+  "issue create"*) printf '%s\n' "$*" > "$STUB/ghw.created"; exit 0 ;;
+  "issue comment"*) printf '%s\n' "$*" > "$STUB/ghw.commented"; exit 0 ;;
+  *) exit 1 ;;
+esac
+printf '%s\n' "$src" | jq -r "$filter"
+STUBEOF
+chmod +x "$T/bin-watch/gh"
+rel() { printf '{"tag_name":"%s","published_at":"%s","html_url":"https://example.invalid/%s"}\n' "$2" "$3" "$2" > "$STUB/ghw.rel.$1"; }
+# Three CLIs, each last released before the workflow last ran.
+old() { stubs; rel claude-code v1 2026-01-01T00:00:00Z; rel codex v8 2026-01-02T00:00:00Z; rel antigravity-cli 3 2026-01-03T00:00:00Z; }
+watch() { ( PATH="$T/bin-watch:$SYS" WATCH_SINCE=2026-01-10T00:00:00Z "$SRC/bin/watch-releases" ) > "$T/watch.out" 2>&1; }
+watch_unset() { ( unset WATCH_SINCE; PATH="$T/bin-watch:$SYS" "$SRC/bin/watch-releases" ) > "$T/watch.out" 2>&1; }
+
+old
+t "no new release: exit 0"              watch
+t "and nothing is opened"               not test -e "$STUB/ghw.created"
+t "nor are the issues even listed"      not grep -q "^issue" "$STUB/ghw.calls"
+old; rel codex v9 2026-01-11T00:00:00Z
+t "a new release: exit 0"               watch
+t "an issue is opened under the fixed title" has "$STUB/ghw.created" "--title Agent CLI releases to review"
+t "it lists the release"                has "$STUB/ghw.created" "**Codex v9** (2026-01-11) https://example.invalid/v9"
+t "and what to look at"                 has "$STUB/ghw.created" "the flags in reviewers/codex"
+t "and not a release that is not new"   not has "$STUB/ghw.created" "Claude Code"
+old; rel codex v9 2026-01-11T00:00:00Z; rel claude-code v2 2026-01-12T00:00:00Z
+echo '[{"number":5,"title":"Agent CLI releases to review, later"},{"number":9,"title":"Agent CLI releases to review"}]' > "$STUB/ghw.issues"
+echo '{"body":"- **Codex v9** (2026-01-11) x","comments":[{"body":"thanks"}]}' > "$STUB/ghw.issue"
+t "with the issue already open: exit 0" watch
+t "it is the issue with exactly that title" has "$STUB/ghw.calls" "issue view 9"
+t "no second issue is opened"           not test -e "$STUB/ghw.created"
+t "what it lacks is added to it"        has "$STUB/ghw.commented" "**Claude Code v2**"
+t "and what it lists already is not"    not has "$STUB/ghw.commented" "Codex v9"
+echo '{"body":"- **Codex v9** x","comments":[{"body":"- **Claude Code v2** y"}]}' > "$STUB/ghw.issue"; rm -f "$STUB/ghw.commented"
+t "everything listed already: exit 0"   watch
+t "and nothing is added"                not test -e "$STUB/ghw.commented"
+old; rel codex v9 2026-01-11T00:00:00Z; rm "$STUB/ghw.rel.antigravity-cli"
+t "a CLI whose releases cannot be read: exit 1" rc_is 1 watch
+t "and it is named"                     has "$T/watch.out" "could not read the latest release of Antigravity"
+t "the others are still reported"       has "$STUB/ghw.created" "**Codex v9**"
+old; rel codex v9 2026-01-11T00:00:00Z; echo '[{"createdAt":"2026-01-10T12:00:00Z"}]' > "$STUB/ghw.runs"
+t "new means since the workflow last ran to the end" watch_unset
+t "which that release is"               has "$STUB/ghw.created" "**Codex v9**"
+old; rel codex v9 2026-01-11T00:00:00Z; echo '[{"createdAt":"2026-01-11T12:00:00Z"}]' > "$STUB/ghw.runs"
+watch_unset
+t "and one from before that run is not" not test -e "$STUB/ghw.created"
+old; rel codex v9 "$(jq -rn 'now - 3600 | todate')"
+t "with no earlier run, the last 36 hours count" watch_unset
+t "so an hour-old release is reported"  has "$STUB/ghw.created" "**Codex v9**"
+t "and a years-old one is not"          not has "$STUB/ghw.created" "Claude Code"
+
 # --- uninstall --------------------------------------------------------------------------------
 
 chmod a-w "$S.baseline-backup"

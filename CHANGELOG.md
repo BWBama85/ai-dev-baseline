@@ -33,6 +33,8 @@ one thing: Claude builds, the reviewers decide, and what the review teaches is k
 - `baseline ready`, run before new work: moves the install to the newest release, proves each
   reviewer with a real question (again whenever a reviewer's CLI changes version), and says
   whether the project is set up.
+- A daily watch: one scheduled workflow lists new stable releases of Claude Code, Codex and
+  Antigravity in a single issue on this repository, so the adapters and rules keep up.
 - Latest stable versions by default, looked up and never recalled; `Versions: LTS` per project.
 - A project's whole footprint is one block in its AGENTS.md, which Claude, Codex and Gemini all
   read: the check, the reviewers, the version and merge policy, and at most twenty lessons.
@@ -46,7 +48,7 @@ one thing: Claude builds, the reviewers decide, and what the review teaches is k
   `/implement-issue` is now `/implement`, `/create-issue` is `/plan`, and `/release` is one page.
 - The pinned install mode, the settings fragment, the command allowlist, repo-settings management.
 - `selfcheck.sh`, the mutation harnesses, the nightly workflow and 31 required CI jobs. CI is one
-  job that runs shellcheck and `./test.sh`.
+  job that runs shellcheck and `./test.sh`, plus the daily watch.
 - The bash 5.3 floor. Any bash from 3.2 works.
 
 ### Upgrading
