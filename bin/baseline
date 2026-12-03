@@ -1,1422 +1,234 @@
 #!/usr/bin/env bash
-# ai-dev-baseline — keep the INSTALLED baseline current.
+# baseline: the one command the skills and the session hook call.
 #
-# The baseline installs by symlinking a stable clone (e.g. ~/Code/ai-dev-baseline)
-# into ~/.<agent>. Keeping that clone current used to be a remembered ritual:
-# `git pull` + maybe re-run `install.sh` if a PR moved an installed path. This
-# command replaces that ritual with one idempotent entrypoint.
+#   baseline review [--base <ref>] [--task <file>] [--notes <file>] [codex] [gemini]
+#       Ask the reviewers about everything that differs from <ref> (default: the merge-base with
+#       the default branch), uncommitted and untracked files included.
+#       Exit 0 every reviewer passed · 1 findings · 2 no findings, but a reviewer did not complete.
+#   baseline update     Move this install to the newest release tag. Fast-forward only.
+#                       Exit 0 current or updated · 3 skipped (dirty or on a branch) · 4 failed.
+#   baseline doctor     Say whether the install and the reviewers are usable.
+#   baseline version
 #
-# Usage:
-#   baseline update            # move the install-source clone to the newest stable release
-#                              #   (or fast-forward main, on channel = "main") + self-heal links
-#   baseline update --check    # report currency only; make NO changes (for a hook)
-#   baseline latest-release    # print the newest stable release tag of this clone's origin (validated)
-#   baseline skill-compose …   # RETIRED (#540): every subcommand refuses (exit 3) and says
-#                              #   what to do instead; 'baseline skill-compose -h' for that
-#   baseline repo …            # hand PR merges to GitHub: 'checks' / 'status' / 'apply' to set
-#                              #   required status checks then allow_auto_merge; 'automerge-ok',
-#                              #   the guard /implement-issue asks before it arms auto-merge;
-#                              #   'required-drift', the CI lint that catches a newly added job
-#                              #   staying non-required; 'reconcile', the opt-in repair for what
-#                              #   that lint only reports; and 'merge-flag' (issues #87, #122,
-#                              #   #333; 'baseline repo -h' for more)
-#   baseline release …         # the optional release-goal convention in this repo: 'init' /
-#                              #   'status' to stand it up, 'roll' to roll the milestone after a
-#                              #   release is cut (issues #27/#74; 'baseline release -h' for more)
-#   baseline pinned …          # the RELEASE-PINNED per-project install (#285): 'install' /
-#                              #   'status' / 'upgrade --to X.Y.Z' / 'uninstall'. It operates on
-#                              #   the PROJECT you are standing in, never on the install-source
-#                              #   clone ('baseline pinned -h' for more)
-#   baseline permissions …     # the COMMAND ALLOWLIST (#288): 'audit' reports what would still
-#                              #   prompt, be refused or reach the classifier in this project
-#                              #   (0 clean / 10 findings / 11 not evaluated); 'missing' prints
-#                              #   the shipped allow entries your user settings lack; 'entries'
-#                              #   prints them all. Read-only
-#   baseline adopt status      # the ADOPTION COMPLETION CONTRACT (#81): is this project actually
-#                              #   ready to run the loop? Every rung fail-closed — a fact that
-#                              #   could not be established is never a pass. Re-runnable any time;
-#                              #   exits 0 green / 10 red / 11 indeterminate
-#   baseline -h | --help
-#
-# THE CHANNEL (#534, D143). `release`, the default, follows the newest STABLE release of the
-# repository `origin` names: published, not a draft, not a prerelease, carrying GitHub's latest
-# marker. `update` moves the clone FORWARD ONLY, as a detached checkout of that release's commit,
-# and never downgrades — an install ahead of the newest release is HELD until the next one. Before
-# any move the release's tag must equal origin's (a moved tag is refused) and its commit must be on
-# origin/<default>. `main` is the previous behaviour: fast-forward the default branch. It is chosen
-# with `[updates] channel = "main"` in the GLOBAL manifest or ADB_UPDATE_CHANNEL=main for one run;
-# anything unreadable or misspelled means `release`. On `main`, a clone left detached by the
-# release channel is re-attached when that only moves forward.
-#
-# `update` never touches unsafe state: a dirty / in-progress / non-default clone, or one with
-# unpushed or diverged commits, is surfaced and left untouched — currency is a convenience, never a
-# cause of lost work. Dirty, in-progress and non-default are classified from LOCAL state BEFORE any
-# fetch, so a run refusing those costs no network round trip and writes no remote-tracking refs;
-# unpushed or diverged commits are seen after the fetch. After a move
-# it re-runs the idempotent installer, preserving the exact agent set + hook preference already
-# installed. It first PRUNES orphaned links a rename/removal left behind (ownership-scoped — only a
-# dangling symlink pointing into the clone), then LOUDLY verifies every canonical manifest link
-# resolves.
-#
-# The two-clone dev split: this command operates on the clone the global install
-# points INTO (the "install-source"). Run from any other clone it refuses, so a dev
-# clone is never mistaken for the install source. The dev clone is kept current by
-# `/implement-issue`'s preflight auto-sync (issue #17) instead.
-#
-# `--check` exit codes (the stable machine contract the Claude SessionStart currency hook
-# consumes, issue #36): 0 = current · 10 = behind (update available) · 20 = needs attention
-# (dirty|in-progress|ahead|diverged|detached|not-default|ahead-of-release) · 30 = currency unknown
-# (fetch-failed | no-remote | not-a-repo | no-release | release-unresolvable) · 40 = integrity
-# refusal (tag-moved | release-off-branch). It prints one status word to stdout and changes nothing
-# in the working tree; it fetches (writing remote-tracking refs) only when local state is otherwise
-# safe. On the release channel, once the release is resolved, it also prints one stderr line,
-# `baseline: installed <label> (channel release), newest <vX.Y.Z>` — a contract too: currency-lib.sh
-# reads the tag after `newest`.
-#
-# `update` additionally exits 5 when another `baseline update` already holds the per-clone
-# lock. Concurrent updates are ordinary now that a SessionStart hook can start several at
-# once, so the second one steps aside instead of racing the first through pull + install.
-# It exits 6 on a SUCCESSFUL same-HEAD repair — the clone was already current but an installed
-# link was broken and has been restored. Distinct from 0 ("nothing to do") because the installed
-# surface changed while HEAD did not, which a caller watching HEAD alone cannot see.
-# It exits 11 when its heal left the command allowlist REFUSED (#288): the installer would not
-# merge into the `permissions` already in settings.json, so no allow entry was written.
-# It exits 21 when the install is HELD ahead of the newest release (`--check` reports that as 20),
-# so the currency trigger can tell a held install from a clone that needs attention, and 40 on an
-# integrity refusal, as `--check` does.
+# Runs on bash 3.2 and later. The file is all functions and ends in `main "$@"; exit`, so an
+# update that replaces it mid-run cannot change what the running copy does.
 
-set -uo pipefail
+set -u
 
-# Resolve our own location through symlinks (this script may be reached via a PATH
-# symlink) — then find the repo root above bin/. A relative symlink target is resolved
-# against the LINK's own directory (not the caller's CWD), so a relative PATH symlink
-# (stow/brew style) doesn't yield an empty REPO. Paths stay logical to match how
-# install.sh records its symlink targets; the wrong-clone guard below uses `-ef`
-# (same-inode) so a symlinked path spelling never causes a false mismatch.
-_adb_boot_src="${BASH_SOURCE[0]}"
-# ADB-SYMWALK-BEGIN (#343) — BYTE-IDENTICAL IN bin/baseline AND bin/agent-init; pinned by
-# scripts/check-bootstrap.sh. A relative symlink target resolves against the LINK's own directory,
-# not the caller's cwd. `readlink -n` is what makes the walk lossless — plain `readlink` appends a
-# newline on GNU but NOT when the target already ends in one on BSD, so the two are indistinguishable
-# there and no sentinel can recover the difference; `-n` emits the target raw on both.
-while [ -L "$_adb_boot_src" ]; do
-  _adb_boot_link="$(readlink -n -- "$_adb_boot_src" && printf 'X')"; _adb_boot_link="${_adb_boot_link%X}"
-  case "$_adb_boot_link" in
-    /*) _adb_boot_src="$_adb_boot_link" ;;
-    *)  _adb_boot_dir="${_adb_boot_src%/*}"
-        if [ "$_adb_boot_dir" = "$_adb_boot_src" ]; then _adb_boot_dir="."; elif [ -z "$_adb_boot_dir" ]; then _adb_boot_dir="/"; fi
-        _adb_boot_src="$_adb_boot_dir/$_adb_boot_link" ;;
-  esac
-done
-# ADB-SYMWALK-END
-_adb_boot_rel=".."
-# ADB-BOOTSTRAP-BEGIN (#343) — BYTE-IDENTICAL IN EVERY ENTRY POINT; pinned by scripts/check-bootstrap.sh,
-# which carries why each line is shaped this way. Lossless because `$(…)` strips every trailing newline:
-# `${src%/*}` cannot strip, and the `X` sentinel bounds what the `pwd` capture can. Logical `pwd` (not
-# `-P`) preserves how install.sh records its symlink targets. bash 3.2-safe: this runs before the gate.
-_adb_boot_dir="${_adb_boot_src%/*}"
-if [ "$_adb_boot_dir" = "$_adb_boot_src" ]; then _adb_boot_dir="."; elif [ -z "$_adb_boot_dir" ]; then _adb_boot_dir="/"; fi
-_adb_boot_abs="$(cd -- "$_adb_boot_dir/$_adb_boot_rel" && pwd && printf 'X')"
-_adb_boot_abs="${_adb_boot_abs%X}"; _adb_boot_abs="${_adb_boot_abs%$'\n'}"
-[ -n "$_adb_boot_abs" ] || { printf '%s: FATAL - cannot resolve this clone location.\n' "${0##*/}" >&2; exit 1; }
-# ADB-BOOTSTRAP-END
-REPO="$_adb_boot_abs"
-# Shared shell primitives (adb_default_branch / adb_branch_sync_state) — the ONE home.
-# shellcheck source=/dev/null
-. "$REPO/scripts/lib/common.sh"
-# bash 5.3 runtime floor (#256) — after the symlink-resolving REPO bootstrap, for the same
-# reason as bin/agent-init: this command is reached through a symlink on PATH.
-adb_require_bash "$@"
-# The command allowlist's currency question (#288): adb_permissions_pending.
-# shellcheck source=/dev/null
-. "$REPO/scripts/lib/permissions-lib.sh"
+ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 1
 
-# Print the top comment block as --help (the shared idiom in common.sh, sourced not copied).
-usage() { adb_usage "$0"; }
+die() { printf 'baseline: %s\n' "$*" >&2; exit 2; }
+version() { cat "$ROOT/VERSION" 2>/dev/null || echo unknown; }
 
-# Dispatch the RETIRED composer (D153) to its library, which refuses every subcommand with exit 3
-# and says what to do instead. Kept so an old gate gets that reason; dispatched BEFORE the
-# install-source resolution + wrong-clone guard below. The composer also installs into
-# ~/.<agent>/scripts/lib, so it can equally be invoked directly there (e.g. from a project gate).
-if [ "${1:-}" = "skill-compose" ]; then
-  shift
-  exec bash "$REPO/scripts/lib/skill-compose.sh" "$@"
-fi
+# --- update ---------------------------------------------------------------------------------
 
-# Delegate the release-goal convention setup to its library (issue #27). Like skill-compose it
-# operates on the PROJECT repo the user is in (resolved from the gh remote), NOT the
-# install-source clone, so it must dispatch BEFORE the wrong-clone guard below. It also
-# installs into ~/.<agent>/scripts/lib (the whole dir is symlinked), so it can be invoked
-# directly there too.
-if [ "${1:-}" = "release" ]; then
-  shift
-  exec bash "$REPO/scripts/lib/release-convention.sh" "$@"
-fi
-
-# Delegate the repo-settings contract to its library (issue #87) — same reasoning as the two
-# above: it operates on the PROJECT repo the user is in (resolved from the gh remote), so it must
-# dispatch BEFORE the wrong-clone guard, and it rides the same scripts/lib symlink into every
-# agent home so `/implement-issue`'s auto-merge guard can call it directly.
-if [ "${1:-}" = "repo" ]; then
-  shift
-  exec bash "$REPO/scripts/lib/repo-settings.sh" "$@"
-fi
-
-# Delegate the release-pinned per-project install to its library (#285) — same reasoning as the
-# three above: every subcommand operates on the PROJECT the operator is standing in, so it must
-# dispatch BEFORE the install-source resolution and the wrong-clone guard below, which would
-# otherwise refuse a machine that has no global install at all — exactly the machine this model
-# exists for.
-if [ "${1:-}" = "pinned" ]; then
-  shift
-  exec bash "$REPO/scripts/lib/pinned-install.sh" "$@"
-fi
-
-# Delegate the adoption completion contract to its library (#81) — same reasoning as the three
-# above, and one more: `status` reads the PROJECT's tracker through `gh`, resolved from the
-# current directory, so dispatching after the wrong-clone guard would make it answer about the
-# install-source clone instead of the repo the operator is standing in.
-if [ "${1:-}" = "adopt" ]; then
-  shift
-  exec bash "$REPO/scripts/lib/adopt-readiness.sh" "$@"
-fi
-
-# Delegate the command-allowlist audit to its library (#288) — before the wrong-clone guard for the
-# same reason as `adopt`: it answers about the project the operator is standing in.
-if [ "${1:-}" = "permissions" ]; then
-  shift
-  exec bash "$REPO/scripts/lib/permissions-lib.sh" "$@"
-fi
-
-# The newest stable release of the repository THIS clone's origin names (#534), validated — the one
-# resolver the release channel uses, for a first install that has nothing to update yet. Prints
-# `vX.Y.Z` and exits 0; 1 none is published; 2 unresolvable (the reason on stderr). Dispatched
-# before the install-source guard: a fresh clone has no install, which is exactly when it is asked.
-if [ "${1:-}" = "latest-release" ]; then
-  [ "$#" -eq 1 ] || { echo "baseline: latest-release takes no arguments" >&2; exit 2; }
-  if ! _lr_repo="$(adb_origin_url_slug "$REPO")"; then
-    echo "baseline: $REPO's origin does not name a github.com owner/repo" >&2; exit 2
+cmd_update() {
+  local branch default latest
+  git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 || { echo "baseline: not a git clone, nothing to update"; return 0; }
+  if [ -n "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; then
+    echo "baseline: update skipped: uncommitted changes in $ROOT"; return 3
   fi
-  _lr_out="$(adb_latest_release_tag "$_lr_repo")"; _lr_rc=$?
-  case "$_lr_rc" in
-    0) printf '%s\n' "$_lr_out"; exit 0 ;;
-    1) echo "baseline: $_lr_repo has no published stable release" >&2; exit 1 ;;
-    *) echo "baseline: could not resolve the newest release of $_lr_repo ($_lr_out)" >&2; exit 2 ;;
-  esac
-fi
+  branch=$(git -C "$ROOT" symbolic-ref --quiet --short HEAD 2>/dev/null) || branch=""
+  default=$(git -C "$ROOT" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null) || default="origin/main"
+  default=${default#origin/}
+  if [ -n "$branch" ] && [ "$branch" != "$default" ]; then
+    echo "baseline: update skipped: on branch '$branch' in $ROOT"; return 3
+  fi
+  if ! GIT_TERMINAL_PROMPT=0 git -C "$ROOT" -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=15 \
+        fetch --quiet --tags origin 2>/dev/null; then
+    echo "baseline: update failed: could not fetch from origin"; return 4
+  fi
+  latest=$(git -C "$ROOT" tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)
+  [ -n "$latest" ] || { echo "baseline: no release tags yet"; return 0; }
+  if git -C "$ROOT" merge-base --is-ancestor "$latest" HEAD 2>/dev/null; then
+    echo "baseline: current ($(version))"; return 0
+  fi
+  if ! git -C "$ROOT" merge-base --is-ancestor HEAD "$latest" 2>/dev/null; then
+    echo "baseline: update skipped: this clone is not behind $latest"; return 3
+  fi
+  git -C "$ROOT" checkout --quiet --detach "$latest" || { echo "baseline: update failed: could not check out $latest"; return 4; }
+  "$ROOT/install.sh" --quiet || { echo "baseline: update failed: $latest is checked out but its install.sh reported a problem"; return 4; }
+  echo "baseline: updated to $latest"
+}
 
-# --- discovery ---------------------------------------------------------------
-#
-# adb_install_source (resolve the clone the global install points into) and adb_link_into
-# (the ownership test) now live in scripts/lib/common.sh, sourced above: the SessionStart
-# currency hook resolves the SAME clone by the SAME rule, and two implementations of that
-# rule would be exactly the drift this library exists to prevent.
+# --- review ---------------------------------------------------------------------------------
 
-# Print one installed agent token per line: each agent adb_agent_install_state calls `installed`
-# or `root-doc-missing` for <src>. An update re-installs exactly this set (never install.sh's bare
-# default). An EMPTY root-doc path is damage the self-heal re-links; a root-doc path holding
-# anything else (`root-doc-foreign`) keeps its agent OUT of the set, because install.sh would back
-# up or replace it and an unattended update never displaces an occupied path (#539).
-# Returns 1 when any agent's manifest cannot be enumerated, never dropping that agent, so callers
-# must capture it rather than read it through a heredoc.
-# Usage: adb_installed_agents <src>
-adb_installed_agents() {
-  local src="$1" a st rc=0
-  for a in claude codex gemini; do
-    st="$(adb_agent_install_state "$a" "$src" "$HOME")" || { rc=1; continue; }
-    case "$st" in installed|root-doc-missing) printf '%s\n' "$a" ;; esac
-  done
+# Run "$@" with stdin, stdout and stderr on the three named files, killed after $TIMEOUT seconds.
+bounded() {
+  local in=$1 out=$2 err=$3 pid dog rc
+  shift 3
+  "$@" < "$in" > "$out" 2> "$err" &
+  pid=$!
+  (
+    sleep "$TIMEOUT" & nap=$!
+    trap 'kill "$nap" 2>/dev/null; exit 0' TERM
+    wait "$nap" && kill -TERM "$pid" 2>/dev/null
+  ) > /dev/null 2>&1 &
+  dog=$!
+  wait "$pid"; rc=$?
+  kill -TERM "$dog" 2>/dev/null
+  wait "$dog" 2>/dev/null
   return "$rc"
 }
 
-# One stderr NOTE per agent whose root-doc path holds something other than our link while its
-# other links point into <src>. Names the CLASS of the occupant, never its target or content.
-# Nothing is changed: the path is the operator's until they run install.sh or uninstall.sh.
-# Usage: adb_report_foreign_root_docs <src>
-adb_report_foreign_root_docs() {
-  local src="$1" a doc cls kept
-  for a in claude codex gemini; do
-    [ "$(adb_agent_install_state "$a" "$src" "$HOME" 2>/dev/null)" = root-doc-foreign ] || continue
-    doc="$(adb_agent_root_doc "$a" "$src" "$HOME")" || continue
-    cls="$(adb_occupant_class "$doc" "$src")"
-    # adb_link moves a file or directory under the backup directory, but REPLACES a symlink with no
-    # record of its target — the advice must not promise a backup the installer does not make.
-    case "$cls" in
-      "a link outside "*) kept="the link is replaced, and where it pointed is not kept" ;;
-      *)                  kept="what is there now is moved under ~/.claude/backups/" ;;
-    esac
-    # The commands are printed shell-quoted (%q) so a clone path with a space can be pasted as is.
-    printf "baseline: NOTE — %s is not the baseline's root doc (%s), yet %s's other links point into %s; its rules load only if that file includes them. Left untouched: \`%q --agent %s\` restores it (%s); \`%q --agent %s\` removes its other links.\n" \
-      "${doc/#$HOME/\~}" "$cls" "$a" "$src" "$src/install.sh" "$a" "$kept" "$src/uninstall.sh" "$a" >&2
-  done
-  return 0
-}
-
-# True when the Claude Stop-hook gates are wired into settings.json. Used to preserve a
-# prior `--no-hooks` choice across a self-heal (re-install would otherwise re-add them).
-# True only when EVERY shipped hook is wired. Delegates to the manifest-derived predicate in
-# common.sh (#242) — this used to grep for `precommit-gate.sh` alone, so removing that one hook
-# read as "the operator chose --no-hooks" and silently stopped the other three from being
-# maintained. Keeping the name means existing callers read the stricter answer for free.
-adb_hooks_wired() { [ "$(adb_claude_hooks_state "$HOME/.claude/settings.json")" = "wired" ]; }
-
-# Is the SANDBOX SETTINGS SURFACE (#248, D98) waiting to be installed? True when Claude is
-# installed from THIS src and the receipt's disposition is one that must be RETRIED rather than
-# preserved — no receipt at all (an install predating the surface), a below-floor skip, or an
-# unprobeable CLI — AND the CLI now clears the floor. `skipped-optout` is the one disposition
-# that is a choice, and it is never pending. `installed` has nothing to do.
-#
-# This exists because the `current` + links-OK path exits "nothing to do" without consulting the
-# settings surface at all — the same shape as #242, where a partial hook set sailed past a
-# link-only verifier. Without it, an adopter who upgrades the CLI past the floor never receives
-# the settings: the one transition the whole detect-skip-say design is FOR.
-# Usage: adb_settings_pending <src>
-# Did the self-heal that just ran leave the protections UNAPPLIED rather than relinquished? Both
-# outcomes wear a skip disposition; only the ownership rows tell them apart — a reconciliation drops
-# them, a downgrade keeps every one and stops the policy being applied at all.
-# Usage: adb_settings_downgraded_now <were-the-settings-pending-before> <row-count-before>
-# Returns: 0 when this run should report a downgrade rather than a reconciliation
-adb_settings_downgraded_now() {
-  [ "${1:-0}" -eq 1 ] || return 1   # downgrade-count-free
-  # THE READ IS CHECKED, and a failed one ends the run loud. Substituted straight into the `case`,
-  # a receipt the just-finished heal published but this process cannot READ (a directory default
-  # ACL permits the rename and denies the read) became the empty string and "not downgraded" — so
-  # both update branches fell through to a benign repaired/updated result instead of exit 9, and the
-  # currency wrapper that discards baseline's output suppressed the only warning. Exiting here
-  # covers every caller; answering "no" is the one thing this must never do on an unread record.
-  # (PR review)
-  local _dd _ddrc
-  _dd="$(adb_claude_settings_disposition "$(adb_claude_settings_receipt "$HOME")" 2>/dev/null)"; _ddrc=$?
-  case "$_ddrc" in
-    0) ;;
-    20|21) adb_settings_unreadable_record "$_ddrc"; exit 1 ;;   # downgrade-read-failed
-    *) return 1 ;;
-  esac
-  case "$_dd" in
-    skipped-below-floor|skipped-unprobeable) ;;
-    *) return 1 ;;
-  esac
-  # THE ROW COUNT IS NOT THE TEST, and using it as one lost the mixed case: a CLI that drops below
-  # the floor WHILE a recorded leaf was also edited relinquishes its rows, so the counts differ and
-  # the run was classified as a plain reconciliation — the operator was told ownership had been
-  # tidied up and never that the protections had stopped being applied. The disposition after the
-  # heal is the fact; a reconciliation that happened alongside it is reported too, not instead.
-  # (PR review)
-  # THE SECOND HALF CONTRADICTED THE FIRST. When a reconciliation ran alongside the downgrade the
-  # rows really were dropped, so "ownership is unchanged" was false in exactly the case the line
-  # above had just announced — and the promise of automatic re-application is false with it, since
-  # an upgrade then meets keys nobody owns and refuses. Say which of the two happened. (PR review)
-  echo "baseline: the sandbox protections are NOT being applied — the \`claude\` CLI no longer" >&2
-  echo "          clears the version floor, or could not be probed (#248)." >&2
-  local _nowrows
-  _nowrows="$(adb_settings_row_count)" || { adb_settings_unreadable_record 20; exit 1; }   # row-count-after-failed
-  if [ "${2:-0}" -gt 0 ] && [ "$_nowrows" -lt "$2" ]; then
-    echo "          Stale ownership was ALSO relinquished, so the keys still in the file are no" >&2
-    echo "          longer ours: upgrading will not re-apply them, and an install will refuse" >&2
-    echo "          while they are there. Remove them by hand, then re-run ./install.sh." >&2
-  else
-    echo "          Ownership of the keys already written is unchanged; upgrade the CLI to have" >&2
-    echo "          them re-applied." >&2
-  fi
-  return 0
-}
-
-# Did the self-heal that just ran leave the sandbox policy REFUSED? Asked of the receipt rather
-# than inferred from the installer's status, which is 0 by contract for an all-or-nothing refusal.
-# Usage: adb_settings_refused_now <were-the-settings-pending-before>
-# Returns: 0 when the run should report a refusal rather than a plain success
-# How many ownership rows does the receipt carry right now? The one fact that tells a
-# RELINQUISHMENT (rows dropped) from a DOWNGRADE (rows kept, protections no longer applied) after a
-# self-heal, both of which leave a skip disposition behind.
-# Outputs: the count on stdout; 0 when there is no readable receipt
-adb_settings_row_count() {
-  local r n grc; r="$(adb_claude_settings_receipt "$HOME")"
-  # A PATH THIS RUN CANNOT RESOLVE IS NOT A RECEIPT WITH NO ROWS. `-f` was false for an inaccessible
-  # or dangling receipt link, and "0" then misread a downgrade as a relinquishment. (PR review)
-  case "$(adb_settings_doc_state "$r")" in
-    absent|empty) printf '0'; return 0 ;;
-    present) ;;
-    *) return 20 ;;   # row-count-unresolvable
-  esac
-  # `grep -c` exits 1 when the count is zero — a real answer — and 2 when the read failed, which is
-  # not. `|| true` absorbed both, so an operational failure became a fabricated zero or partial count:
-  # a downgrade self-heal then promised automatic re-application over a rowless receipt, or reported
-  # a relinquishment that never happened, and the operator got the wrong recovery. (PR review)
-  # LEAF AND SATISFIED ROWS BOTH COUNT (#462, D129): a hand-over turns a `leaf` row into a
-  # `satisfied` one and relinquishes nothing, so counting leaf rows alone read it as one.
-  n="$(grep -c -E "^(leaf|satisfied)$(printf '\t')" "$r" 2>/dev/null)"; grc=$?
-  [ "$grc" -le 1 ] || return 20   # row-count-read-failed
-  printf '%s' "$n"
-}
-
-# The receipt as it stands, as one comparable value: a self-heal that rewrote it changes this, and that
-# is what makes the post-heal classification depend on THIS run rather than on a pre-heal snapshot.
-# Outputs: a digest, or `none` when there is no readable receipt.
-# Did THIS run leave a receipt worth classifying? The pre-heal answer alone was a stale precondition:
-# the heal runs an installer that takes the settings lock only then, so an overlapping direct install
-# or an operator edit can make it record a refusal — or a below-floor skip — that the earlier snapshot
-# could not have seen, and gating on that snapshot reported `repaired` over it. (PR review)
-# Usage: adb_settings_heal_touched <pending-before> <receipt-sig-before>
-# Outputs: 1 when the receipt should be classified, 0 when nothing here changed
-adb_settings_heal_touched() {
-  [ "${1:-0}" -eq 1 ] && { printf '1'; return 0; }
-  [ "$(adb_settings_receipt_sig)" = "${2:-none}" ] && { printf '0'; return 0; }
-  printf '1'   # heal-rewrote-receipt
-}
-
-adb_settings_receipt_sig() {
-  adb_sha256 "$(adb_claude_settings_receipt "$HOME")" 2>/dev/null || printf 'none'
-}
-
-adb_settings_refused_now() {
-  [ "${1:-0}" -eq 1 ] || return 1
-  # The same read, the same failure, and exit 7 lost the same way — see adb_settings_downgraded_now.
-  local _rd _rdrc
-  _rd="$(adb_claude_settings_disposition "$(adb_claude_settings_receipt "$HOME")" 2>/dev/null)"; _rdrc=$?
-  case "$_rdrc" in
-    0) ;;
-    20|21) adb_settings_unreadable_record "$_rdrc"; exit 1 ;;   # refusal-read-failed
-    *) return 1 ;;
-  esac
-  [ "$_rd" = skipped-blocked ] || return 1
-  echo "baseline: the least-privilege sandbox settings were NOT applied — you already own one of" >&2
-  echo "          the keys they ship, so the whole policy was refused (#248). If an earlier install" >&2
-  echo "          had applied it and you had changed none of its values (adding to excludedCommands" >&2
-  echo "          does not count), its keys may have been REMOVED (D139), leaving the protections off." >&2
-  echo "          Run ./install.sh in $SRC to see what is in the way, then remove or rename" >&2
-  echo "          those keys and re-run it." >&2
-  return 0
-}
-
-# The one diagnostic for a record neither `adb_settings_pending` nor anything downstream can
-# interpret. Two remedies, because the two codes have different ones: 20 is a permission problem,
-# 21 is a damaged `disposition` line that no permission change will fix.
-# Usage: adb_settings_unreadable_record <20|21|22|23|24>
-adb_settings_unreadable_record() {
-  local receipt; receipt="$(adb_claude_settings_receipt "$HOME")"
-  if [ "$1" = "24" ]; then
-    echo "baseline: the sandbox fragment in the install-source could not be hashed, so it is unknown" >&2
-    echo "          whether the installed policy matches it. Check that a SHA-256 tool is available" >&2
-    echo "          (shasum or sha256sum) and that the clone is readable, then re-run 'baseline update'." >&2
-  elif [ "$1" = "25" ]; then
-    echo "baseline: a check of the sandbox ownership record could not be performed — the failure was on" >&2
-    echo "          the record, not on the fragment, so it is unknown whether it lists every key it" >&2
-    echo "          owns. Nothing was changed; re-run 'baseline update'." >&2
-  elif [ "$1" = "23" ]; then
-    # NEITHER PERMISSIONS NOR JSON. The record parses and names this clone; it simply does not list
-    # every key the fragment ships, which the installer cannot produce — so it is damaged, and the
-    # self-heal must not run: reconciling it discards the rows it DOES list. (PR review)
-    echo "baseline: $receipt does not record every sandbox key the fragment ships, so it cannot be" >&2
-    echo "          acted on safely — a repair would discard the keys it does record. Remove the" >&2
-    echo "          'sandbox' block from ~/.claude/settings.json and that record, then re-run" >&2
-    echo "          './install.sh' to reinstall the policy cleanly." >&2
-  elif [ "$1" = "22" ]; then
-    # NOT THE RECEIPT. `adb_claude_settings_leaves_intact` answers 2 when it cannot read
-    # settings.json or the file is not exactly one JSON value — the receipt may be perfectly
-    # valid, and sending the operator to repair its permissions cannot unblock the update.
-    # (PR review)
-    echo "baseline: ~/.claude/settings.json could not be read as a single JSON value, so it is" >&2
-    echo "          unknown whether the sandbox settings are current. Repair that file (or its" >&2
-    echo "          access) and re-run 'baseline update'; the ownership record is not the problem." >&2
-  elif [ "$1" = "20" ]; then
-    echo "baseline: $receipt exists but could not be READ, so it is unknown whether the sandbox" >&2
-    echo "          settings are current. Fix its permissions and re-run 'baseline update'." >&2
-  else
-    echo "baseline: $receipt is readable but damaged: its 'disposition' line is missing or" >&2
-    echo "          unrecognised, or a row in it is malformed, repeated or contradicts another (a key" >&2
-    echo "          recorded as both ours and yours). No permission change will help; repair the" >&2
-    echo "          record and re-run 'baseline update'. Its 'leaf' rows still name the keys we own." >&2
-  fi
-}
-
-adb_settings_pending() {
-  local src="$1" version receipt payload have want
-  adb_agent_ours claude "$src" || return 1
-  payload="$(adb_claude_settings_payload "$src")"
-  [ -s "$payload" ] || return 1
-  receipt="$(adb_claude_settings_receipt "$HOME")"
-  # A RECEIPT THAT NAMES ANOTHER CLONE IS NEVER CURRENT, whatever its disposition says. The
-  # failed-takeover state leaves this clone's root link paired with the previous clone's record,
-  # and uninstall now (correctly) refuses a foreign record — so a pull that never refreshes
-  # provenance leaves the keys installed and unremovable by either clone while `baseline update`
-  # reports the install healthy. The installer rewrites `source` on every path it takes, so this
-  # converges after one visit. (PR review)
-  # THE THIRD CALL SITE OF THE SAME READER, and the same `|| true`. 1 means there is no source row
-  # (a receipt written before provenance was recorded); 20 means the row could not be looked for, and
-  # reading that as "no source" lets a record naming ANOTHER clone pass this guard as ours.
-  # (PR review)
-  local rsource _rsrc
-  rsource="$(adb_claude_settings_receipt_source "$receipt" 2>/dev/null)"; _rsrc=$?
-  [ "$_rsrc" -eq 20 ] && return 20   # source-unanswerable
-  [ -n "$rsource" ] && [ "$rsource" != "$src" ] && return 0
-  # AN UNINTERPRETABLE RECORD IS NOT AN ANSWER OF "NOT PENDING". `|| return 1` collapsed the
-  # reader's 20 (unreadable) and 21 (damaged disposition) into the same status the caller reads as
-  # nothing-to-do, so with every link resolving `baseline update` printed "all installed links
-  # resolve — nothing to do" and exited 0 over a receipt it could not interpret: no reconciliation,
-  # no diagnostic, and the one record that proves which keys are ours silently unread. Both codes
-  # travel out to the caller, which fails loud. (PR review)
-  local disp _disprc
-  disp="$(adb_claude_settings_disposition "$receipt")"; _disprc=$?
-  case "$_disprc" in
-    0)     ;;
-    20|21) return "$_disprc" ;;   # pending-unanswerable
-    *)     return 1 ;;
-  esac
-  # jq IS NEEDED ONLY FROM HERE. The link, the payload, the source row and the disposition above are all
-  # read without it, and returning before them let a damaged record read as not pending and a record
-  # naming another clone skip the no-jq provenance refresh. (PR review)
-  command -v jq >/dev/null 2>&1 || return 1   # pending-no-jq
-  # EVERY DISPOSITION THAT CARRIES ROWS IS ASKED THE LIVE QUESTION, not just `installed`. A skip and
-  # an opt-out deliberately keep the previous install's ownership rows, and those rows were only
-  # ever rechecked inside the installer — so an operator could edit an owned leaf, run the automatic
-  # update while it was divergent, restore the value later, and have uninstall delete it as ours,
-  # because nothing had ever invoked the installer to relinquish. Pending ONCE is enough: self-heal
-  # re-runs with `--no-sandbox` for an opt-out and re-takes the version skip otherwise, so the rows
-  # are relinquished without any policy key being newly applied. (PR review)
-  case "$disp" in
-    installed|skipped-optout|skipped-below-floor|skipped-unprobeable)
-      # 0 intact / 1 diverged / 2 UNANSWERABLE — and the third was falling through to be decided
-      # on the payload digest, which cannot speak for rows nobody could compare. (PR review)
-      adb_claude_settings_leaves_intact "$receipt" "$HOME/.claude/settings.json" "$payload"
-      case $? in
-        1) return 0 ;;
-        2) return 22 ;;   # settings-unanswerable
-        20|21) return $? ;;   # receipt-unreadable / receipt-damaged, NOT a settings-file fault
-        23) return 23 ;;  # receipt-incomplete
-        25) return 25 ;;  # receipt-check-failed: the check of the RECORD could not be performed
-      esac ;;
-  esac
-  case "$disp" in
-    none|skipped-below-floor|skipped-unprobeable) ;;
-    installed|skipped-blocked)
-      # NEITHER `installed` NOR A BLOCKED REFUSAL IS AUTOMATICALLY CURRENT. A plain `git pull` of the install-source clone can
-      # change the fragment WITHOUT touching a single installed symlink, and this path is the only
-      # thing between that pull and the fast-path `exit 0`. A refusal is recorded the same way and
-      # asked the same question: it is retried when the PAYLOAD changes, not on every session —
-      # re-running it each time would put `baseline update` into the repair loop that reporting
-      # pending-forever already caused once. An adopter who clears the blocker re-runs
-      # `./install.sh`, and the refusal message says so.
-      #
-      # CURRENCY IS A DIGEST QUESTION, NOT A PATH-SET ONE. Comparing owned leaf PATHS fails in both
-      # directions: a leaf the operator already owned is never recorded, so the sets differ forever
-      # and every session re-runs the installer and reports a repair; and changing a shipped VALUE —
-      # one more domain in `allowedDomains` — leaves the path set identical, so the update never
-      # applies it. The receipt records the digest of the payload it applied; compare that.
-      have="$(adb_claude_settings_payload_digest "$receipt")" || return 0   # unknown -> pending once
-      # 24, NOT 1. A payload that cannot be hashed — no SHA-256 backend, or a read that failed after a
-      # pull changed the fragment — was answered "not pending", so with healthy links the update
-      # exited 0 with "nothing to do" while it could not establish that the installed policy matched
-      # the payload at all. Stale protections reported as current. (PR review)
-      want="$(adb_sha256 "$payload")" || return 24   # payload-unhashable
-      # A MATCHING DIGEST IS NOT THE WHOLE ANSWER. It says the payload has not changed; it says
-      # nothing about the live file. An operator who edits a recorded leaf has taken the surface
-      # over, and until the installer OBSERVES that it never records the ownership-free refusal —
-      # so an edit made, left through an update, and later reverted by hand ended with uninstall
-      # deleting the restored value as ours. Divergence is pending ONCE: the refusal it produces is
-      # recorded with this same digest, so the next session is current again. "Cannot tell" is not
-      # divergence, or this becomes the repair loop the comment above warns about. (PR review)
-      [ "$have" = "$want" ] || return 0
-      # AN INSTALLED SURFACE IS CURRENT ONLY WHILE THE CLI STILL HONOURS IT. A downgrade below the
-      # floor — or a binary that stops being probeable — does not touch the payload or the live
-      # file, so digest and rows both still match while the credential protections the floor exists
-      # for may no longer be applied at all. Pending once: the installer records the below-floor or
-      # unprobeable disposition, and that disposition then answers the version question itself, so
-      # the next session is current again. `skipped-blocked` applied nothing and is not asked.
-      if [ "$disp" = installed ]; then
-        local _cliv; _cliv="$(adb_claude_cli_version)" || return 0
-        adb_version_ge "$_cliv" "$(adb_claude_settings_floor)" || return 0
-      fi
-      return 1 ;;
-    *) return 1 ;;
-  esac
-  version="$(adb_claude_cli_version)" || return 1
-  adb_version_ge "$version" "$(adb_claude_settings_floor)"
-}
-
-# Report a PARTIAL hook set — and never repair it. Removing one hook's entry from settings.json is
-# the DOCUMENTED way to turn that hook off (docs/installation.md: "To turn it off, remove its entry
-# from ~/.claude/settings.json"), so re-wiring would destroy a supported configuration, and would
-# do it repeatedly: the SessionStart currency hook survives a per-hook removal, so the next session
-# would silently undo the operator's choice.
-#
-# #242 was never "repair a partial set" — it was that a partial set read as `--no-hooks` SILENTLY,
-# so nobody could see the state or its consequence. Visibility is the fix; overruling is not, and
-# this issue's own scope said so before the first attempt did the opposite.
-#
-# Preserving it costs nothing else: the repair runs install.sh with `--optout-if-recorded`, which
-# skips exactly the removed hooks (decided under the settings lock), so a newly shipped hook is
-# still wired.
-# Usage: adb_report_partial_hooks <src>      (prints nothing unless the set is partial)
-adb_report_partial_hooks() {
-  local src="$1" settings="$HOME/.claude/settings.json"
-  adb_agent_ours claude "$src" || return 0
-  [ "$(adb_claude_hooks_state "$settings")" = partial ] || return 0
-  # TWO SHAPES OF PARTIAL (PR #443 review). A hook whose script link exists but whose entry is
-  # gone was REMOVED by the operator; a hook with neither was SHIPPED after the last install and
-  # has simply not arrived yet. Only the first is an opt-out to preserve.
-  local missing deliberate pending
-  missing="$(adb_claude_hooks_missing "$settings")"
-  deliberate="$(adb_claude_hooks_missing_deliberate "$settings" "$src")" || {
-    printf 'baseline: NOTE — the hook set is PARTIAL (not wired: %s) and the wiring receipt %s cannot be read,\n' \
-      "$(printf '%s\n' "$missing" | tr '\n' ' ')" "$(adb_claude_hooks_receipt "$HOME")" >&2
-    printf 'baseline:        so a removed entry cannot be told from one that never landed; a repair refuses rather than guess.\n' >&2
-    return 0
-  }
-  if [ -z "$deliberate" ]; then
-    printf 'baseline: NOTE — newly shipped hook(s) not yet wired: %s\n' "$(printf '%s\n' "$missing" | tr '\n' ' ')" >&2
-    printf 'baseline:        No entry was removed by hand, so the next self-heal wires them.\n' >&2
-    return 0
-  fi
-  # A MIXED SET names each kind apart: only the removed hooks are an opt-out.
-  pending="$(printf '%s\n' "$missing" | grep -vxF "$deliberate")"
-  printf 'baseline: NOTE — the hook set is PARTIAL; not wired: %s\n' "$(printf '%s\n' "$missing" | tr '\n' ' ')" >&2
-  printf 'baseline:        Removed by hand, kept as your per-hook opt-out: %s\n' "$(printf '%s\n' "$deliberate" | tr '\n' ' ')" >&2
-  [ -z "$pending" ] \
-    || printf 'baseline:        Not removed by hand, so the next self-heal wires them: %s\n' "$(printf '%s\n' "$pending" | tr '\n' ' ')" >&2
-  printf 'baseline:        An update skips only the removed hook(s) and wires every other one, a newly shipped one included. Run ./install.sh to restore the full set.\n' >&2
-  return 0
-}
-
-# Scan the ACTUAL installed symlinks that point INTO <src>, across ONLY the namespaces where a
-# rename can leave an orphan: each agent's skills/* and scripts/* trees (Claude, Codex, and
-# Antigravity/Gemini — whose skills live under ~/.gemini/config/), plus the procedure links (#434)
-# in ~/.claude/rules/ and each agent's ~/.<agent>/ai-dev-baseline/. Unlike the manifest (what
-# SHOULD be linked), this reports what IS linked — so a renamed-away orphan (a link into <src>
-# with no current manifest entry) is visible to the pruner.
-#
-# Agent ROOT-DOC links (CLAUDE.md / AGENTS.md / GEMINI.md) are DELIBERATELY excluded: they live
-# at fixed paths that never get renamed away, and `adb_install_source` resolves the install source
-# from a (possibly dangling) root-doc link first. A dangling root doc is a genuine breakage to
-# SURFACE (adb_link's guard fails the self-heal loudly), never an orphan to silently prune. NOT
-# recursive: a user link deeper under ~/.claude is never in scope. A glob that matches nothing
-# stays literal and is filtered by `-L`, so no `nullglob` is needed.
-# Usage: adb_scan_links <src>
-adb_scan_links() {
-  local src="$1" p
-  for p in "$HOME"/.claude/skills/* "$HOME"/.claude/scripts/* \
-           "$HOME"/.claude/rules/* "$HOME"/.claude/ai-dev-baseline/* \
-           "$HOME"/.codex/skills/* "$HOME"/.codex/scripts/* "$HOME"/.codex/ai-dev-baseline/* \
-           "$HOME"/.gemini/config/skills/* "$HOME"/.gemini/scripts/* "$HOME"/.gemini/ai-dev-baseline/*; do
-    adb_link_into "$p" "$src" && printf '%s\n' "$p"
-  done
-}
-
-# Enumerate the destinations the install SHOULD have linked, straight from the shared manifest
-# (adb_agent_manifest) — the SAME producer install.sh links from — for every agent installed
-# FROM <src> (adb_installed_agents). One dest per line. Because create-set and verify-set share
-# one producer they can't drift: a path added/moved to the manifest is both linked AND verified,
-# and a missing intended link (not just a dangling one) is caught. Usage: adb_manifest_dests <src>
-adb_manifest_dests() {
-  local src="$1" agent manifest agents rc=0
-  # CAPTURED, like the manifest below: an agent whose install state cannot be read must fail the
-  # verify, not vanish from it.
-  agents="$(adb_installed_agents "$src")" || rc=1
-  while IFS= read -r agent; do
-    [ -n "$agent" ] || continue
-    # CAPTURED, NOT PIPED (#324, D64). `adb_agent_manifest … | cut -f2` reports CUT's status, so a
-    # producer that refuses an unrepresentable $src/$HOME contributed zero destinations and looked
-    # like an agent that simply installs nothing — and adb_verify_links then had nothing to find
-    # broken. An install whose surface cannot even be enumerated must not verify as healthy.
-    manifest="$(adb_agent_manifest "$agent" "$src" "$HOME")" || { rc=1; continue; }
-    # `cut -f2` (TAB default) takes the <dest> column of this agent's manifest lines. `%s\n` re-adds
-    # the terminator `$(…)` stripped; for an agent with no manifest that is one blank line, which
-    # every reader here already skips.
-    printf '%s\n' "$manifest" | cut -f2
-  done <<EOF
-$agents
-EOF
-  return "$rc"
-}
-
-# Return 0 iff every intended (manifest) install destination is OUR symlink into <src> AND
-# resolves. On failure, name each broken dest on stderr — loud by design (issue #36 safety /
-# issue #35 path-move fail-loud): a moved-away source (dangling link), a never-created link, OR a
-# destination occupied by something that is NOT our link into the source (a real file, or a
-# symlink pointing elsewhere) is surfaced, never silently tolerated. The last case matters
-# because adb_link's guard deliberately leaves a pre-existing destination untouched when a source
-# is missing (#48) — checking mere existence (`-e`) would then wrongly report that stale dest
-# healthy and skip re-linking once the source returns (PR #51 review). Verifying the MANIFEST
-# (not a scan of whatever happens to be linked) keeps verify from drifting from install.
-# Usage: adb_verify_links <src>
-adb_verify_links() {
-  local src="$1" p broken=0 dests
-  # FAIL CLOSED ON AN UNENUMERABLE SURFACE (#324, D64). This heredoc had the same swallow the
-  # installers did: `$(adb_manifest_dests …)` discards the status, so a refused enumeration became
-  # an empty dest list, the loop below ran zero times, and the function returned 0 — "healthy",
-  # asserted about an install nothing had looked at. That is precisely the stale-state trust
-  # base/practices/verify-before-asserting.md forbids: when the live state cannot be read, hold the
-  # gate and surface it; never fall back to the flattering answer.
-  dests="$(adb_manifest_dests "$src")" || {
-    printf 'baseline: cannot enumerate the intended install destinations for %s — refusing to report this install healthy (see above)\n' \
-      "$src" >&2
-    return 1
-  }
-  while IFS= read -r p; do
-    [ -n "$p" ] || continue
-    # Healthy == our symlink into src (adb_link_into) AND it resolves (-e). Anything else — a
-    # dangling link, a real file, or a link pointing outside src — is BROKEN.
-    if ! adb_link_into "$p" "$src" || [ ! -e "$p" ]; then
-      printf 'baseline: BROKEN link (not our symlink into %s, or unresolved): %s\n' "$src" "$p" >&2
-      broken=1
-    fi
-  done <<EOF
-$dests
-EOF
-  return "$broken"
-}
-
-# Prune orphaned install links: a symlink in an install namespace that points INTO <src> but no
-# longer resolves — the leftover a rename/removal creates (install.sh only ever adds/relinks,
-# never removes; #48). STRICTLY ownership-scoped and re-checked at the moment of removal (never
-# trusting the enumeration): a link is removed ONLY when it is a symlink, does NOT resolve, and
-# its target is lexically inside <src>. A resolving link, a real file, or a link pointing
-# elsewhere is never touched. Best-effort (always returns 0) — the subsequent adb_verify_links
-# is the real gate.
-#
-# ONLY AN AGENT WHOSE ROOT DOC IS OUR LINK IS PRUNED (#539). For a `root-doc-missing` agent its
-# dangling links may be the only evidence it is installed at all — pruning them first would turn
-# it `absent` and the repair would skip it; it is pruned on the run after its repair. A
-# `root-doc-foreign` agent is left exactly as it is. A state that cannot be read prunes nothing.
-# Usage: adb_prune_orphans <src>
-adb_prune_orphans() {
-  local src="$1" p a prunable=""
-  for a in claude codex gemini; do
-    [ "$(adb_agent_install_state "$a" "$src" "$HOME" 2>/dev/null)" = installed ] && prunable="$prunable $a "
-  done
-  while IFS= read -r p; do
-    [ -n "$p" ] || continue
-    case "$p" in
-      "$HOME"/.claude/*) a=claude ;; "$HOME"/.codex/*) a=codex ;; "$HOME"/.gemini/*) a=gemini ;; *) continue ;;
-    esac
-    case "$prunable" in *" $a "*) ;; *) continue ;; esac
-    [ -e "$p" ] && continue          # still resolves → legitimately installed, keep
-    # Re-check ownership (symlink + target inside src) at the moment of removal, not trusting the
-    # enumeration — adb_link_into re-reads the link, so this is TOCTOU-safe against a delete.
-    adb_link_into "$p" "$src" && { rm -f "$p"; echo "baseline: pruned orphaned link (source renamed/removed): $p"; }
-  done <<EOF
-$(adb_scan_links "$src")
-EOF
-  return 0
-}
-
-# Re-run the idempotent installer for the ALREADY-installed agent set, preserving the
-# hook preference. Never widens the install (no bare-default claude, no surprise hooks).
-adb_self_heal() {
-  local a _adb_dest _adb_d i agents
-  local -a args=() _adb_relink=()
-  agents="$(adb_installed_agents "$SRC")" || {
-    printf 'baseline: cannot enumerate the installed agents for %s — refusing to self-heal (see above)\n' "$SRC" >&2
-    return 1
-  }
-  while IFS= read -r a; do
-    [ -n "$a" ] || continue
-    args+=(--agent "$a")
-    # A root doc this run is about to re-link, so the audit line below can report what changed.
-    if [ "$(adb_agent_install_state "$a" "$SRC" "$HOME")" = root-doc-missing ]; then
-      _adb_dest="$(adb_agent_root_doc "$a" "$SRC" "$HOME")" && _adb_relink+=("$a" "$_adb_dest")
-    fi
-  done <<EOF
-$agents
-EOF
-  if [ "${#args[@]}" -eq 0 ]; then
-    # Reachable only through the `scripts/lib` fallback with every agent's root doc occupied: each
-    # was reported above, and none is ours to re-install.
-    echo "baseline: no agent to self-heal — every agent's root-doc path holds something that is not ours (see the NOTE above)." >&2
-    return 0
-  fi
-  # Preserve a prior hook opt-out: only when Claude is installed FROM THIS src (adb_agent_ours — a
-  # missing root doc still counts, so the repair keeps every recorded opt-out; an occupied one does
-  # not, and is not ours to re-wire). THREE states (#242), and removing a hook's entry is the
-  # documented way to disable it (docs/installation.md) whether you remove one or all:
-  #   none     every entry removed — indistinguishable from an `install.sh --no-hooks` install, so it
-  #            keeps `--no-hooks` and no hook is wired, a newly shipped one included;
-  #   partial  some removed — install.sh skips exactly those (`--optout-if-recorded`, below) and
-  #            wires the rest, so a newly shipped hook arrives and the opt-outs stay;
-  #   wired    nothing to preserve.
-  # The settings opt-out is EXPLICIT, not inferred (D98): `--no-sandbox` recorded a disposition,
-  # and re-passing the flag is what keeps honouring it. Absence of the keys is deliberately NOT
-  # the signal — four different causes produce it, and only this one is a choice.
-  # ASKED BY THE CHILD, UNDER THE SETTINGS LOCK: read here, an opt-out can be stale by the time the
-  # installer holds the lock. `--optout-if-recorded` has the installer re-read the recorded
-  # `--no-sandbox` and the per-hook opt-outs there (D98, D138).
-  if adb_agent_ours claude "$SRC"; then
-    args+=(--optout-if-recorded)   # optout-revalidated-by-child
-  fi
-  if adb_agent_ours claude "$SRC"; then
-    case "$(adb_claude_hooks_state "$HOME/.claude/settings.json")" in
-      none)
-        # `none` is the honoured opt-out only when the operator REMOVED the entries — their
-        # script links are still ours. No entries AND no owned links is an install that never
-        # wired at all (a first install without jq takes its fresh links back), and `--no-hooks`
-        # here kept it unwired through every self-heal after jq arrived. (PR #443 review)
-        # An unreadable receipt keeps --no-hooks too: a self-heal never widens an install it cannot read.
-        if ! _adb_d="$(adb_claude_hooks_missing_deliberate "$HOME/.claude/settings.json" "$SRC")" || [ -n "$_adb_d" ]; then
-          args+=(--no-hooks)
-        fi ;;
-      partial) adb_report_partial_hooks "$SRC" ;;
-      *) : ;;   # wired — nothing to preserve, nothing to say
-    esac
-  fi
-  echo "baseline: self-healing installed links → ./install.sh ${args[*]}"
-  # THE STATUS IS KEPT, NOT RETURNED HERE: a later agent failing after Claude's root doc was
-  # re-linked must not skip the audit of that re-link below.
-  local irc=0
-  ( cd "$SRC" && ./install.sh "${args[@]}" ) || irc=$?
-  [ "$irc" -eq 0 ] || echo "baseline: install.sh exited non-zero — inspect its output above (path move? see issue #35)." >&2
-  # ONE AUDIT LINE PER ROOT DOC THAT IS NOW OURS AND RESOLVES — asked of the filesystem after the
-  # installer, never inferred from its status.
-  for (( i = 0; i < ${#_adb_relink[@]}; i += 2 )); do
-    _adb_dest="${_adb_relink[$((i + 1))]}"
-    if adb_link_into "$_adb_dest" "$SRC" && [ -e "$_adb_dest" ]; then
-      printf "baseline: re-linked %s — it was missing while %s's other links still point into %s.\n" \
-        "${_adb_dest/#$HOME/\~}" "${_adb_relink[$i]}" "$SRC" >&2
-    fi
-  done
-  [ "$irc" -eq 0 ] || return 1
-  return 0
-}
-
-# --- state -------------------------------------------------------------------
-#
-# adb_clone_local_state (no-network classification) and adb_clone_status (that, plus the
-# fetched-refs comparison) also live in scripts/lib/common.sh — the SessionStart hook needs
-# the same words to decide what to report.
-
-# --- update serialization ----------------------------------------------------
-#
-# The mutating path (pull + prune + install.sh) must not run twice at once. That was already
-# possible by hand (two terminals), and the SessionStart hook makes it LIKELY: several sessions
-# can start within the same second and each would race the others through `git pull` and a
-# settings.json rewrite. A directory is the portable test-and-set (macOS has no flock(1)), taken with `adb_mkdir_excl`
-# because a bare `mkdir` is not exclusive under uutils (D105).
-#
-# Stale-lock recovery is by AGE, not by liveness: a pid check cannot distinguish "that pid died"
-# from "that pid was recycled", and the failure we are protecting against is a killed updater
-# (the hook's own harness timeout can do exactly that), not a wedged one. The bound is generous
-# because a legitimate pull + full re-install is seconds, not minutes.
-# The update lock lives in `scripts/lib/common.sh` — `adb_update_lock` / `adb_update_unlock`.
-# It moved there when install.sh needed the same mutual exclusion for the settings surface, and a
-# second copy of a lock is two locks that do not exclude each other.
-
-# --- argument parsing --------------------------------------------------------
-
-ACTION=""
-CHECK=0
-while [ $# -gt 0 ]; do
-  case "$1" in
-    update)      ACTION=update; shift ;;
-    --check)     CHECK=1; shift ;;
-    -h|--help)   usage; exit 0 ;;
-    *) echo "baseline: unknown argument '$1'" >&2; echo >&2; usage >&2; exit 2 ;;
-  esac
-done
-if [ "$ACTION" != "update" ]; then
-  echo "baseline: expected a subcommand ('update', 'skill-compose', 'release', 'repo', 'adopt', or 'pinned')" >&2; echo >&2; usage >&2; exit 2
-fi
-
-# --- resolve the install-source clone ----------------------------------------
-
-if ! SRC="$(adb_install_source)"; then
-  echo "baseline: no installed baseline detected — no ~/.<agent> root-doc or ~/.<agent>/scripts/lib symlink points into a clone." >&2
-  echo "          Nothing to keep current. Run install.sh from your baseline clone first." >&2
-  exit 3
-fi
-
-# Guard the two-clone split: only ever update the clone the install points into. If
-# baseline was invoked from a DIFFERENT clone (e.g. a dev checkout), refuse loudly
-# rather than silently updating the wrong tree. `-ef` compares by device+inode (following
-# symlinks), so the same clone reached via two path spellings is correctly seen as one;
-# only genuinely distinct directories refuse.
-if ! [ "$SRC" -ef "$REPO" ]; then
-  echo "baseline: the global install points at the clone" >&2
-  echo "            $SRC" >&2
-  echo "          but you invoked baseline from" >&2
-  echo "            $REPO" >&2
-  echo "          Run 'baseline update' from the install-source clone above — that is the" >&2
-  echo "          clone whose git state feeds every project. (A dev clone is kept current" >&2
-  echo "          by /implement-issue's preflight auto-sync instead.)" >&2
-  exit 4
-fi
-
-DEFAULT="$(adb_default_branch "$SRC")"
-# `release` (the default) or `main` — global manifest or ADB_UPDATE_CHANNEL only (#534, D143).
-CHANNEL="$(adb_update_channel)"
-
-# --- the two arms every successful run ends in ----------------------------------
-# _bl_current_arm: HEAD is already where this channel wants it; verify and repair the installed
-# surface. _bl_after_move: HEAD just moved FORWARD; prune, re-run the installer, verify. Both
-# channels end in one of these, and each exits with the codes the header documents.
-
-_bl_current_arm() {
-    echo "$1"
-    # The installer's offline note about an unverified version tag is moot when this run has just
-    # verified it against the published releases.
-    [ -n "${REL_TAG:-}" ] && export ADB_RELEASE_VERIFIED="$REL_TAG"
-    adb_report_foreign_root_docs "$SRC"
-    # Prune renamed-away orphans first (a prior manual `git pull` may have left one), THEN verify
-    # the manifest — so a leftover from a rename doesn't force a needless "broken" repair (#48).
-    adb_prune_orphans "$SRC"
-    # TWO questions, not one — "is the installed surface what it should be?" has a symlink half
-    # and a hook-wiring half, and this path used to ask only the first (#242). A hook missing from
-    # settings.json is not a broken link, so `partial` sailed past `adb_verify_links` and exited
-    # "nothing to do" without ever consulting it. That made the three-state classifier correct and
-    # unreachable on the common path: install current, links fine, hook set partial.
-    #
-    # Only `partial` triggers repair. `none` is the honoured opt-out (the operator removed them
-    # all), and `wired` has nothing to do. The Claude-installed-from-THIS-src guard mirrors
-    # adb_self_heal's: a root doc pointing at another clone is not ours to re-wire.
-    LINKS_OK=0; adb_verify_links "$SRC" && LINKS_OK=1
-    adb_report_partial_hooks "$SRC"
-    # THREE questions now, not two (#248). The sandbox settings can be pending while every link
-    # resolves and every hook is wired — that is exactly the state a below-floor install leaves,
-    # and the CLI upgrade that clears it moves nothing this path was looking at.
-    # NON-ZERO IS NO LONGER ONE ANSWER. 20/21 mean the ownership record could not be interpreted,
-    # and reporting a healthy install over it is the failure this asks about. (PR review)
-    SETTINGS_PENDING=0; adb_settings_pending "$SRC"; SPRC=$?
-    case "$SPRC" in
-      0)     SETTINGS_PENDING=1 ;;
-      2[0-9]) adb_settings_unreadable_record "$SPRC"; exit 1 ;;   # pending-unanswerable-current
-    esac
-    SETTINGS_ROWS_BEFORE="$(adb_settings_row_count)" || { adb_settings_unreadable_record 20; exit 1; }   # row-count-before-current
-    SETTINGS_SIG_BEFORE="$(adb_settings_receipt_sig)"   # sig-before-current
-    # ...and the command allowlist is pending on the same terms (#288): a version skip the CLI has
-    # since cleared, or a payload a pull changed without moving a link.
-    PERMISSIONS_PENDING=0; adb_permissions_pending "$SRC"; PPRC=$?
-    case "$PPRC" in
-      0)      PERMISSIONS_PENDING=1 ;;
-      24)     echo "baseline: the command-allowlist payload $(adb_permissions_payload "$SRC") is missing or cannot be hashed (code 24)," >&2
-              echo "          so this run cannot tell whether the installed allowlist is current. Restore it in $SRC." >&2
-              exit 1 ;;   # allowlist-payload-unanswerable
-      2[0-9]) echo "baseline: the command-allowlist record $(adb_permissions_receipt "$HOME") cannot be read or classified (code $PPRC)." >&2
-              echo "          Restore it, or remove it and re-run ./install.sh — every entry then present is read as yours." >&2
-              exit 1 ;;   # allowlist-pending-unanswerable
-    esac
-    if [ "$LINKS_OK" -eq 1 ] && [ "$SETTINGS_PENDING" -eq 0 ] && [ "$PERMISSIONS_PENDING" -eq 0 ]; then
-      echo "baseline: all installed links resolve — nothing to do."
-      exit 0
-    fi
-    if [ "$LINKS_OK" -eq 1 ] && [ "$SETTINGS_PENDING" -eq 0 ]; then
-      echo "baseline: links are current, but the command allowlist is not applied yet (#288) — installing it …"
-    elif [ "$LINKS_OK" -eq 1 ]; then
-      echo "baseline: links are current, but the least-privilege sandbox settings are not applied yet (#248) — installing them …"
-    else
-      echo "baseline: an installed path is broken though up to date — repairing …"
-    fi
-    # BEFORE THE HEAL, so what it did to the allowlist is read from what changed.
-    PERM_ALLOW_BEFORE="$(adb_permissions_allow_sig "$HOME")"
-    PERM_RCPT_BEFORE="$(adb_sha256 "$(adb_permissions_receipt "$HOME")" 2>/dev/null)" || PERM_RCPT_BEFORE="none"
-    adb_self_heal && adb_verify_links "$SRC" || { echo "baseline: repair failed — see above." >&2; exit 1; }
-    # SAID ON EVERY EXIT BELOW, whichever surface chooses the code: a refused or skipped allowlist
-    # is one stderr line, and it is not withheld because something else was repaired too.
-    PERM_CHANGED=0; adb_permissions_heal_report "$SRC" "$HOME" "$PERM_ALLOW_BEFORE" "$PERM_RCPT_BEFORE" && PERM_CHANGED=1
-    # A SUCCESSFUL INSTALLER RUN IS NOT THE SAME AS A REPAIR. When the sandbox settings were the
-    # thing pending and the operator already owns one of the shipped keys, the all-or-nothing
-    # contract makes `install.sh` write `skipped-blocked` and return 0 — nothing was applied, and
-    # printing "repaired" turned a security-relevant refusal into a success line. It is invisible
-    # in the automatic SessionStart flow, which suppresses the installer's own output and renders
-    # exit 6 as "repaired the installed links". Ask the receipt what actually happened rather than
-    # inferring it from the installer's status. (PR review)
-    # PROPAGATED FROM EVERY SELF-HEAL, not only the one that had nothing else to do. Gating this on
-    # `LINKS_OK` meant a run that ALSO repaired a broken link fell through to "repaired." and exit 6
-    # — and the SessionStart caller suppresses the installer's own output, so the refusal vanished
-    # behind a success line precisely when something else had gone wrong too. The refusal outranks
-    # the repair in what it must tell the operator; the message carries both facts. (PR review)
-    if adb_settings_refused_now "$(adb_settings_heal_touched "$SETTINGS_PENDING" "$SETTINGS_SIG_BEFORE")"; then
-      [ "$LINKS_OK" -eq 1 ] || echo "baseline: repaired the installed links." >&2
-      exit 7
-    fi
-    # A RECONCILIATION IS NOT A REPAIR. Divergent rows under a skip or an opt-out make the settings
-    # pending so the installer can relinquish them — and the receipt keeps that skip disposition, so
-    # the blocked check above does not fire and this fell through to "repaired." for a run in which
-    # no link and no setting was changed. Gated on `LINKS_OK` unlike the refusal above, and the
-    # difference is deliberate: with a broken link there really was a repair, whereas a refusal is
-    # security-relevant and must be said whatever else happened. (PR review)
-    # A DOWNGRADE IS REPORTED WHATEVER ELSE HAPPENED, and that is the opposite of the line below it.
-    # The reconciliation report is gated on `LINKS_OK` because with a broken link there really was a
-    # repair, so "repaired" is true and the reconciliation is only a matter of accuracy. A downgrade
-    # is not: the protections have stopped being applied, and a run that also fixed a link would
-    # have reported exit 6 and let the SessionStart wrapper render it as repaired links alone.
-    # Same rule as the refusal above — a security-relevant fact does not wait its turn. (PR review)
-    adb_settings_downgraded_now "$(adb_settings_heal_touched "$SETTINGS_PENDING" "$SETTINGS_SIG_BEFORE")" "$SETTINGS_ROWS_BEFORE" && {
-      [ "$LINKS_OK" -eq 1 ] || echo "baseline: repaired the installed links." >&2
-      exit 9
-    }
-    # THE ALLOWLIST CAME BACK REFUSED (#288). Nothing of it was applied, and the SessionStart caller
-    # discards the line that says so, so the refusal chooses the code — after the sandbox's own two.
-    if adb_permissions_heal_refused "$HOME" "$PERM_RCPT_BEFORE"; then
-      [ "$LINKS_OK" -eq 1 ] || echo "baseline: repaired the installed links." >&2
-      exit 11   # allowlist-refused-current
-    fi
-    if [ "$SETTINGS_PENDING" -eq 1 ] && [ "$LINKS_OK" -eq 1 ]; then
-      case "$(adb_claude_settings_disposition "$(adb_claude_settings_receipt "$HOME")" 2>/dev/null)" in
-        skipped-optout|skipped-below-floor|skipped-unprobeable)
-          # RELINQUISHED MEANS ROWS DROPPED, which is the same question the downgrade classifier asks.
-          # A skip whose only change was the provenance row still owns every leaf it names, so
-          # reporting it as relinquished tells the operator protection was given up when none was.
-          # (PR review)
-          SETTINGS_ROWS_AFTER="$(adb_settings_row_count)" || { adb_settings_unreadable_record 20; exit 1; }   # row-count-after-heal
-          if [ "$SETTINGS_ROWS_AFTER" -lt "$SETTINGS_ROWS_BEFORE" ]; then
-            echo "baseline: relinquished stale sandbox ownership; no link or setting was changed."
-          else
-            echo "baseline: refreshed the sandbox ownership record; no link or setting was changed."
-          fi
-          exit 8 ;;
-      esac
-    fi
-    # NOTHING BUT THE ALLOWLIST WAS PENDING, AND ITS LIST DID NOT CHANGE: no link and no setting
-    # moved, so this is not a repair. The line above already said what happened to the record.
-    if [ "$PERMISSIONS_PENDING" -eq 1 ] && [ "$SETTINGS_PENDING" -eq 0 ] && [ "$LINKS_OK" -eq 1 ] && [ "$PERM_CHANGED" -eq 0 ]; then
-      echo "baseline: no link or setting was changed."
-      exit 0   # allowlist-nothing-changed
-    fi
-    echo "baseline: repaired."
-    # Exit 6, not 0: a repair CHANGED the installed surface without moving HEAD, and a caller that
-    # infers "something changed" from the HEAD delta would miss it entirely. The SessionStart hook
-    # does exactly that, and would leave a skill it had just restored unavailable for the session.
-    # A success code distinct from "nothing to do" is the machine-readable way to say so — the
-    # alternative is parsing this prose, which is precisely what the exit-code contract avoids.
-    exit 6
-}
-
-_bl_after_move() {
-    echo "$1"
-    [ -n "${REL_TAG:-}" ] && export ADB_RELEASE_VERIFIED="$REL_TAG"
-    adb_report_foreign_root_docs "$SRC"
-    adb_prune_orphans "$SRC"
-    # ASKED AFTER THE PULL, so the payload compared is the one just pulled — a `git pull` that
-    # changes the fragment is exactly how this path acquires pending settings in the first place.
-    BEHIND_SETTINGS_PENDING=0; adb_settings_pending "$SRC"; BSPRC=$?
-    case "$BSPRC" in
-      0)     BEHIND_SETTINGS_PENDING=1 ;;
-      2[0-9]) adb_settings_unreadable_record "$BSPRC"; exit 1 ;;   # pending-unanswerable-behind
-    esac
-    BEHIND_ROWS_BEFORE="$(adb_settings_row_count)" || { adb_settings_unreadable_record 20; exit 1; }   # row-count-before-behind
-    BEHIND_SIG_BEFORE="$(adb_settings_receipt_sig)"   # sig-before-behind
-    BEHIND_PERM_ALLOW_BEFORE="$(adb_permissions_allow_sig "$HOME")"
-    BEHIND_PERM_RCPT_BEFORE="$(adb_sha256 "$(adb_permissions_receipt "$HOME")" 2>/dev/null)" || BEHIND_PERM_RCPT_BEFORE="none"
-    if adb_self_heal && adb_verify_links "$SRC"; then
-      # The allowlist's outcome, from what changed — said before any of the exits below.
-      adb_permissions_heal_report "$SRC" "$HOME" "$BEHIND_PERM_ALLOW_BEFORE" "$BEHIND_PERM_RCPT_BEFORE" || true
-      # ...and a refusal is reported here too. This branch exited 0 on any successful heal, so an
-      # update that also refused the policy was rendered as a plain `updated` with the installer's
-      # own output suppressed. The clone really did advance, and the message says so — but the
-      # refusal is what the operator needs to see, so it chooses the code.
-      if adb_settings_refused_now "$(adb_settings_heal_touched "$BEHIND_SETTINGS_PENDING" "$BEHIND_SIG_BEFORE")"; then
-        echo "baseline: the clone WAS updated and every link resolves; only the settings were refused." >&2
-        exit 7
-      fi
-      # AND THE DOWNGRADE, for the same reason the refusal is asked here: this branch exited 0 on
-      # any successful heal, so an update that also lost the protections was rendered as a plain
-      # `updated` with the installer's own warning suppressed.
-      if adb_settings_downgraded_now "$(adb_settings_heal_touched "$BEHIND_SETTINGS_PENDING" "$BEHIND_SIG_BEFORE")" "$BEHIND_ROWS_BEFORE"; then
-        echo "baseline: the clone WAS updated and every link resolves." >&2
-        exit 9
-      fi
-      if adb_permissions_heal_refused "$HOME" "$BEHIND_PERM_RCPT_BEFORE"; then
-        echo "baseline: the clone WAS updated and every link resolves; only the command allowlist was refused." >&2
-        exit 11   # allowlist-refused-behind
-      fi
-      echo "baseline: update complete."
-      exit 0
-    fi
-    echo "baseline: self-heal left a broken link — this is loud on purpose (see issue #35)." >&2
-    exit 1
-}
-
-# The refusal arms shared by both channels: local state that is never moved.
-_bl_refuse() {
-  case "$STATUS" in
-    dirty)
-      echo "baseline: install-source tree is dirty — skipping (never auto-pulls over uncommitted work)." >&2
-      echo "          Commit or stash in $SRC, then re-run 'baseline update'." >&2
-      exit 20 ;;
-    in-progress)
-      echo "baseline: install-source has a merge/rebase/cherry-pick/bisect in progress — skipping." >&2
-      echo "          $SRC" >&2
-      echo "          Finish or abort that operation, then re-run 'baseline update'." >&2
-      exit 20 ;;
-    ahead|diverged|detached|not-default)
-      echo "baseline: install-source is '$STATUS' on inspection — needs attention, not auto-pulling." >&2
-      echo "          $SRC" >&2
-      if [ "$CHANNEL" = release ]; then
-        echo "          Reconcile it manually (on the release channel the clone sits clean on a release tag, or on $DEFAULT)." >&2
+# Run one reviewer. Its reply lands in $OUT/<name>.md and one status line in $OUT/<name>.status:
+# PASS, FINDINGS, or "ERROR <reason>".
+review_one() {
+  local name=$1 reply="$OUT/$1.md" log="$OUT/$1.log" rc=0 verdict
+  : > "$reply"
+  case "$name" in
+    codex)
+      command -v codex >/dev/null 2>&1 || { echo "ERROR the codex CLI is not on PATH" > "$OUT/$name.status"; return; }
+      bounded "$PROMPT" "$OUT/codex.stream" "$log" \
+        codex exec --sandbox read-only --cd "$REPO" --output-last-message "$reply" - || rc=$?
+      ;;
+    gemini)
+      if command -v agy >/dev/null 2>&1; then
+        bounded /dev/null "$reply" "$log" agy -p "$(cat "$PROMPT")" || rc=$?
+      elif command -v gemini >/dev/null 2>&1; then
+        bounded "$PROMPT" "$reply" "$log" gemini --approval-mode plan -p "Review the change as instructed above." || rc=$?
       else
-        echo "          Reconcile it manually (the install-source clone should sit clean on $DEFAULT)." >&2
+        echo "ERROR neither the agy nor the gemini CLI is on PATH" > "$OUT/$name.status"; return
       fi
-      exit 20 ;;
-    *)
-      echo "baseline: cannot determine currency (status '$STATUS') for $SRC." >&2
-      echo "          Is 'origin/$DEFAULT' present? Check the remote and re-run." >&2
-      exit 30 ;;
+      ;;
   esac
-}
-
-# --check's word -> its exit code. 40 is an integrity refusal, distinct from 20 (a clone state the
-# operator owns) and 30 (currency unknown), because a moved release tag must never read as either.
-_bl_word_rc() {
-  case "$1" in
-    current) return 0 ;;
-    behind)  return 10 ;;
-    dirty|ahead|diverged|detached|not-default|in-progress|ahead-of-release) return 20 ;;
-    tag-moved|release-off-branch) return 40 ;;
-    *) return 30 ;;   # no-remote | not-a-repo | fetch-failed | no-release | release-unresolvable
-  esac
-}
-
-# --- the release channel's network half ------------------------------------------
-# Sets REL_REPO, REL_TAG (validated), REL_OBJ (the tag object origin served) and REL_SHA (its
-# commit), or REL_WORD (+ REL_REASON, a fixed string) naming why not.
-#
-# EVERY READ GOES TO origin's URL, NOT TO THE REMOTE NAME, so the remote's own configuration
-# (`tagOpt = --tags`, a forced `+refs/tags/*:refs/tags/*` fetch refspec) can neither overwrite the
-# local tag before it is compared nor turn a moved tag into a fetch failure. The tag is fetched into
-# a ref private to this process — created, never forced, since nothing else names it — and the
-# object read back from THAT ref is the one compared with the local tag and checked out: what was
-# fetched, not what was advertised a moment earlier. Not FETCH_HEAD: `--check` takes no lock, so a
-# concurrent run could overwrite it between the fetch and the read. A plain fetch keeps a tag origin
-# has moved and still exits 0, so only this comparison can see it.
-_BL_PRIV_NS="refs/adb-release-fetch"
-_bl_release_resolve() {
-  REL_REPO=""; REL_TAG=""; REL_OBJ=""; REL_SHA=""; REL_WORD=""; REL_REASON=""
-  local out rc lobj url priv ref pid
-  if ! REL_REPO="$(adb_origin_url_slug "$SRC")"; then
-    REL_REPO="origin"; REL_WORD=release-unresolvable; REL_REASON="origin does not name a github.com owner/repo"
-    return 1
-  fi
-  out="$(adb_latest_release_tag "$REL_REPO")"; rc=$?
-  case "$rc" in
-    0) REL_TAG="$out" ;;
-    1) REL_WORD=no-release; return 1 ;;
-    *) REL_WORD=release-unresolvable; REL_REASON="$out"; return 1 ;;
-  esac
-  if ! url="$(git -C "$SRC" remote get-url origin 2>/dev/null)" || [ -z "$url" ]; then
-    REL_WORD=release-unresolvable; REL_REASON="origin has no URL"; return 1
-  fi
-  # A private ref a killed run left behind keeps its objects reachable: drop any whose process is
-  # PROVABLY gone (adb_pid_gone: ESRCH only — a live peer we may not signal is left alone). This is
-  # housekeeping and never stops the resolve, but a failure is said rather than swallowed.
-  if out="$(git -C "$SRC" for-each-ref --format='%(refname)' "$_BL_PRIV_NS/" 2>/dev/null)"; then
-    while IFS= read -r ref; do
-      [ -n "$ref" ] || continue
-      pid="${ref##*/}"; pid="${pid%%-*}"
-      adb_pid_gone "$pid" || continue
-      git -C "$SRC" update-ref -d "$ref" 2>/dev/null \
-        || echo "baseline: could not remove the stale ref $ref in $SRC." >&2
-    done <<EOF
-$out
-EOF
+  if [ "$rc" -eq 143 ]; then
+    echo "ERROR timed out after ${TIMEOUT}s" > "$OUT/$name.status"
+  elif [ "$rc" -ne 0 ]; then
+    echo "ERROR its CLI exited $rc" > "$OUT/$name.status"
   else
-    echo "baseline: could not list $SRC's temporary release refs; any left by a killed run stay." >&2
+    verdict=$(grep -Eo 'VERDICT:[[:space:]]*(PASS|FINDINGS)' "$reply" | tail -n 1 | grep -Eo '(PASS|FINDINGS)$')
+    case "$verdict" in
+      PASS|FINDINGS) echo "$verdict" > "$OUT/$name.status" ;;
+      *) echo "ERROR its reply has no VERDICT line" > "$OUT/$name.status" ;;
+    esac
   fi
-  priv="$_BL_PRIV_NS/$$-${RANDOM:-0}"
-  if ! git -C "$SRC" fetch --quiet --no-tags -- "$url" \
-       "+refs/heads/$DEFAULT:refs/remotes/origin/$DEFAULT" "refs/tags/$REL_TAG:$priv" 2>/dev/null; then
-    git -C "$SRC" update-ref -d "$priv" 2>/dev/null || true
-    REL_WORD=fetch-failed; return 1
-  fi
-  REL_OBJ="$(git -C "$SRC" rev-parse --verify --quiet "$priv" 2>/dev/null)"; rc=$?
-  if ! git -C "$SRC" update-ref -d "$priv" 2>/dev/null; then
-    echo "baseline: could not remove the temporary ref $priv in $SRC — delete it with 'git update-ref -d $priv'." >&2
-  fi
-  if [ "$rc" -ne 0 ] || [ -z "$REL_OBJ" ]; then
-    REL_WORD=release-unresolvable; REL_REASON="the fetched tag could not be read"; return 1
-  fi
-  lobj="$(git -C "$SRC" rev-parse --verify --quiet "refs/tags/$REL_TAG" 2>/dev/null || true)"
-  if [ -n "$lobj" ] && [ "$lobj" != "$REL_OBJ" ]; then REL_WORD=tag-moved; return 1; fi
-  if ! REL_SHA="$(git -C "$SRC" rev-parse --verify --quiet "$REL_OBJ^{commit}" 2>/dev/null)"; then
-    REL_WORD=release-unresolvable; REL_REASON="the tag does not name a commit"; return 1
-  fi
-  adb_git_is_ancestor "$SRC" "$REL_SHA" "refs/remotes/origin/$DEFAULT"; rc=$?
-  case "$rc" in
-    0) return 0 ;;
-    1) REL_WORD=release-off-branch; return 1 ;;
-    *) REL_WORD=release-unresolvable; REL_REASON="git could not compare the release with origin/$DEFAULT"; return 1 ;;
-  esac
 }
 
-# The local tag for the release, recorded only when absent (create-only: an existing one already
-# equals origin's, or the resolve would have stopped at tag-moved), and taken back by
-# _bl_unrecord_tag when the move it was for did not happen — only if THIS run created it.
-_bl_record_tag() {
-  TAG_CREATED=0
-  git -C "$SRC" rev-parse --verify --quiet "refs/tags/$REL_TAG" >/dev/null 2>&1 && return 0
-  git -C "$SRC" update-ref "refs/tags/$REL_TAG" "$REL_OBJ" "" 2>/dev/null \
-    || { echo "baseline: could not record tag $REL_TAG in $SRC — nothing changed." >&2; exit 20; }
-  TAG_CREATED=1
-}
-_bl_unrecord_tag() {
-  [ "${TAG_CREATED:-0}" -eq 1 ] || return 0
-  git -C "$SRC" update-ref -d "refs/tags/$REL_TAG" "$REL_OBJ" 2>/dev/null \
-    || echo "baseline: could not remove the tag $REL_TAG this run recorded in $SRC." >&2
+# The whole change as one patch: tracked differences from $1, then each untracked file as an addition.
+change_patch() {
+  local f
+  git diff "$1" --
+  git ls-files --others --exclude-standard | while IFS= read -r f; do
+    git diff --no-index -- /dev/null "$f"
+  done
 }
 
-# The release-channel stops: one stderr line each (`--check` prints it too), and their exit code.
-# Only the validated tag name and fixed strings enter these lines; a release's name and body never do.
-_bl_release_say() {
-  case "$REL_WORD" in
-    no-release)
-      echo "baseline: $REL_REPO has no published stable release — nothing to follow on the release channel." >&2 ;;
-    release-unresolvable)
-      echo "baseline: could not resolve the newest release of $REL_REPO ($REL_REASON) — currency not verified; nothing changed." >&2 ;;
-    fetch-failed)
-      echo "baseline: 'git fetch' failed in $SRC (offline?) — cannot determine currency; nothing changed." >&2 ;;
-    tag-moved)
-      echo "baseline: tag $REL_TAG in $SRC does not match origin's — refusing to move; a release tag must never move." >&2 ;;
-    release-off-branch)
-      echo "baseline: release $REL_TAG of $REL_REPO is not on origin/$DEFAULT — refusing to move to it; nothing changed." >&2 ;;
-    *)
-      echo "baseline: origin/$DEFAULT is missing in $SRC — cannot determine currency; nothing changed." >&2 ;;
-  esac
-}
-_bl_release_stop() {
-  _bl_release_say
-  _bl_word_rc "$REL_WORD"; exit $?
-}
+# What the working tree looks like, to tell whether a reviewer changed it.
+tree_state() { git status --porcelain; git diff | cksum; }
 
-# The release channel's one audit line, on stderr. Its shape is a contract: currency-lib.sh reads
-# the tag after ", newest " (and validates it) to name the release in its own messages.
-_bl_say_versions() {
-  printf 'baseline: installed %s (channel release), newest %s\n' "$(adb_release_label "$SRC" HEAD)" "$REL_TAG" >&2
-}
+cmd_review() {
+  local base="" task="" notes="" reviewers="" r cand before status result=0 errors=0 inline_max=100000
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --base)  [ $# -ge 2 ] || die "--base needs a ref";  base=$2;  shift 2 ;;
+      --task)  [ $# -ge 2 ] || die "--task needs a file"; task=$2;  shift 2 ;;
+      --notes) [ $# -ge 2 ] || die "--notes needs a file"; notes=$2; shift 2 ;;
+      codex|gemini) reviewers="$reviewers $1"; shift ;;
+      *) die "review: unknown argument '$1' (reviewers are: codex, gemini)" ;;
+    esac
+  done
+  [ -n "$reviewers" ] || reviewers="codex gemini"
+  [ -z "$task" ]  || [ -r "$task" ]  || die "cannot read the task file $task"
+  [ -z "$notes" ] || [ -r "$notes" ] || die "cannot read the notes file $notes"
+  [ -z "$task" ]  || task=$(cd "$(dirname "$task")" && pwd -P)/$(basename "$task")
+  [ -z "$notes" ] || notes=$(cd "$(dirname "$notes")" && pwd -P)/$(basename "$notes")
+  TIMEOUT=${BASELINE_REVIEW_TIMEOUT:-900}
+  case "$TIMEOUT" in ''|*[!0-9]*) die "BASELINE_REVIEW_TIMEOUT must be a number of seconds" ;; esac
 
-# --- the main channel's detached case ---------------------------------------------
-# A clone left detached by the release channel is re-attached when that only moves forward: HEAD
-# and any local <default> both on origin/<default>'s history. Sets STATUS (`behind` to re-attach,
-# else the refusal word) and MAIN_OLD, the local <default> SHA it validated (empty when there is no
-# such branch) — the exact value _bl_reattach then requires, so a branch that moves between the
-# two is never overwritten — and MAIN_NEW, the origin/<default> SHA the ancestry was proved
-# against, which is where _bl_reattach moves it: a lock-free `--check` may update the remote-tracking
-# ref in between, and re-reading it could move HEAD backward. Needs a prior fetch. Called directly,
-# never in `$( )`, so the globals survive.
-_bl_main_detached_classify() {
-  local r
-  MAIN_OLD=""; MAIN_NEW=""
-  MAIN_NEW="$(git -C "$SRC" rev-parse --verify --quiet "refs/remotes/origin/$DEFAULT" 2>/dev/null)" \
-    || { STATUS=no-remote; return 0; }
-  adb_git_is_ancestor "$SRC" HEAD "$MAIN_NEW"; r=$?
-  [ "$r" -eq 2 ] && { STATUS=""; return 0; }
-  [ "$r" -eq 1 ] && { STATUS=detached; return 0; }
-  MAIN_OLD="$(git -C "$SRC" rev-parse --verify --quiet "refs/heads/$DEFAULT" 2>/dev/null || true)"
-  if [ -n "$MAIN_OLD" ]; then
-    adb_git_is_ancestor "$SRC" "$MAIN_OLD" "$MAIN_NEW"; r=$?
-    [ "$r" -eq 2 ] && { STATUS=""; return 0; }
-    [ "$r" -eq 1 ] && { STATUS="$(adb_branch_sync_state "$SRC" "$DEFAULT")"; return 0; }
+  REPO=$(git rev-parse --show-toplevel 2>/dev/null) || die "review needs a git repository (git init)"
+  cd "$REPO" || die "cannot enter $REPO"
+
+  if [ -n "$base" ]; then
+    git rev-parse --verify --quiet "$base^{tree}" >/dev/null || die "--base '$base' is not a commit or tree here"
+  else
+    for cand in "$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)" \
+                origin/main origin/master main master; do
+      [ -n "$cand" ] || continue
+      base=$(git merge-base "$cand" HEAD 2>/dev/null) && break
+      base=""
+    done
+    [ -n "$base" ] || base=$(git hash-object -t tree /dev/null)
   fi
-  STATUS=behind
-}
 
-# Advance (or create) the local <default> to origin/<default> FIRST — compare-and-swap against
-# MAIN_OLD, the value the classification validated — then switch onto it. HEAD never moves
-# backward. If the switch fails, where HEAD ended up decides the recovery: still detached, the branch
-# is put back (or the branch this attempt created is deleted), so both are where they were; already
-# on <default> (git switched and then something after it failed, such as a post-checkout hook), the
-# move happened and is kept, with a warning. A <default> checked out in another worktree is never
-# moved under it.
-_bl_reattach() {
-  local new="$MAIN_NEW" wt
-  [ -n "$new" ] || return 1
-  if ! wt="$(git -C "$SRC" worktree list --porcelain 2>/dev/null)"; then
-    echo "baseline: could not list $SRC's worktrees — not re-attaching; nothing changed." >&2
-    return 1
-  fi
-  if printf '%s\n' "$wt" | grep -qxF "branch refs/heads/$DEFAULT"; then
-    echo "baseline: $DEFAULT is checked out in another worktree — not re-attaching; nothing changed." >&2
-    return 1
-  fi
-  git -C "$SRC" update-ref -m "baseline: re-attach $DEFAULT at origin/$DEFAULT" "refs/heads/$DEFAULT" "$new" "$MAIN_OLD" 2>/dev/null \
-    || { echo "baseline: $DEFAULT moved while re-attaching — nothing changed." >&2; return 1; }
-  if ! git -C "$SRC" checkout --quiet "$DEFAULT"; then
-    if [ "$(git -C "$SRC" symbolic-ref --quiet HEAD 2>/dev/null)" = "refs/heads/$DEFAULT" ]; then
-      echo "baseline: switched $SRC onto $DEFAULT, but git reported a failure after the switch (a post-checkout hook?)." >&2
-      git -C "$SRC" branch --quiet --set-upstream-to="origin/$DEFAULT" "$DEFAULT" >/dev/null 2>&1 || true
-      return 0
-    fi
-    if [ -n "$MAIN_OLD" ]; then
-      git -C "$SRC" update-ref -m "baseline: undo re-attach" "refs/heads/$DEFAULT" "$MAIN_OLD" "$new" 2>/dev/null
+  OUT=$(mktemp -d "${TMPDIR:-/tmp}/baseline-review.XXXXXX") || die "cannot create a temporary directory"
+  PROMPT="$OUT/prompt.md"
+  change_patch "$base" > "$OUT/change.patch"
+  [ -s "$OUT/change.patch" ] || die "nothing to review: no difference from $(git rev-parse --short "$base" 2>/dev/null || echo "$base") (pass --base <ref> to choose another base)"
+
+  {
+    cat "$ROOT/prompts/review.md"
+    printf '\n## Task\n\n'
+    if [ -n "$task" ]; then cat "$task"; else echo "(Not stated. Infer the intent from the change and say what you inferred.)"; fi
+    if [ -n "$notes" ]; then printf '\n## Author'"'"'s notes on earlier findings\n\n'; cat "$notes"; fi
+    printf '\n## The change\n\nRepository: %s\nBase: %s\n\n' "$REPO" "$base"
+    if [ "$(wc -c < "$OUT/change.patch")" -le "$inline_max" ]; then
+      printf -- '----- BEGIN PATCH -----\n'; cat "$OUT/change.patch"; printf -- '----- END PATCH -----\n'
     else
-      git -C "$SRC" update-ref -d "refs/heads/$DEFAULT" "$new" 2>/dev/null
-    fi || echo "baseline: could not put $DEFAULT back — it now points at origin/$DEFAULT." >&2
-    echo "baseline: could not switch $SRC onto $DEFAULT — HEAD is unchanged." >&2
-    return 1
+      printf 'The patch is too large to include. Read it yourself from inside the repository:\n\n'
+      printf '    git diff %s --\n\nUntracked files that are part of the change (read each one):\n\n' "$base"
+      git ls-files --others --exclude-standard | sed 's/^/    /'
+    fi
+  } > "$PROMPT"
+
+  before=$(tree_state)
+  for r in $reviewers; do review_one "$r" & done
+  wait
+
+  printf 'baseline review: base %s, reviewers:%s\n' "$(git rev-parse --short "$base" 2>/dev/null || echo "$base")" "$reviewers"
+  for r in $reviewers; do
+    status=$(cat "$OUT/$r.status" 2>/dev/null) || status=""
+    [ -n "$status" ] || status="ERROR it left no status"
+    printf '\n== %s: %s\n' "$r" "$status"
+    case "$status" in
+      PASS) ;;
+      FINDINGS) result=1; cat "$OUT/$r.md"; echo ;;
+      *) errors=1; tail -n 3 "$OUT/$r.log" 2>/dev/null ;;
+    esac
+  done
+  if [ "$before" != "$(tree_state)" ]; then
+    errors=1
+    printf '\n== the working tree changed while the reviewers ran. A reviewer may have edited files: read `git status` before going on.\n'
   fi
-  git -C "$SRC" branch --quiet --set-upstream-to="origin/$DEFAULT" "$DEFAULT" >/dev/null 2>&1 || true
-  return 0
+  [ "$result" -ne 0 ] || [ "$errors" -eq 0 ] || result=2
+  case "$result" in
+    0) printf '\n== result: PASS\n' ;;
+    1) printf '\n== result: FINDINGS\n' ;;
+    2) printf '\n== result: INCOMPLETE (not a pass)\n' ;;
+  esac
+  printf '   replies and logs: %s\n' "$OUT"
+  return "$result"
 }
 
-# --- classify locally, THEN fetch --------------------------------------------
-#
-# Order matters twice over. A clone that is dirty / mid-rebase / on a feature branch will be
-# refused no matter what origin says, so asking origin first is pure cost — and it is not free of
-# side effects either: `git fetch` writes remote-tracking refs and FETCH_HEAD, which `--check`
-# documents itself as never doing. Classifying local state first makes `--check` honest for
-# exactly the states it refuses, and keeps the SessionStart hook off the network on every session
-# started from an unsafe clone.
+# --- doctor ---------------------------------------------------------------------------------
 
-STATUS="$(adb_clone_local_state "$SRC" "$DEFAULT")"
-if [ "$CHANNEL" = main ]; then
-  case "$STATUS" in
-    local-ok|detached)
-      if ! git -C "$SRC" fetch --quiet origin 2>/dev/null; then
-        [ "$CHECK" -eq 1 ] && echo "fetch-failed"
-        echo "baseline: 'git fetch' failed in $SRC (offline?) — cannot determine currency." >&2
-        exit 30
-      fi
-      if [ "$STATUS" = local-ok ]; then STATUS="$(adb_branch_sync_state "$SRC" "$DEFAULT")"
-      else _bl_main_detached_classify; fi ;;
+cmd_doctor() {
+  local bad=0 top
+  printf 'baseline %s at %s\n' "$(version)" "$ROOT"
+  "$ROOT/install.sh" --check || bad=1
+  if command -v codex >/dev/null 2>&1; then echo "ok       reviewer codex: $(command -v codex)"
+  else echo "MISSING  reviewer codex: no codex CLI on PATH"; fi
+  if command -v agy >/dev/null 2>&1; then echo "ok       reviewer gemini: $(command -v agy)"
+  elif command -v gemini >/dev/null 2>&1; then echo "ok       reviewer gemini: $(command -v gemini)"
+  else echo "MISSING  reviewer gemini: no agy or gemini CLI on PATH"; fi
+  if top=$(git rev-parse --show-toplevel 2>/dev/null); then
+    if grep -q 'baseline:start' "$top/CLAUDE.md" 2>/dev/null; then echo "ok       project $top: adopted"
+    else echo "note     project $top: no baseline block in CLAUDE.md (run /adopt)"; fi
+  fi
+  return "$bad"
+}
+
+main() {
+  local cmd=${1:-help}
+  [ $# -eq 0 ] || shift
+  case "$cmd" in
+    review)  cmd_review "$@" ;;
+    update)  cmd_update ;;
+    doctor)  cmd_doctor ;;
+    version|--version) version ;;
+    help|-h|--help) sed -n '2,12p' "$ROOT/bin/baseline" | sed 's/^# \{0,1\}//' ;;
+    *) die "unknown command '$cmd' (try: baseline help)" ;;
   esac
-elif [ "$CHECK" -eq 1 ]; then
-  case "$STATUS" in
-    local-ok|detached)
-      if _bl_release_resolve; then
-        STATUS="$(adb_release_sync_state "$SRC" "$DEFAULT" "$REL_SHA")" || STATUS="release-unresolvable"
-        _bl_say_versions
-      else
-        STATUS="$REL_WORD"; _bl_release_say
-      fi ;;
-  esac
-fi
+}
 
-# --- --check: report only, mutate nothing ------------------------------------
-
-if [ "$CHECK" -eq 1 ]; then
-  echo "$STATUS"
-  _bl_word_rc "$STATUS"; exit $?
-fi
-
-# A PINNED PROJECT IS TOLD, and the global update still runs. The two models are independent:
-# this command's subject is the install-source clone, and a project vendoring its own payload
-# neither blocks nor is served by keeping that clone current — so the notice is purely additive.
-#
-# `--check-latest`, because #285 asks `baseline update` to REPORT a newer release for a pinned
-# project. It never upgrades: naming the version is the approval, and the two automatic callers of
-# this command must never be able to express one.
-#
-# AFTER `--check` returns, so that predicate stays exactly what it documents — one status word on
-# stdout, no changes, and no network it did not already need. It is the one lookup that runs before
-# the lock: it is about the PINNED PROJECT in the working directory, not this clone, it is silent
-# and offline everywhere else (exit 11 before any network), and a refused or locked-out update
-# must not cost that project its notice.
-bash "$REPO/scripts/lib/pinned-install.sh" notice --check-latest || true
-
-# --- serialize the mutating path ---------------------------------------------
-#
-# Taken AFTER the local classification (a read-only run needs no lock) and BEFORE any mutation —
-# and, on the release channel, before any network for this clone: a run that steps aside costs
-# nothing (the pinned-project notice above is the one exception, and only in a pinned project). When
-# another update holds it, exit 5 rather than waiting: the caller is either a human who can
-# re-run, or the SessionStart hook, which must not stall a session behind a peer's update.
-#
-# Refuse a non-repo BEFORE the lock rather than at the ladder below, because the lock path is
-# derived from the git dir: interpolating an unresolvable one would yield the bare path
-# "/adb-update.lock" and try to write at the filesystem ROOT.
-if [ "$STATUS" = "not-a-repo" ] || ! GITDIR="$(git -C "$SRC" rev-parse --absolute-git-dir 2>/dev/null)" \
-   || [ -z "$GITDIR" ]; then
-  echo "baseline: cannot determine currency for $SRC — not a git repository." >&2
-  exit 30
-fi
-UPDATE_LOCK="$GITDIR/adb-update.lock"
-if ! adb_update_lock "$UPDATE_LOCK"; then
-  echo "baseline: another 'baseline update' is running for $SRC — skipping this one." >&2
-  # Name the lock. A SIGKILLed updater (the SessionStart hook's own harness timeout is the
-  # likeliest cause) leaves one behind, and without this the message claims a running process
-  # that does not exist and gives no way out.
-  echo "          If nothing is actually running, remove: $UPDATE_LOCK" >&2
-  exit 5
-fi
-# Release on ANY exit path, including a signal — but only if we still own it (adb_update_unlock).
-trap 'adb_update_unlock "$UPDATE_LOCK"' EXIT
-trap 'adb_update_unlock "$UPDATE_LOCK"; exit 143' TERM
-trap 'adb_update_unlock "$UPDATE_LOCK"; exit 130' INT
-
-# Re-classify under the lock: between the read above and this point a peer update may have
-# already moved the clone, or the operator may have started editing (so `local-ok` became
-# `dirty`). Acting on the pre-lock reading would be exactly the stale-state trust
-# base/practices/verify-before-asserting.md forbids. On the main channel the fetch above already
-# ran, so this needs no network. On the release channel this is where the resolve and the fetch
-# happen, once, and every later step acts on the one commit they produced.
-STATUS="$(adb_clone_local_state "$SRC" "$DEFAULT")"
-REATTACH=0
-case "$CHANNEL:$STATUS" in
-  main:local-ok) STATUS="$(adb_branch_sync_state "$SRC" "$DEFAULT")" ;;
-  main:detached) _bl_main_detached_classify; REATTACH=1 ;;
-  release:local-ok|release:detached)
-    _bl_release_resolve || _bl_release_stop
-    _bl_say_versions
-    STATUS="$(adb_release_sync_state "$SRC" "$DEFAULT" "$REL_SHA")" || STATUS="" ;;
-esac
-
-# --- update ------------------------------------------------------------------
-
-case "$STATUS" in
-  current)
-    if [ "$CHANNEL" = release ]; then
-      # At the release commit but still on a branch (a main install a release caught up with):
-      # detach in place. HEAD does not move, and a stray `git pull` can no longer leave the channel.
-      _bl_record_tag
-      if git -C "$SRC" symbolic-ref --quiet HEAD >/dev/null 2>&1 \
-         && ! git -c advice.detachedHead=false -C "$SRC" checkout --quiet --detach \
-         && git -C "$SRC" symbolic-ref --quiet HEAD >/dev/null 2>&1; then
-        _bl_unrecord_tag
-        echo "baseline: could not detach $SRC at $REL_TAG — resolve manually." >&2; exit 20
-      fi
-      _bl_current_arm "baseline: install-source already at the newest release $REL_TAG ($SRC)."
-    fi
-    _bl_current_arm "baseline: install-source already current ($SRC on $DEFAULT, up to date with origin)."
-    ;;
-  behind)
-    if [ "$CHANNEL" = release ]; then
-      # Write the local tag only when absent (create-only: an existing one already equals origin's,
-      # or the resolve would have stopped at tag-moved), then check out the ONE commit resolved.
-      _bl_record_tag
-      FROM="$(adb_release_label "$SRC" HEAD)"
-      echo "baseline: moving $SRC from $FROM to release $REL_TAG …"
-      if ! git -c advice.detachedHead=false -C "$SRC" checkout --quiet --detach "$REL_SHA"; then
-        # Where HEAD ended up decides it: git can switch and then fail (a post-checkout hook), and
-        # then the move happened and the install must still be healed.
-        if [ "$(git -C "$SRC" rev-parse --verify --quiet HEAD 2>/dev/null)" = "$REL_SHA" ]; then
-          echo "baseline: moved to $REL_TAG, but git reported a failure after the checkout (a post-checkout hook?)." >&2
-        else
-          _bl_unrecord_tag
-          echo "baseline: checking out $REL_TAG failed — resolve manually in $SRC (nothing was forced)." >&2
-          exit 20
-        fi
-      fi
-      _bl_after_move "baseline: moved $FROM → $REL_TAG; pruning orphaned links + re-running the idempotent installer …"
-    fi
-    if [ "$REATTACH" -eq 1 ]; then
-      echo "baseline: re-attaching $SRC to $DEFAULT (channel main) …"
-      RA_FROM="$(git -C "$SRC" rev-parse --verify --quiet HEAD 2>/dev/null)"
-      _bl_reattach || exit 20
-      # Re-attached at the commit it was already on: HEAD did not move, so this is the same-HEAD
-      # path, whose repair is reported as such (exit 6) — not a move a HEAD-watching caller can see.
-      if [ "$RA_FROM" = "$MAIN_NEW" ]; then
-        _bl_current_arm "baseline: re-attached $SRC to $DEFAULT at the commit it was on (channel main)."
-      fi
-      _bl_after_move "baseline: on $DEFAULT at origin/$DEFAULT; pruning orphaned links + re-running the idempotent installer …"
-    fi
-    echo "baseline: updating $SRC ($DEFAULT is behind origin) …"
-    if ! git -C "$SRC" pull --ff-only --quiet origin "$DEFAULT"; then
-      echo "baseline: 'git pull --ff-only' failed — resolve manually in $SRC (never force-pulled)." >&2
-      exit 20
-    fi
-    # Prune renamed-away orphans only AFTER a successful pull (never mutate the install if the
-    # pull failed), then re-run the idempotent installer. install.sh links each skill and script
-    # as its OWN destination, so a pulled commit that ADDS a skill/script needs a new symlink even
-    # though every pre-existing link still resolves — "links resolve" does NOT imply "all payloads
-    # linked." The installer is idempotent (unchanged links are a no-op); prune removes the links
-    # a rename left dangling that the installer would otherwise never clean up.
-    _bl_after_move "baseline: pulled to origin/$DEFAULT; pruning orphaned links + re-running the idempotent installer …"
-    ;;
-  ahead-of-release)
-    # HELD, never downgraded: re-running an older installer under hook entries and receipts it may
-    # not know is the hazard #534 names. Exit 21, not 20, so the currency trigger can tell a held
-    # install from a clone that needs attention.
-    echo "baseline: install-source is ahead of the newest release ($(adb_release_label "$SRC" HEAD), newest $REL_TAG) — held, never downgraded." >&2
-    echo "          It moves at the next release. To follow $DEFAULT instead, set [updates] channel = \"main\" in" >&2
-    echo "          $(adb_global_manifest) (or ADB_UPDATE_CHANNEL=main for one run)." >&2
-    exit 21
-    ;;
-  *)
-    _bl_refuse
-    ;;
-esac
+main "$@"; exit $?

@@ -1,0 +1,283 @@
+#!/usr/bin/env bash
+# The whole test suite: install, update and review, driven end to end in a throwaway HOME with
+# stub reviewer CLIs. Needs git and jq. Takes seconds. Exit 0 when every line says ok.
+
+set -u
+
+SRC=$(cd "$(dirname "$0")" && pwd -P) || exit 1
+T=$(mktemp -d "${TMPDIR:-/tmp}/baseline-test.XXXXXX") || exit 1
+[ -n "$T" ] && [ -d "$T" ] || exit 1
+T=$(cd "$T" && pwd -P) || exit 1
+trap 'rm -rf "$T"' EXIT
+cd "$T" || exit 1
+
+export HOME="$T/home"
+export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid
+export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
+export GIT_CONFIG_NOSYSTEM=1
+unset BASELINE_REVIEW_TIMEOUT
+mkdir -p "$HOME"
+
+FAIL=0
+t() { # t <name> <command...>: ok when the command succeeds
+  local name=$1; shift
+  if "$@" >/dev/null 2>&1; then printf 'ok    %s\n' "$name"; else printf 'FAIL  %s\n' "$name"; FAIL=1; fi
+}
+not() { ! "$@"; }
+has() { grep -qF -- "$2" "$1"; }          # has <file> <text>
+rc_is() { local want=$1; shift; "$@" >/dev/null 2>&1; [ $? -eq "$want" ]; }
+
+# --- a release history to install from --------------------------------------------------------
+
+WORK="$T/work"; ORIGIN="$T/origin.git"; CLONE="$T/clone"
+mkdir -p "$WORK"
+cp -R "$SRC/bin" "$SRC/hooks" "$SRC/prompts" "$SRC/rules" "$SRC/skills" \
+      "$SRC/install.sh" "$SRC/uninstall.sh" "$SRC/VERSION" "$WORK/"
+git -C "$WORK" init -q -b main
+git -C "$WORK" add -A
+git -C "$WORK" commit -q -m "release one"
+git -C "$WORK" tag v4.0.0
+git init -q --bare -b main "$ORIGIN"
+git -C "$WORK" remote add origin "$ORIGIN"
+git -C "$WORK" push -q origin main --tags
+git clone -q "$ORIGIN" "$CLONE"
+CLONE=$(cd "$CLONE" && pwd -P)
+BASELINE="$HOME/.claude/baseline/bin/baseline"
+
+# --- install over a v3 footprint --------------------------------------------------------------
+
+mkdir -p "$HOME/.claude/skills/mine" "$HOME/.claude/scripts" "$HOME/.claude/rules" \
+         "$HOME/.claude/ai-dev-baseline" "$HOME/.codex/skills" "$T/elsewhere"
+echo mine > "$HOME/.claude/skills/mine/SKILL.md"
+echo mine > "$HOME/.claude/rules/context7.md"
+ln -s "$CLONE/agents/claude/CLAUDE.md"                 "$HOME/.claude/CLAUDE.md"
+ln -s "$CLONE/agents/claude/scripts/precommit-gate.sh" "$HOME/.claude/scripts/precommit-gate.sh"
+ln -s "$CLONE/scripts/lib"                             "$HOME/.claude/scripts/lib"
+ln -s "$CLONE/agents/claude/reference"                 "$HOME/.claude/ai-dev-baseline/reference"
+ln -s "$CLONE/agents/claude/skills/adopt"              "$HOME/.claude/skills/adopt"
+ln -s "$CLONE/agents/claude/skills/implement-issue"    "$HOME/.claude/skills/implement-issue"
+ln -s "$CLONE/agents/codex/AGENTS.md"                  "$HOME/.codex/AGENTS.md"
+ln -s "$CLONE/agents/codex/skills/debug"               "$HOME/.codex/skills/debug"
+ln -s "$T/elsewhere"                                   "$HOME/.claude/skills/foreign"
+cat > "$HOME/.claude/settings.json" <<EOF
+{
+  "model": "opus",
+  "permissions": {"allow": ["Bash(git status)"]},
+  "hooks": {
+    "Stop": [
+      {"hooks": [
+        {"type": "command", "command": "$HOME/.claude/scripts/precommit-gate.sh", "timeout": 240},
+        {"type": "command", "command": "$HOME/.claude/scripts/implement-issue-gate.sh"},
+        {"type": "command", "command": "$HOME/.claude/scripts/state-claim-gate.sh"}]},
+      {"hooks": [{"type": "command", "command": "echo mine"}]}
+    ],
+    "SessionStart": [
+      {"matcher": "startup", "hooks": [{"type": "command", "command": "$HOME/.claude/scripts/session-currency.sh"}]},
+      {"matcher": "compact|resume", "hooks": [{"type": "command", "command": "$HOME/.claude/scripts/session-context.sh"}]}
+    ]
+  }
+}
+EOF
+S="$HOME/.claude/settings.json"
+HOOK="$HOME/.claude/baseline/hooks/session-start.sh"
+
+t "install accepts v3's options and exits 0" "$CLONE/install.sh" --agent claude --agent codex --optout-if-recorded
+t "links the clone"            test "$HOME/.claude/baseline" -ef "$CLONE"
+t "links the rules"            test "$HOME/.claude/rules/baseline.md" -ef "$CLONE/rules/baseline.md"
+t "links each skill"           test "$HOME/.claude/skills/implement" -ef "$CLONE/skills/implement"
+t "replaces a v3 skill link of the same name" test "$HOME/.claude/skills/adopt" -ef "$CLONE/skills/adopt"
+t "removes the v3 root doc link"      not test -L "$HOME/.claude/CLAUDE.md"
+t "removes the v3 skill link"         not test -L "$HOME/.claude/skills/implement-issue"
+t "removes the v3 scripts directory"  not test -e "$HOME/.claude/scripts"
+t "removes v3 links under ~/.codex"   not test -L "$HOME/.codex/skills/debug"
+t "keeps the owner's skill"           has "$HOME/.claude/skills/mine/SKILL.md" mine
+t "keeps the owner's rule"            has "$HOME/.claude/rules/context7.md" mine
+t "keeps a link that points elsewhere" test -L "$HOME/.claude/skills/foreign"
+t "wires exactly one update hook" test "$(jq --arg c "$HOOK" '[.hooks.SessionStart[].hooks[] | select(.command == $c)] | length' "$S")" = 1
+t "removes every v3 hook"       not grep -q '/.claude/scripts/' "$S"
+t "keeps the owner's hook"      test "$(jq -r '.hooks.Stop[0].hooks[0].command' "$S")" = "echo mine"
+t "keeps the other settings"    test "$(jq -c '[.model, .permissions.allow[0]]' "$S")" = '["opus","Bash(git status)"]'
+t "leaves a backup of the settings" has "$S.baseline-backup" session-currency.sh
+cp "$S" "$T/settings.after-first"
+t "a second install exits 0"    "$CLONE/install.sh"
+t "a second install changes nothing" cmp -s "$S" "$T/settings.after-first"
+t "--check passes"              "$CLONE/install.sh" --check
+t "doctor passes"               "$BASELINE" doctor
+t "an unknown option is refused" rc_is 2 "$CLONE/install.sh" --unistall
+
+# --- a path the install wants but does not own ------------------------------------------------
+
+rm "$HOME/.claude/skills/implement"
+mkdir "$HOME/.claude/skills/implement"
+echo theirs > "$HOME/.claude/skills/implement/SKILL.md"
+t "install reports a path it does not own" rc_is 1 "$CLONE/install.sh"
+t "and leaves that path alone"   has "$HOME/.claude/skills/implement/SKILL.md" theirs
+t "--check then fails"           rc_is 1 "$CLONE/install.sh" --check
+rm -r "$HOME/.claude/skills/implement"
+t "install recovers once it is moved" "$CLONE/install.sh"
+
+# --- update -----------------------------------------------------------------------------------
+
+release() { # release <tag>: publish one more commit on origin and tag it
+  mkdir -p "$WORK/skills/$1"
+  printf -- '---\nname: %s\n---\n' "$1" > "$WORK/skills/$1/SKILL.md"
+  git -C "$WORK" add -A
+  git -C "$WORK" commit -q -m "release $1"
+  git -C "$WORK" tag "$1"
+  git -C "$WORK" push -q origin main --tags
+}
+at() { [ "$(git -C "$CLONE" rev-parse HEAD)" = "$(git -C "$CLONE" rev-parse "$1^{commit}")" ]; }
+
+t "update with nothing new says current" sh -c '"$1" update | grep -q "current"' _ "$BASELINE"
+release v4.0.1
+"$BASELINE" update > "$T/update.out" 2>&1
+t "update moves to the new tag"        at v4.0.1
+t "update says so"                     has "$T/update.out" "updated to v4.0.1"
+t "update links a skill the release added" test "$HOME/.claude/skills/v4.0.1" -ef "$CLONE/skills/v4.0.1"
+release v4.0.2
+echo dirty >> "$CLONE/VERSION"
+t "update skips a dirty clone (exit 3)" rc_is 3 "$BASELINE" update
+t "and does not move it"               at v4.0.1
+git -C "$CLONE" checkout -q -- VERSION
+git -C "$CLONE" switch -q -c feature
+t "update skips a clone on a branch (exit 3)" rc_is 3 "$BASELINE" update
+t "and does not move it"               at v4.0.1
+git -C "$CLONE" checkout -q --detach v4.0.1
+"$HOOK" > "$T/hook.out" 2>&1
+t "the hook updates the install"       at v4.0.2
+t "the hook reports it as JSON"        test "$(jq -r .systemMessage "$T/hook.out")" = "baseline: updated to v4.0.2"
+release v4.0.3
+"$HOOK" > "$T/hook.out" 2>&1
+t "the hook checks at most once per interval" at v4.0.2
+t "and is silent then"                 not test -s "$T/hook.out"
+git -C "$CLONE" commit -q --allow-empty -m "a local commit"
+t "update skips a clone that diverged from the newest tag (exit 3)" rc_is 3 "$BASELINE" update
+git -C "$CLONE" checkout -q --detach v4.0.3
+git -C "$CLONE" commit -q --allow-empty -m "ahead of the tag"
+t "a clone ahead of the newest tag is current" sh -c '"$1" update | grep -q "current"' _ "$BASELINE"
+
+# --- review -----------------------------------------------------------------------------------
+
+STUB="$T/stub"; BIN="$T/bin"; PROJ="$T/proj"
+mkdir -p "$STUB" "$BIN" "$T/bin-codex" "$T/bin-gemini"
+export STUB
+cat > "$BIN/codex" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$*" > "$STUB/codex.args"
+out=""
+while [ $# -gt 0 ]; do [ "$1" = "--output-last-message" ] && out=$2; shift; done
+cat > "$STUB/codex.prompt"
+[ ! -f "$STUB/codex.sleep" ] || exec sleep "$(cat "$STUB/codex.sleep")"
+[ ! -f "$STUB/codex.edit" ] || echo edited >> "$(cat "$STUB/codex.edit")"
+[ ! -f "$STUB/codex.reply" ] || cat "$STUB/codex.reply" > "$out"
+exit "$(cat "$STUB/codex.rc" 2>/dev/null || echo 0)"
+EOF
+cat > "$BIN/agy" <<'EOF'
+#!/bin/bash
+printf '%s' "$2" > "$STUB/agy.prompt"
+cat "$STUB/agy.reply" 2>/dev/null
+exit "$(cat "$STUB/agy.rc" 2>/dev/null || echo 0)"
+EOF
+cat > "$T/bin-gemini/gemini" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$*" > "$STUB/gemini.args"
+cat > "$STUB/gemini.prompt"
+echo "VERDICT: PASS"
+EOF
+chmod +x "$BIN/codex" "$BIN/agy" "$T/bin-gemini/gemini"
+cp "$BIN/codex" "$T/bin-codex/codex"
+SYS="/usr/bin:/bin:$(dirname "$(command -v git)")"
+
+mkdir -p "$PROJ"
+git -C "$PROJ" init -q -b main
+echo one > "$PROJ/app.txt"
+git -C "$PROJ" add -A
+git -C "$PROJ" commit -q -m first
+git -C "$PROJ" switch -q -c work
+echo two >> "$PROJ/app.txt"
+git -C "$PROJ" commit -q -am second
+echo three >> "$PROJ/app.txt"
+echo brand-new-file > "$PROJ/new.txt"
+echo "make it count to three" > "$T/task"
+echo "finding 1 was answered" > "$T/notes"
+
+stubs() { rm -f "$STUB"/*; echo "VERDICT: PASS" > "$STUB/codex.reply"; echo "VERDICT: PASS" > "$STUB/agy.reply"; }
+review() { ( cd "$PROJ" && PATH="${REVIEW_PATH:-$BIN:$SYS}" "$BASELINE" review "$@" ) > "$T/review.out" 2>&1; }
+
+stubs
+t "both reviewers pass: exit 0"        review --task "$T/task" --notes "$T/notes"
+t "the result line says PASS"          has "$T/review.out" "== result: PASS"
+t "codex runs read-only"               has "$STUB/codex.args" "--sandbox read-only"
+t "the prompt carries the task"        has "$STUB/codex.prompt" "make it count to three"
+t "the prompt carries the notes"       has "$STUB/agy.prompt" "finding 1 was answered"
+t "the prompt carries committed work"  has "$STUB/codex.prompt" "+two"
+t "the prompt carries uncommitted work" has "$STUB/codex.prompt" "+three"
+t "the prompt carries untracked files" has "$STUB/agy.prompt" "+brand-new-file"
+
+stubs; printf '1. `app.txt:2` - counts wrong\n\nVERDICT: FINDINGS\n' > "$STUB/codex.reply"
+t "one reviewer has findings: exit 1"  rc_is 1 review
+t "the findings are printed"           has "$T/review.out" "counts wrong"
+
+stubs; echo "looks fine to me" > "$STUB/agy.reply"
+t "a reply with no verdict: exit 2"    rc_is 2 review
+t "and is called incomplete"           has "$T/review.out" "INCOMPLETE (not a pass)"
+
+stubs; echo 7 > "$STUB/codex.rc"
+t "a reviewer CLI that fails: exit 2"  rc_is 2 review
+t "and the exit code is named"         has "$T/review.out" "codex: ERROR its CLI exited 7"
+
+stubs; echo 7 > "$STUB/agy.rc"; printf '1. bad\nVERDICT: FINDINGS\n' > "$STUB/codex.reply"
+t "findings outrank an incomplete reviewer: exit 1" rc_is 1 review
+
+stubs
+REVIEW_PATH="$T/bin-codex:$SYS" t "a reviewer that is not installed: exit 2" rc_is 2 review
+t "and the missing CLI is named"       has "$T/review.out" "gemini: ERROR neither the agy nor the gemini CLI"
+
+stubs
+REVIEW_PATH="$T/bin-codex:$T/bin-gemini:$SYS" t "the gemini CLI stands in when agy is absent" review
+t "and it runs in plan mode"           has "$STUB/gemini.args" "--approval-mode plan"
+t "and it gets the prompt on stdin"    has "$STUB/gemini.prompt" "+three"
+
+stubs
+t "one named reviewer runs alone"      review codex
+t "and the other is not started"       not test -e "$STUB/agy.prompt"
+
+stubs; echo 5 > "$STUB/codex.sleep"
+BASELINE_REVIEW_TIMEOUT=1 t "a reviewer that hangs: exit 2" rc_is 2 review
+t "and the timeout is named"           has "$T/review.out" "codex: ERROR timed out after 1s"
+
+stubs; echo "$PROJ/app.txt" > "$STUB/codex.edit"
+t "a reviewer that edits the tree: exit 2" rc_is 2 review
+t "and the change is reported"         has "$T/review.out" "working tree changed"
+
+stubs
+git -C "$PROJ" checkout -q -- app.txt
+rm "$PROJ/new.txt"
+git -C "$PROJ" switch -q main
+t "nothing to review: exit 2"          rc_is 2 review
+t "and no reviewer is started"         not test -e "$STUB/codex.prompt"
+
+mkdir -p "$T/fresh"
+git -C "$T/fresh" init -q -b main
+echo hello > "$T/fresh/first.txt"
+PROJ="$T/fresh"
+stubs
+t "a repository with no commits is reviewed whole" review
+t "its files are in the prompt"        has "$STUB/codex.prompt" "+hello"
+
+PROJ="$T/elsewhere"
+t "outside a repository: exit 2"       rc_is 2 review
+t "an unknown reviewer is refused"     rc_is 2 "$BASELINE" review claude
+
+# --- uninstall --------------------------------------------------------------------------------
+
+t "uninstall exits 0"                  "$CLONE/uninstall.sh"
+t "uninstall removes the links"        not test -e "$HOME/.claude/baseline"
+t "uninstall removes the skills"       not test -e "$HOME/.claude/skills/adopt"
+t "uninstall removes the hook"         not grep -q session-start.sh "$S"
+t "uninstall keeps the owner's hook"   test "$(jq -r '.hooks.Stop[0].hooks[0].command' "$S")" = "echo mine"
+t "uninstall keeps the owner's skill"  has "$HOME/.claude/skills/mine/SKILL.md" mine
+t "--check fails after uninstall"      rc_is 1 "$CLONE/install.sh" --check
+
+if [ "$FAIL" -eq 0 ]; then echo "all passed"; else echo "FAILED"; fi
+exit "$FAIL"
