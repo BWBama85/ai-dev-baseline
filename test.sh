@@ -550,6 +550,9 @@ git -C "$WITHSUB" config diff.ignoreSubmodules all
 PROJ=$WITHSUB; stubs
 t "a submodule update is reviewed" review --task "$T/task"
 t "even when git is configured to ignore submodules in diffs" has "$STUB/codex.prompt" "$NEWDEP"
+git -C "$WITHSUB/dep" checkout -q HEAD~1; echo four >> "$WITHSUB/app.txt"; stubs
+t "a submodule moved but not staged is refused: exit 3" rc_is 3 review --task "$T/task"
+t "and the submodule is named"          has "$T/review.out" "not staged: dep"
 
 TRUNK="$T/trunk"; mkdir -p "$TRUNK"; git -C "$TRUNK" init -q -b trunk
 echo hello > "$TRUNK/first.txt"; PROJ=$TRUNK; stubs

@@ -394,6 +394,9 @@ cmd_review() {
   [ -z "$(git ls-files -u)" ] || die "there are unmerged files: resolve the merge before a review"
   bad=$( { git diff --name-only; git diff --cached --name-only; } | sort | uniq -d | tr '\n' ' ')
   [ -z "$bad" ] || die "staged and unstaged changes differ in: $bad. Stage or unstage them, so that what is reviewed is what gets committed."
+  # A submodule checked out at a commit that is not staged is invisible to the snapshot.
+  bad=$(git submodule status 2>/dev/null | sed -n 's/^+[0-9a-f]* \([^ ]*\).*/\1/p' | tr '\n' ' ')
+  [ -z "$bad" ] || die "a submodule is checked out at a commit that is not staged: $bad. git add it to include the update, or put it back."
   snap=$(snapshot) || die "git could not snapshot the working tree. Check that user.name and user.email are set."
   # A submodule moving to another commit is part of the change, whatever diff.ignoreSubmodules says.
   git diff --ignore-submodules=none "$base" "$snap" -- > "$R/change.patch" || die "could not build the patch for this change"
