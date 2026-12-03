@@ -317,7 +317,7 @@ take_lock() {
 snapshot() {
   local idx tree
   idx=$(mktemp "${TMPDIR:-/tmp}/baseline-index.XXXXXX") || return 1
-  if cp "$(git rev-parse --git-path index)" "$idx" 2>/dev/null &&
+  if cp -p "$(git rev-parse --git-path index)" "$idx" 2>/dev/null &&
      GIT_INDEX_FILE="$idx" git add -u > /dev/null 2>&1 &&
      tree=$(GIT_INDEX_FILE="$idx" git write-tree 2>/dev/null); then
     rm -f "$idx"
@@ -402,7 +402,8 @@ cmd_review() {
   # The review reads the working tree. A file whose staged content differs from it would let a
   # plain `git commit` ship something the reviewers never saw.
   [ -z "$(git ls-files -u)" ] || die "there are unmerged files: resolve the merge before a review"
-  bad=$( { git diff --name-only; git diff --cached --name-only; } | sort | uniq -d | tr '\n' ' ')
+  bad=$( { git diff --ignore-submodules=dirty --name-only; git diff --cached --ignore-submodules=dirty --name-only; } |
+         sort | uniq -d | tr '\n' ' ')
   [ -z "$bad" ] || die "staged and unstaged changes differ in: $bad. Stage or unstage them, so that what is reviewed is what gets committed."
   snap=$(snapshot) || die "git could not snapshot the working tree. Check that user.name and user.email are set."
   # A submodule moving to another commit is part of the change, whatever diff.ignoreSubmodules says.
@@ -575,20 +576,23 @@ cmd_review() {
     printf '\n== result: FAIL. The files changed while the reviewers were reading them.\n   Run baseline review again; the next round covers what changed.\n'
     return 1
   fi
+  # PASS is for one tree, and is announced only once that is on record. `baseline approved`
+  # holds the commit that ships to it.
+  git rev-parse "$snap^{tree}" > "$S/tree" && [ -s "$S/tree" ] && rm -rf "$S.last" && mv "$S" "$S.last" || {
+    printf '\n== result: FAIL. Every reviewer passed, but the result could not be saved in %s.\n   Free the space or fix the permissions, then run baseline review again.\n' "$S"
+    return 1
+  }
+  [ -z "$mark" ] || rm -f "$mark"
   printf '\n== result: PASS (round %s, every reviewer)\n' "$round"
   jq -r '[.[] | select(.status == "dismissed")] | if length == 0 then empty else
       "   dropped by majority during this review (a reviewer lesson if the same kind comes back):",
-      (.[] | "     \(.id) from \(.by): \(.problem)") end' "$S/ledger.json"
-  # PASS is for one tree. `baseline approved` holds the commit that ships to it.
-  git rev-parse "$snap^{tree}" > "$S/tree"
-  rm -rf "$S.last"; mv "$S" "$S.last"
-  [ -z "$mark" ] || rm -f "$mark"
+      (.[] | "     \(.id) from \(.by): \(.problem)") end' "$S.last/ledger.json"
   printf '   approved tree: %s\n   base: %s\n   record: %s\n' "$(cat "$S.last/tree")" "$base" "$S.last"
   return 0
 }
 
 cmd_approved() {
-  local top last want have head
+  local top last want have head dirty
   top=$(git rev-parse --show-toplevel 2>/dev/null) || die "approved needs a git repository"
   last=$(gitpath "$top" baseline-review.last) || die "cannot find the git directory"
   want=$(cat "$last/tree" 2>/dev/null) || want=""
@@ -597,7 +601,9 @@ cmd_approved() {
   have=$(git -C "$top" rev-parse --verify --quiet "$head^{tree}") || have=""
   if [ -d "${last%.last}" ]; then echo "NOT APPROVED: a newer review is in progress here and has not passed"; return 1; fi
   if [ -z "$want" ]; then echo "NOT APPROVED: no review has passed in this worktree"; return 1; fi
-  if [ -n "$(git -C "$top" status --porcelain --untracked-files=no --ignore-submodules=none)" ]; then
+  dirty=$(git -C "$top" status --porcelain --untracked-files=no --ignore-submodules=dirty) ||
+    { echo "NOT APPROVED: git could not report the state of this worktree"; return 1; }
+  if [ -n "$dirty" ]; then
     echo "NOT APPROVED: there are uncommitted changes. Commit what was reviewed, then ask again."; return 1
   fi
   if [ "$want" != "$have" ]; then

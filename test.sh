@@ -561,6 +561,11 @@ t "a submodule update that is staged and nothing else is reviewed too" review --
 t "with its commit"                     has "$STUB/codex.prompt" "$OLDDEP"
 git -C "$WITHSUB" commit -q -m "put the dependency back"
 t "and its commit is approved"          approved
+echo scratch > "$WITHSUB/dep/build.log"
+t "an untracked file inside a submodule does not block approval" approved
+echo more >> "$WITHSUB/app.txt"; stubs
+t "nor does it block a review of other work" review --task "$T/task" --base HEAD
+rm "$WITHSUB/dep/build.log"; git -C "$WITHSUB" commit -q -am "more"
 
 TRUNK="$T/trunk"; mkdir -p "$TRUNK"; git -C "$TRUNK" init -q -b trunk
 echo hello > "$TRUNK/first.txt"; PROJ=$TRUNK; stubs
@@ -693,6 +698,11 @@ mv "$HOME/.claude" "$T/dotfiles-claude"
 ln -s "$T/dotfiles-claude" "$HOME/.claude"
 t "install works through a symlinked ~/.claude" "$CLONE/install.sh"
 t "and uninstall finds its links there" sh -c '"$1/uninstall.sh" && ! test -e "$2/.claude/skills/adopt"' _ "$CLONE" "$HOME"
+mv "$HOME/.claude/skills" "$T/dotfiles-skills"
+ln -s "$T/dotfiles-skills" "$HOME/.claude/skills"
+t "install works when ~/.claude/skills is a symlink too" "$CLONE/install.sh"
+t "and uninstall finds its links there as well" sh -c '"$1/uninstall.sh" && ! test -e "$2/.claude/skills/adopt"' _ "$CLONE" "$HOME"
+t "leaving the owner's skill in place"  has "$HOME/.claude/skills/mine/SKILL.md" mine
 
 if [ "$FAIL" -eq 0 ]; then echo "all passed"; else echo "FAILED"; fi
 exit "$FAIL"

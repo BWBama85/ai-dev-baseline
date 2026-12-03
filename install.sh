@@ -74,10 +74,12 @@ ours() {
 # Remove every symlink into this clone that is not in the wanted set ($1: 1 keeps the wanted set).
 prune() {
   local keep=$1 link dir
-  for dir in "$CLAUDE" "$HOME/.codex" "$HOME/.gemini"; do
+  # Each directory a link is made in is searched in its own right, since any of them may itself be
+  # a symlink (a dotfiles setup), which find follows only where it starts.
+  for dir in "$CLAUDE" "$CLAUDE/skills" "$CLAUDE/rules" "$HOME/.codex" "$HOME/.codex/skills" "$HOME/.gemini"; do
     [ -d "$dir" ] || continue
     find -H "$dir" -maxdepth 3 -type l 2>/dev/null
-  done | while IFS= read -r link; do
+  done | sort -u | while IFS= read -r link; do
     ours "$link" || continue
     if [ "$keep" -eq 1 ] && wanted | cut -f2 | grep -qxF "$link"; then continue; fi
     rm -f "$link" && say "removed  $(short "$link")"
