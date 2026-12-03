@@ -184,7 +184,8 @@ again.
 
     The answer has a `status`. `merged`: done. `pending`: it carries a `uuid`; ask
     `gh api "repos/{owner}/{repo}/pulls/<top number>/merge-async/<uuid>" --jq .status` until it
-    is no longer pending. `enqueued`: a merge queue took it, which is the case below. `failed`:
+    is no longer pending. `enqueued`: a merge queue has it; wait for the queue, then
+    confirm with the host which pull requests merged, as below. `failed`:
     read why and fix it. Use `merge` or `rebase` as the method where the repository does not
     allow squashing.
 
@@ -194,9 +195,9 @@ again.
     address another stack) or `gh pr merge` on a layer. With a squash every layer lands as its
     own commit, bottom first. It is meant to land whole, and you never merge part of a stack on
     purpose. If it stops part-way all the same, ask the host which pull requests merged, close
-    their issues, bring the rest onto the default branch with `gh stack sync`, and take what
-    changed through step 5 again. Where the default branch
-    merges through a queue, a direct merge is refused: leave the stack ready and say so. If
+    their issues, bring the rest onto the default branch locally with `gh stack rebase`, take
+    what changed through step 5 again, and only then push with `gh stack submit`. Where the default branch
+    merges through a queue and the direct merge is refused, leave the stack ready and say so. If
     the default branch has moved and GitHub asks for a rebase, `gh stack rebase` brings the stack
     up to date locally; each layer whose content changed with it is reviewed again before
     `gh stack submit` pushes anything.
