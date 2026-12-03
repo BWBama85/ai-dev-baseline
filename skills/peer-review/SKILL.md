@@ -1,89 +1,89 @@
 ---
 name: peer-review
-description: Have Codex and Gemini independently review the current change, fix what they find, and repeat until both pass. Use before calling any behaviour-changing work done.
+description: Have Codex, Gemini and any other configured reviewer review the current change, and keep fixing and re-reviewing until every one of them passes. Use before calling any behaviour-changing work done.
 argument-hint: [what the change is for]
 ---
 
 # /peer-review
 
-You wrote the change. Codex and Gemini review it. Each answers PASS or a list of findings.
+You wrote the change. The reviewers are the quality gate. The loop ends when every reviewer
+passes, and not before: there is no round limit.
 
 ## 1. Prepare
 
-- Work from inside the project's git repository, with the change on disk. The review covers
+- Work from inside the project's git repository, with at least one commit. The review covers
   everything that differs from the default branch: commits, staged and unstaged edits.
 - `git add` every new file that belongs to the change. Untracked files are never sent to a
-  reviewer, so that a stray credentials file cannot leak; the command lists what it left out.
-- The review reads the working tree. Commit exactly that afterwards, not a partly staged index.
-- Write the task to a file (`mktemp`): what was asked and what "done" means, in the owner's terms.
-  Use the issue text or the request itself. The reviewers judge the change against it, so do not
-  describe your solution there.
-- Reviewers come from the `Reviewers:` line in the project's CLAUDE.md. With no such line, use
-  both.
+  reviewer, so that a stray credentials file cannot leak. The command lists what it left out.
+- Write the task to a file (`mktemp`): what was asked and what "done" means, in the owner's
+  terms, plus any assumptions you made. Do not describe your solution there.
 
-## 2. Run the review
+## 2. Run a round
+
+Exactly this call and nothing around it: no `cd`, no pipe, no redirect, no `$(...)`. That is what
+lets it run outside the sandbox without a permission prompt.
 
 ```bash
-~/.claude/baseline/bin/baseline review --task "$task" [--notes "$notes"] [codex] [gemini]
+~/.claude/baseline/bin/baseline review --task /full/path/to/task-file
 ```
 
-- This starts the reviewers' own CLIs, which the Bash sandbox blocks. Run it with the sandbox
-  disabled.
-- It takes minutes. Run it as a background task and act when it finishes. Do not poll it.
-- Change nothing in the repository while it runs. A tree that changed during a review makes the
-  review incomplete.
-- Exit 0: every reviewer passed. Exit 1: findings, printed in full. Exit 2: no findings, but a
-  reviewer did not complete (not installed, not signed in, timed out). That is not a pass.
+Later rounds drop `--task` and add `--disputes /full/path/to/file` when you dispute something.
+Run it as a background task and act when it finishes. Do not poll it.
+
+- **Exit 0, `PASS`**: every reviewer passed. Go to step 4.
+- **Exit 1, `FAIL`**: findings, each with an id such as `R1-codex-2`. Go to step 3.
+- **Exit 2, `FAIL`**: a reviewer could not answer even after three attempts, and nothing was
+  recorded. This is a fault to fix, not a result. Run `~/.claude/baseline/bin/baseline doctor
+  --probe`, do what it names, and run the same review command again. Only a cause you cannot act
+  on (signing in to an account, an exhausted quota) goes to the owner, with the exact command.
 
 ## 3. Handle the findings
 
-Decide each finding on its merits.
+The reviewers decide whether the change passes. For each finding:
 
-- **It is right.** Fix it. Then look for the same mistake elsewhere in the change and fix those
-  too; a reviewer usually reports one instance.
-- **It is wrong or out of scope.** Leave the code alone. Write one or two lines of why in a notes
-  file. The reviewers read it next round.
-- **It is right but bigger than the task.** Ask the owner: fix it now, or track it separately.
+- **You agree.** Fix it. Look for the same mistake elsewhere in the change and fix that too.
+- **You believe it is wrong, or outside the task.** Do not change the code. Add a line
+  `ID: your reason` to a disputes file. In the next round every reviewer rules on it, including
+  the one who did not raise it. You count as one vote for "not an issue". It is dropped only when
+  a majority of all agents says so (two of three with two reviewers); otherwise it comes back
+  `UPHELD`, and then you fix it. An upheld finding cannot be disputed again.
 
-Then run step 2 again with `--notes`, whether you fixed findings, answered them, or both. If you
-changed anything, run the project's check first. Every round is a complete fresh review.
+Then run the project's check if you changed anything, commit, and run step 2 again. Every finding
+you did not dispute is presented to the reviewers as fixed, and they check that it is.
 
-The loop ends when a round finishes with every reviewer on PASS. If three rounds have not got
-there, or a reviewer repeats a finding you already answered, stop and bring the open findings to
-the owner with your recommendation. Never ship with a finding open on your own authority, and
-never drop out of the loop without saying so.
-
-When a reviewer did not complete, the other reviewer's pass still counts as a review. Say plainly
-which reviewer is missing and why. Do not report it as two reviews.
+Keep going until `PASS`. Do not stop to ask the owner, and never ship with a finding open.
 
 ## 4. Learn
 
-For each finding you accepted, ask what would have stopped the mistake. Take the first that fits:
+Do this after `PASS`, for what the review taught.
+
+**Each finding you fixed.** Take the first that fits:
 
 1. **A check.** If a test, a lint rule, a type or an assertion can catch this class of mistake,
    add it. That needs no lesson.
-2. **A lesson.** If you could make the same kind of mistake in this project again, add one line
-   under `### Lessons` in the baseline block of the project's CLAUDE.md. Write the rule for the
-   class of mistake, not the story of this one: "Escape user input in every `$wpdb` query", not
-   "the search form had an injection bug".
-3. **Nothing.** A one-off slip with no general rule teaches nothing. Write nothing.
+2. **A lesson.** If the same kind of mistake could happen in this project again, add one line
+   under `### Lessons` in the project's baseline block. Write the rule for the class of mistake,
+   not the story of this one: "Escape user input in every `$wpdb` query", not "the search form
+   had an injection bug".
+3. **Nothing.** A one-off slip with no general rule teaches nothing.
 
-Keep the list short enough to be read every session:
+**Each finding the majority dropped.** That was a reviewer's mistake. If the same kind was
+dropped before in this project, or plainly will come up again, add a lesson that starts with
+`Review:` and says what not to flag here. Reviewers are shown the lessons in every review.
+
+**Keep the list short enough to be read every time:**
 
 - Merge a new lesson into an existing one when they overlap.
 - Delete a lesson once a check enforces it, or once the code it was about is gone.
 - Twenty lines at most. To add another, merge or drop the least useful.
-- A lesson that would hold in any project belongs in the baseline's own rules. Tell the owner.
+- A lesson that would hold in any project goes to the baseline itself: open an issue on the
+  baseline's repository titled `lesson: <the rule>`. It reaches every project with the next
+  release.
 
-A check you add is part of the change. Run the project's check again, and if anything changed
-after the last passing round, other than a lesson line in CLAUDE.md, run one more round before
-you report.
-
-An owner correcting you, and a check failing after you believed the work was done, are lessons by
-the same procedure. If CLAUDE.md has no baseline block, offer `/adopt`. Do not add the block
-unasked.
+A check you add is part of the change: run the project's check, commit, and run one more round.
+A lesson line alone does not need another round.
 
 ## 5. Report
 
-Say which reviewers ran, how many rounds it took, the final verdict of each, any finding you
-answered instead of fixing (with the reason), and any lesson or check you added.
+Say which reviewers ran, how many rounds it took, any finding the majority dropped and why, and
+any check or lesson you added.

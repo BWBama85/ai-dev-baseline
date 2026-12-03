@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Codex as a reviewer.
+#   codex <prompt-file> <schema-file> <reply-file> <repo-dir>    exit 0 with the reply JSON in <reply-file>
+#   codex --version                                              its CLI's version, or how to install it
+# It cannot write: Codex's own sandbox is set to read-only. The reply is held to the schema by Codex.
+command -v codex >/dev/null 2>&1 || { echo "the codex CLI is not on PATH. Install it (npm install -g @openai/codex) and sign in (codex login)."; exit 127; }
+[ "${1:-}" != "--version" ] || exec codex --version
+exec codex exec --sandbox read-only --ephemeral --cd "$4" --output-schema "$2" --output-last-message "$3" - < "$1"

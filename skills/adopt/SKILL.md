@@ -1,23 +1,26 @@
 ---
 name: adopt
-description: Set a project up for the baseline workflow. New or existing project, any stack. Adds one marked block to the project's CLAUDE.md and changes nothing else without asking.
+description: Set a project up for the baseline workflow, or refresh its setup. New or existing project, any stack. Adds one marked block to AGENTS.md and one import line to CLAUDE.md.
 argument-hint: [path]
 ---
 
 # /adopt
 
-Adoption is one block in the project's CLAUDE.md. The rules, the skills and the reviewers are
-installed once per machine and update themselves, so a project carries nothing else.
+Adoption is one block in the project's `AGENTS.md`. Claude, Codex and Gemini all read that file,
+so the check, the reviewers and the lessons are shared by every agent. The rules, the skills and
+the reviewers themselves are installed once per machine and update themselves, so a project
+carries nothing else. Do this without asking; it lands as a pull request like any change.
 
 ## 1. Look (read-only)
 
 - What the project is: language and tooling, or the system it manages.
 - How a change is verified today: test and lint commands, build scripts, CI, or by hand.
-- Whether it is a git repository, and whether it has a remote.
-- Whether CLAUDE.md exists, and whether it already has a baseline block. If it does, this is a
-  refresh: propose only what should change.
-- Leftovers from baseline v3: `agents.toml`, `.ai-dev-baseline/`, `.claude/scripts/precommit-gate.sh`,
-  `.claude/state/`, and hooks in `.claude/settings.json` that call baseline scripts.
+- Whether it is a git repository with a remote. If it is not a repository, run `git init`.
+- Whether a baseline block already exists (in `AGENTS.md`, or `CLAUDE.md` from an older setup).
+  If it does, this is a refresh: change only what is out of date, and keep its lessons.
+- Leftovers from baseline v3: `agents.toml`, `.ai-dev-baseline/`,
+  `.claude/scripts/precommit-gate.sh`, `.claude/state/`, and hooks in `.claude/settings.json`
+  that call baseline scripts.
 
 ## 2. Choose the check
 
@@ -27,9 +30,9 @@ run once per task. Take it from what the project already has (`npm test`, `cargo
 names it under `[gates]`.
 
 If the project has no automated check, write `Check: none` followed by how a change is verified by
-hand. Do not invent a test suite as part of adoption. You may suggest one.
+hand. Do not invent a test suite as part of adoption. Say in your report that it has none.
 
-## 3. Show the owner the block, then write it
+## 3. Write the block
 
 ```markdown
 <!-- baseline:start -->
@@ -37,37 +40,38 @@ hand. Do not invent a test suite as part of adoption. You may suggest one.
 
 - Check: `<command>`
 - Reviewers: codex, gemini
+- Versions: latest stable
+- Merge: auto
 
 ### Lessons
 
-<!-- One line per lesson, twenty at most: rules a past mistake in this project taught. -->
+<!-- One line per lesson, twenty at most. "Review:" lines are for the reviewers. -->
 <!-- baseline:end -->
 ```
 
-After the owner agrees, append it to CLAUDE.md, or create CLAUDE.md holding only this block. On a
-refresh, edit the existing block in place and keep its lessons; never add a second block. Touch
-nothing else in the file. If the directory is not a git repository, ask before running `git init`;
-`/peer-review` needs one.
+- `Versions` is `latest stable` unless the project has to hold back: write `LTS`, or name the pin
+  and why, when its own files or the request say so.
+- `Merge: auto` lets `/implement` merge once the reviewers and CI have passed. Write `manual` if
+  the project's own instructions reserve merging for a person.
+- Append the block to `AGENTS.md`, creating the file if needed. On a refresh, edit the existing
+  block in place and never add a second one. A block that sits in `CLAUDE.md` moves to
+  `AGENTS.md` with its lessons.
+- If the project has a `CLAUDE.md` that does not already import it, add the line `@AGENTS.md`.
+  Touch nothing else in either file.
 
 ## 4. v3 leftovers
 
-If `.ai-dev-baseline/upstream.toml` says `mode = "pinned"`, the project carries a vendored v3
-install (`.claude/adb/` or `.codex/adb/`, with skills and hooks of its own). That one has its own
-uninstaller, `.claude/adb/lib/pinned-install.sh`. Stop and have the owner decide; it is removed
-with that uninstaller, not by hand, before the v4 block is added.
+Nothing in v4 reads them. Before removing `.ai-dev-baseline/`, carry over what is still worth
+having: a rule in `patterns.md` that still applies becomes a lesson. Then remove the leftovers in
+this same change; they stay in git history.
 
-Otherwise nothing in v4 reads the leftovers. List what you found and offer to remove it in the
-same change. Before removing `.ai-dev-baseline/`, carry over what is still worth having: a rule in
-`patterns.md` that still applies becomes a lesson; `decisions.md` is the project's history, so ask
-whether to keep it elsewhere. Delete nothing without a yes.
+One exception: if `.ai-dev-baseline/upstream.toml` says `mode = "pinned"`, the project carries a
+vendored v3 install with its own uninstaller (`.claude/adb/lib/pinned-install.sh`). Leave it,
+finish the rest, and tell the owner; that uninstaller is theirs to run.
 
-## 5. Verify
+## 5. Verify and land
 
 - Run the check once. If it fails before you changed any code, report that; it is not yours to
   fix here.
-- Run `~/.claude/baseline/bin/baseline doctor` and report which reviewers are usable.
-
-## 6. Land it
-
-Commit on a branch and open a pull request when there is a remote. Report what was added, what
-was left alone, and anything the owner still has to decide.
+- Commit on a branch, take it through `/peer-review`, and open a pull request when there is a
+  remote. Report what was added, what was removed, and anything left for a person.

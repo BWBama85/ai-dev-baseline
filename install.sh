@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # Install, check or remove the baseline for Claude Code.
 #
-#   ./install.sh              Link this clone into ~/.claude and wire the update hook. Idempotent.
-#   ./install.sh --check      Report what is linked and wired. Exit 1 if anything is missing.
+#   ./install.sh              Link this clone into ~/.claude and write its settings entries. Idempotent.
+#   ./install.sh --check      Report what is linked and written. Exit 1 if anything is missing.
 #   ./install.sh --uninstall  Remove what an install added.
 #   --quiet                   Print problems only.
 #
-# It owns two things and nothing else: symlinks under ~/.claude, ~/.codex and ~/.gemini that point
-# into this clone, and hook entries in ~/.claude/settings.json that run a script it installed.
+# It owns three things and nothing else:
+#   - symlinks under ~/.claude, ~/.codex and ~/.gemini that point into this clone;
+#   - hook entries in ~/.claude/settings.json that run a script it installed;
+#   - the entries in that file that let `baseline ready|review|doctor` run outside the Bash sandbox
+#     without a permission prompt (the reviewers' CLIs cannot start inside the sandbox).
 # Anything else at a path it wants is reported and left alone. Links and hooks left by baseline
 # v3 point into this clone too, so the same rule removes them.
 #
@@ -48,6 +51,7 @@ wanted() {
   local d
   printf '%s\t%s\n' "$ROOT" "$CLAUDE/baseline"
   printf '%s\t%s\n' "$ROOT/rules/baseline.md" "$CLAUDE/rules/baseline.md"
+  printf '%s\t%s\n' "$ROOT/rules/lessons.md" "$CLAUDE/rules/baseline-lessons.md"
   for d in "$ROOT"/skills/*/; do
     [ -f "${d}SKILL.md" ] || continue
     d=${d%/}
@@ -114,6 +118,14 @@ def strip:
       else . end
       | select((.value | type) != "array" or (.value | length) > 0))
   else . end;
+# Put the entries of this install last in the list at path p, or take them out and drop what that empties.
+def entries(p; $mine):
+  if $wire == 1 then setpath(p; ((getpath(p) // []) - $mine) + $mine)
+  elif (getpath(p) | type) != "array" then .
+  else setpath(p; getpath(p) - $mine)
+    | if (getpath(p) | length) == 0 then delpaths([p]) else . end
+    | if getpath(p[0:1]) == {} then delpaths([p[0:1]]) else . end
+  end;
 strip
 | if $wire == 1 then
     .hooks = ((.hooks // {}) | .SessionStart = ((.SessionStart // []) + [
@@ -121,9 +133,23 @@ strip
         {type: "command", command: $cmd, timeout: 60, statusMessage: "baseline: checking for a new release"}]}]))
   elif .hooks == {} then del(.hooks)
   else . end
+| entries(["sandbox", "excludedCommands"]; $exclude)
+| entries(["permissions", "allow"]; $allow)
 '
 
-# Add (1) or remove (0) the hook entry. The file is rewritten only when its content would change.
+# The call texts that must run outside the sandbox with no prompt, one per line. Claude Code
+# matches these against the text of the call, so both spellings of the path are listed.
+unsandboxed() {
+  local p s
+  # shellcheck disable=SC2088  # the literal tilde is one of the two texts to match
+  for p in '~/.claude/baseline/bin/baseline' "$CLAUDE/baseline/bin/baseline"; do
+    for s in ready review doctor; do printf '%s %s *\n' "$p" "$s"; done
+  done
+}
+EXCLUDE=$(unsandboxed | jq -R . 2>/dev/null | jq -s . 2>/dev/null)
+ALLOW=$(unsandboxed | jq -R '"Bash(" + . + ")"' 2>/dev/null | jq -s . 2>/dev/null)
+
+# Add (1) or remove (0) this install's entries. The file is rewritten only when its content would change.
 settings() {
   local wire=$1 tmp legacy
   [ -f "$SETTINGS" ] || { [ "$wire" -eq 1 ] || return 0; mkdir -p "$CLAUDE" && printf '{}\n' > "$SETTINGS"; }
@@ -134,7 +160,8 @@ settings() {
   tmp=$(mktemp "${TMPDIR:-/tmp}/baseline-settings.XXXXXX") || { problem "could not create a temporary file"; return 0; }
   legacy=$(printf '%s\n' precommit-gate implement-issue-gate state-claim-gate session-currency session-context |
            jq -R --arg dir "$CLAUDE/scripts" '$dir + "/" + . + ".sh"' | jq -s .)
-  if ! jq --arg cmd "$HOOK_CMD" --argjson wire "$wire" --argjson legacy "$legacy" "$JQ_HOOKS" "$SETTINGS" > "$tmp" 2>/dev/null; then
+  if ! jq --arg cmd "$HOOK_CMD" --argjson wire "$wire" --argjson legacy "$legacy" \
+          --argjson exclude "$EXCLUDE" --argjson allow "$ALLOW" "$JQ_HOOKS" "$SETTINGS" > "$tmp" 2>/dev/null; then
     rm -f "$tmp"
     problem "$(short "$SETTINGS") is not JSON this installer can read. It was not touched."
     return 0
@@ -166,6 +193,14 @@ EOF
   else
     echo "MISSING  update hook in $(short "$SETTINGS") (updates then need 'baseline update' by hand)"; bad=1
   fi
+  if command -v jq >/dev/null 2>&1 && [ -f "$SETTINGS" ] &&
+     jq -e --argjson exclude "$EXCLUDE" --argjson allow "$ALLOW" \
+       '(($exclude - (.sandbox.excludedCommands // [])) + ($allow - (.permissions.allow // []))) | length == 0' \
+       "$SETTINGS" >/dev/null 2>&1; then
+    echo "ok       no-prompt entries in $(short "$SETTINGS")"
+  else
+    echo "MISSING  no-prompt entries in $(short "$SETTINGS") (a review would then stop for a permission prompt)"; bad=1
+  fi
   return "$bad"
 }
 
@@ -186,9 +221,10 @@ case "$MODE" in
   install)
     prune 1
     link_all
-    # The hook runs whatever is at ~/.claude/baseline, so it is wired only when that is this clone.
+    # The hook and the no-prompt entries run whatever is at ~/.claude/baseline, so they are written
+    # only when that is this clone.
     if [ "$CLAUDE/baseline" -ef "$ROOT" ]; then settings 1
-    else problem "the update hook was not wired, because $(short "$CLAUDE/baseline") is not this clone"; fi
+    else problem "the settings were not written, because $(short "$CLAUDE/baseline") is not this clone"; fi
     if check > /dev/null; then say "baseline $(cat "$ROOT/VERSION" 2>/dev/null) installed from $ROOT"
     else problem "the install is incomplete:"; check | grep '^MISSING' >&2; fi
     ;;

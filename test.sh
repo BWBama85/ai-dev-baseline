@@ -18,7 +18,7 @@ export GIT_CONFIG_NOSYSTEM=1
 # A caller's GIT_DIR or GIT_INDEX_FILE would aim the fixture commands at the caller's repository.
 # shellcheck disable=SC2046
 unset $(git rev-parse --local-env-vars)
-unset BASELINE_REVIEW_TIMEOUT
+unset BASELINE_REVIEW_TIMEOUT BASELINE_REVIEW_ATTEMPTS
 mkdir -p "$HOME" "$TMPDIR"
 
 FAIL=0
@@ -34,7 +34,7 @@ rc_is() { local want=$1; shift; "$@" >/dev/null 2>&1; [ $? -eq "$want" ]; }
 
 WORK="$T/work"; ORIGIN="$T/origin.git"; CLONE="$T/clone"
 mkdir -p "$WORK"
-cp -R "$SRC/bin" "$SRC/hooks" "$SRC/prompts" "$SRC/rules" "$SRC/skills" \
+cp -R "$SRC/bin" "$SRC/hooks" "$SRC/prompts" "$SRC/reviewers" "$SRC/rules" "$SRC/skills" \
       "$SRC/install.sh" "$SRC/uninstall.sh" "$SRC/VERSION" "$WORK/"
 git -C "$WORK" init -q -b main
 git -C "$WORK" add -A
@@ -66,6 +66,7 @@ cat > "$HOME/.claude/settings.json" <<EOF
 {
   "model": "opus",
   "permissions": {"allow": ["Bash(git status)"]},
+  "sandbox": {"enabled": true, "excludedCommands": ["git *"]},
   "hooks": {
     "Stop": [
       {"hooks": [
@@ -90,6 +91,7 @@ HOOK_CMD='"$HOME/.claude/baseline/hooks/session-start.sh"'
 t "install accepts v3's options and exits 0" "$CLONE/install.sh" --agent claude --agent codex --optout-if-recorded
 t "links the clone"            test "$HOME/.claude/baseline" -ef "$CLONE"
 t "links the rules"            test "$HOME/.claude/rules/baseline.md" -ef "$CLONE/rules/baseline.md"
+t "links the shared lessons"   test "$HOME/.claude/rules/baseline-lessons.md" -ef "$CLONE/rules/lessons.md"
 t "links each skill"           test "$HOME/.claude/skills/implement" -ef "$CLONE/skills/implement"
 t "replaces a v3 skill link of the same name" test "$HOME/.claude/skills/adopt" -ef "$CLONE/skills/adopt"
 t "removes the v3 root doc link"      not test -L "$HOME/.claude/CLAUDE.md"
@@ -105,13 +107,16 @@ t "removes every v3 hook"       not grep -q 'implement-issue-gate\|state-claim-g
 t "the v3 Stop gate among them" test "$(grep -c 'precommit-gate' "$S")" = 1
 t "keeps an owner's hook that only mentions a v3 path" test "$(jq -r '.hooks.Stop[0].hooks[1].command' "$S")" = "echo $HOME/.claude/scripts/precommit-gate.sh"
 t "keeps the owner's hook"      test "$(jq -r '.hooks.Stop[0].hooks[0].command' "$S")" = "echo mine"
-t "keeps the other settings"    test "$(jq -c '[.model, .permissions.allow[0]]' "$S")" = '["opus","Bash(git status)"]'
+t "keeps the other settings"    test "$(jq -c '[.model, .permissions.allow[0], .sandbox.enabled, .sandbox.excludedCommands[0]]' "$S")" = '["opus","Bash(git status)",true,"git *"]'
+t "excludes the review command from the sandbox, tilde spelling" jq -e '.sandbox.excludedCommands | index("~/.claude/baseline/bin/baseline review *")' "$S"
+t "and the full-path spelling" jq -e --arg c "$HOME/.claude/baseline/bin/baseline ready *" '.sandbox.excludedCommands | index($c)' "$S"
+t "allows it without a prompt"  jq -e '.permissions.allow | index("Bash(~/.claude/baseline/bin/baseline review *)")' "$S"
 t "leaves a backup of the settings" has "$S.baseline-backup" session-currency.sh
 cp "$S" "$T/settings.after-first"
 t "a second install exits 0"    "$CLONE/install.sh"
 t "a second install changes nothing" cmp -s "$S" "$T/settings.after-first"
 t "--check passes"              "$CLONE/install.sh" --check
-t "doctor passes"               "$BASELINE" doctor
+t "doctor reports the install"  sh -c '"$1" doctor | grep -q "ok       no-prompt entries"' _ "$BASELINE"
 t "an unknown option is refused" rc_is 2 "$CLONE/install.sh" --unistall
 
 # --- a path the install wants but does not own ------------------------------------------------
@@ -183,31 +188,45 @@ git -C "$CLONE" checkout -q --detach v4.0.4
 git -C "$CLONE" commit -q --allow-empty -m "ahead of the tag"
 t "a clone ahead of the newest tag is current" sh -c '"$1" update | grep -q "current"' _ "$BASELINE"
 
-# --- review -----------------------------------------------------------------------------------
+
+# --- stub reviewer CLIs -----------------------------------------------------------------------
 
 STUB="$T/stub"; BIN="$T/bin"; PROJ="$T/proj"
 mkdir -p "$STUB" "$BIN" "$T/bin-codex"
 export STUB
+# A stub answers from $STUB/<name>.reply.<attempt> when that file exists, else from <name>.reply.
 cat > "$BIN/codex" <<'EOF'
 #!/bin/bash
+[ "$1" != "--version" ] || { cat "$STUB/codex.version" 2>/dev/null || echo "codex-stub 1"; exit 0; }
 printf '%s\n' "$*" > "$STUB/codex.args"
-out=""
-while [ $# -gt 0 ]; do [ "$1" = "--output-last-message" ] && out=$2; shift; done
+out=""; dir=""
+while [ $# -gt 0 ]; do
+  [ "$1" != "--output-last-message" ] || out=$2
+  [ "$1" != "--cd" ] || dir=$2
+  shift
+done
+n=$(( $(cat "$STUB/codex.n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$STUB/codex.n"
 cat > "$STUB/codex.prompt"
 [ ! -f "$STUB/codex.sleep" ] || exec sleep "$(cat "$STUB/codex.sleep")"
 [ ! -f "$STUB/codex.deaf" ] || { trap "" TERM; sleep "$(cat "$STUB/codex.deaf")"; }
-[ ! -f "$STUB/codex.edit" ] || echo edited >> "$(cat "$STUB/codex.edit")"
-[ ! -f "$STUB/codex.reply" ] || cat "$STUB/codex.reply" > "$out"
+[ ! -f "$STUB/codex.edit" ] || echo edited >> "$dir/$(cat "$STUB/codex.edit")"
+[ ! -f "$STUB/codex.writes" ] || echo hi > "$dir/probe-written.txt"
+if [ -f "$STUB/codex.reply.$n" ]; then cat "$STUB/codex.reply.$n" > "$out"
+elif [ -f "$STUB/codex.reply" ]; then cat "$STUB/codex.reply" > "$out"; fi
 exit "$(cat "$STUB/codex.rc" 2>/dev/null || echo 0)"
 EOF
 cat > "$BIN/agy" <<'EOF'
 #!/bin/bash
+[ "$1" != "--version" ] || { echo "agy-stub 1"; exit 0; }
+: > "$STUB/agy.args"
 while [ $# -gt 1 ]; do
   [ "$1" != "-p" ] || { printf '%s' "$2" > "$STUB/agy.prompt"; break; }
   printf '%s\n' "$1" >> "$STUB/agy.args"
   shift
 done
-cat "$STUB/agy.reply" 2>/dev/null
+n=$(( $(cat "$STUB/agy.n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$STUB/agy.n"
+r="$STUB/agy.reply"; [ ! -f "$r.$n" ] || r="$r.$n"
+[ ! -f "$r" ] || printf '{"status":"SUCCESS","error":null,"structured_output":%s}\n' "$(cat "$r")"
 exit "$(cat "$STUB/agy.rc" 2>/dev/null || echo 0)"
 EOF
 chmod +x "$BIN/codex" "$BIN/agy"
@@ -221,119 +240,217 @@ for d in /bin /usr/bin "$(dirname "$(command -v git)")" "$(dirname "$(command -v
 done
 rm -f "$SYS/codex" "$SYS/agy" "$SYS/gemini"
 
-mkdir -p "$PROJ"
-git -C "$PROJ" init -q -b main
-echo one > "$PROJ/app.txt"
-git -C "$PROJ" add -A
-git -C "$PROJ" commit -q -m first
-git -C "$PROJ" switch -q -c work
-echo two >> "$PROJ/app.txt"
-git -C "$PROJ" commit -q -am second
-echo three >> "$PROJ/app.txt"
-echo brand-new-file > "$PROJ/new.txt"
-echo accented-name > "$PROJ/café.txt"
-git -C "$PROJ" add new.txt café.txt
-echo not-added-secret > "$PROJ/stray.env"
-echo "make it count to three" > "$T/task"
-echo "finding 1 was answered" > "$T/notes"
+PASS='{"verdict":"PASS","findings":[],"rulings":[]}'
+finding() { printf '{"verdict":"FINDINGS","findings":[{"file":"app.txt","line":2,"problem":"%s","fix":"count properly"}],"rulings":[]}\n' "$1"; }
+ruling()  { printf '{"verdict":"PASS","findings":[],"rulings":[{"id":"%s","ruling":"%s","reason":"because"}]}\n' "$1" "$2"; }
+stubs()   { find "$STUB" -type f -delete; echo "$PASS" > "$STUB/codex.reply"; echo "$PASS" > "$STUB/agy.reply"; }
+review()  { ( cd "$PROJ" && PATH="${REVIEW_PATH:-$BIN:$SYS}" "$BASELINE" review "$@" ) > "$T/review.out" 2>&1; }
 
-stubs() { rm -f "$STUB"/*; echo "VERDICT: PASS" > "$STUB/codex.reply"; echo "VERDICT: PASS" > "$STUB/agy.reply"; }
-review() { ( cd "$PROJ" && PATH="${REVIEW_PATH:-$BIN:$SYS}" "$BASELINE" review "$@" ) > "$T/review.out" 2>&1; }
+# A project on a work branch, one commit beyond main.
+project() { # project <dir> <reviewers line>
+  mkdir -p "$1"
+  git -C "$1" init -q -b main
+  echo one > "$1/app.txt"
+  printf '# Project\n\n<!-- baseline:start -->\n## Baseline\n\n- Check: `true`\n- Reviewers: %s\n\n### Lessons\n\n- Project-lesson-marker: count from one.\n<!-- baseline:end -->\n' "$2" > "$1/AGENTS.md"
+  git -C "$1" add -A
+  git -C "$1" commit -q -m first
+  git -C "$1" switch -q -c work
+  echo two >> "$1/app.txt"
+  git -C "$1" commit -q -am second
+}
+# Put the main project back on its work branch with one unstaged edit, two new files staged and
+# one file that was never added, and forget any review in progress.
+fresh() {
+  git -C "$PROJ" switch -q work
+  git -C "$PROJ" reset -q --hard
+  git -C "$PROJ" clean -q -f -d
+  find "$PROJ/.git" -maxdepth 1 -name 'baseline-review*' -exec rm -rf {} +
+  echo three >> "$PROJ/app.txt"
+  echo brand-new-file > "$PROJ/new.txt"
+  echo accented-name > "$PROJ/café.txt"
+  git -C "$PROJ" add new.txt café.txt
+  echo not-added-secret > "$PROJ/stray.env"
+  stubs
+}
+project "$PROJ" "codex, gemini"
+printf 'Make it count to three.\n\nAssumptions\n- none\n' > "$T/task"
 
-stubs
-t "both reviewers pass: exit 0"        review --task "$T/task" --notes "$T/notes"
-t "the result line says PASS"          has "$T/review.out" "== result: PASS"
-t "codex runs read-only"               has "$STUB/codex.args" "--sandbox read-only"
-t "gemini runs read-only"              test "$(head -n 2 "$STUB/agy.args" | tr '\n' ' ')" = "--mode plan "
-t "the prompt carries the task"        has "$STUB/codex.prompt" "make it count to three"
-t "the prompt carries the notes"       has "$STUB/agy.prompt" "finding 1 was answered"
-t "the prompt carries committed work"  has "$STUB/codex.prompt" "+two"
+# --- review: one clean round ------------------------------------------------------------------
+
+fresh
+t "every reviewer passes: exit 0"       review --task "$T/task"
+t "the result is PASS"                  has "$T/review.out" "== result: PASS"
+t "the session is closed and kept as a record" test -d "$PROJ/.git/baseline-review.last" -a ! -d "$PROJ/.git/baseline-review"
+t "codex runs read-only"                has "$STUB/codex.args" "--sandbox read-only"
+t "codex is held to the reply schema"   has "$STUB/codex.args" "--output-schema"
+t "gemini is denied the shell"          has "$STUB/agy.args" 'command(*)'
+t "gemini is denied file writes"        has "$STUB/agy.args" 'write_file(*)'
+t "gemini is held to the reply schema"  has "$STUB/agy.args" "--json-schema"
+t "the prompt carries the task"         has "$STUB/codex.prompt" "Make it count to three."
+t "the prompt carries today's date"     has "$STUB/agy.prompt" "Today is $(date +%Y-%m-%d)."
+t "the prompt carries the project's lessons" has "$STUB/codex.prompt" "Project-lesson-marker"
+t "the prompt carries the shared lessons" has "$STUB/agy.prompt" "# Baseline lessons"
+t "the prompt lists the repository's files" has "$STUB/agy.prompt" "## Files in the repository"
+t "the prompt carries committed work"   has "$STUB/codex.prompt" "+two"
 t "the prompt carries uncommitted work" has "$STUB/codex.prompt" "+three"
 t "the prompt carries newly added files" has "$STUB/agy.prompt" "+brand-new-file"
-t "and one with a non-ASCII name"      has "$STUB/agy.prompt" "+accented-name"
-t "an untracked file is never sent"    not has "$STUB/codex.prompt" "not-added-secret"
-t "and is listed as not reviewed"      has "$T/review.out" "stray.env"
+t "and one with a non-ASCII name"       has "$STUB/agy.prompt" "+accented-name"
+t "an untracked file is never sent"     not has "$STUB/codex.prompt" "not-added-secret"
+t "and is listed as not reviewed"       has "$T/review.out" "stray.env"
 
-stubs; printf '1. `app.txt:2` - counts wrong\n\nVERDICT: FINDINGS\n' > "$STUB/codex.reply"
-t "one reviewer has findings: exit 1"  rc_is 1 review
-t "the findings are printed"           has "$T/review.out" "counts wrong"
+fresh
+t "the first round needs a task: exit 3" rc_is 3 review
 
-stubs; echo "looks fine to me" > "$STUB/agy.reply"
-t "a reply with no verdict: exit 2"    rc_is 2 review
-t "and is called incomplete"           has "$T/review.out" "INCOMPLETE (not a pass)"
+# --- review: findings, fixes and rulings ------------------------------------------------------
 
-stubs; echo "I cannot give VERDICT: PASS because the patch is cut off" > "$STUB/codex.reply"
-t "a verdict quoted inside a sentence is not a verdict: exit 2" rc_is 2 review
-t "and the reply is shown"             has "$T/review.out" "the patch is cut off"
+fresh; finding "counts wrong" > "$STUB/codex.reply"
+t "a finding: exit 1"                   rc_is 1 review --task "$T/task"
+t "it is given an id"                   has "$T/review.out" "R1-codex-1  app.txt:2"
+t "and listed to fix"                   has "$T/review.out" "to fix: R1-codex-1"
+echo "R9-nobody-1: no such finding" > "$T/disputes"
+t "an unknown id cannot be disputed: exit 3" rc_is 3 review --disputes "$T/disputes"
+stubs; echo four >> "$PROJ/app.txt"
+t "after the fix the next round passes" review
+t "the reviewers were told what the author says is fixed" has "$STUB/codex.prompt" "the author says fixed"
+t "by id"                               has "$STUB/agy.prompt" "- R1-codex-1"
+t "and were shown what changed since the last round" sh -c 'sed -n "/BEGIN DELTA/,/END DELTA/p" "$1" | grep -qF "+four"' _ "$STUB/codex.prompt"
+t "it says which round passed"          has "$T/review.out" "PASS (round 2, every reviewer)"
 
-stubs; printf 'Nothing to change.\n\n**VERDICT: PASS**\n\n' > "$STUB/codex.reply"
-t "a verdict line in bold still counts" review
+fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
+echo "R1-codex-1: the task asks for exactly this" > "$T/disputes"
+ruling R1-codex-1 ISSUE > "$STUB/codex.reply"; ruling R1-codex-1 NOT_AN_ISSUE > "$STUB/agy.reply"
+t "a dispute the other reviewer agrees with: exit 0" review --disputes "$T/disputes"
+t "the finding is dropped"              has "$T/review.out" "R1-codex-1  DROPPED"
+t "by two of three"                     has "$T/review.out" "2 of 3 say it is not an issue"
+t "each vote is shown"                  has "$T/review.out" "gemini: NOT_AN_ISSUE, because"
+t "every reviewer was asked to rule"    has "$STUB/agy.prompt" "you must rule on every one"
+t "and was shown the author's reason"   has "$STUB/agy.prompt" "the task asks for exactly this"
+t "PASS names what the majority dropped" has "$T/review.out" "dropped by majority"
 
-stubs; echo 7 > "$STUB/codex.rc"
-t "a reviewer CLI that fails: exit 2"  rc_is 2 review
-t "and the exit code is named"         has "$T/review.out" "codex: ERROR its CLI exited 7"
-
-stubs; echo 7 > "$STUB/agy.rc"; printf '1. bad\nVERDICT: FINDINGS\n' > "$STUB/codex.reply"
-t "findings outrank an incomplete reviewer: exit 1" rc_is 1 review
-
+fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
+ruling R1-codex-1 ISSUE > "$STUB/codex.reply"; ruling R1-codex-1 ISSUE > "$STUB/agy.reply"
+t "a dispute both reviewers reject: exit 1" rc_is 1 review --disputes "$T/disputes"
+t "the finding is upheld"               has "$T/review.out" "R1-codex-1  UPHELD: fix it"
+t "one of three is not a majority"      has "$T/review.out" "1 of 3 say it is not an issue"
+t "an upheld finding cannot be disputed again: exit 3" rc_is 3 review --disputes "$T/disputes"
 stubs
-REVIEW_PATH="$T/bin-codex:$SYS" t "a reviewer that is not installed: exit 2" rc_is 2 review
-t "and the missing CLI is named"       has "$T/review.out" "gemini: ERROR the agy CLI is not on PATH"
+t "once it is fixed the review passes"  review
 
+fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
+find "$STUB" -name '*.n' -delete
+ruling R1-codex-1 NOT_AN_ISSUE > "$STUB/codex.reply"
+echo "$PASS" > "$STUB/agy.reply.1"; ruling R1-codex-1 NOT_AN_ISSUE > "$STUB/agy.reply"
+t "a reply that skips a ruling is asked again" review --disputes "$T/disputes"
+t "it took two attempts"                test "$(cat "$STUB/agy.n")" = 2
+t "and the second prompt says why"      has "$STUB/agy.prompt" "could not be used: it gave no ruling on R1-codex-1"
+t "three of three then drop it"         has "$T/review.out" "3 of 3 say it is not an issue"
+
+# --- review: a reviewer that cannot answer ----------------------------------------------------
+
+fresh; echo "this is not json" > "$STUB/codex.reply"
+t "a reviewer that never gives a usable reply: exit 2" rc_is 2 review --task "$T/task"
+t "it is named"                         has "$T/review.out" "codex could not answer"
+t "with the reason"                     has "$T/review.out" "its reply is not JSON"
+t "after three attempts"                test "$(cat "$STUB/codex.n")" = 3
+t "and nothing is recorded"             test "$(cat "$PROJ/.git/baseline-review/round")" = 0
 stubs
-t "one named reviewer runs alone"      review codex
-t "and the other is not started"       not test -e "$STUB/agy.prompt"
+t "the same command then works"         review --task "$T/task"
+t "as round 1"                          has "$T/review.out" "round 1,"
 
-stubs; echo 5 > "$STUB/codex.sleep"
-BASELINE_REVIEW_TIMEOUT=1 t "a reviewer that hangs: exit 2" rc_is 2 review
-t "and the timeout is named"           has "$T/review.out" "codex: ERROR timed out after 1s"
+export BASELINE_REVIEW_ATTEMPTS=1
+fresh; printf '{"verdict":"PASS","findings":[{"file":"a","line":1,"problem":"p","fix":"f"}],"rulings":[]}' > "$STUB/agy.reply"
+t "PASS with findings is not a usable reply: exit 2" rc_is 2 review --task "$T/task"
+fresh; echo 7 > "$STUB/codex.rc"
+t "a reviewer CLI that fails: exit 2"   rc_is 2 review --task "$T/task"
+t "and the exit code is named"          has "$T/review.out" "its command exited 7"
+fresh
+REVIEW_PATH="$T/bin-codex:$SYS" t "a reviewer that is not installed: exit 2" rc_is 2 review --task "$T/task"
+t "and how to install it is named"      has "$T/review.out" "the agy (Antigravity) CLI is not on PATH"
+fresh; echo 5 > "$STUB/codex.sleep"
+BASELINE_REVIEW_TIMEOUT=1 t "a reviewer that hangs: exit 2" rc_is 2 review --task "$T/task"
+t "and the timeout is named"            has "$T/review.out" "did not answer within 1s"
+fresh; echo 30 > "$STUB/codex.deaf"
+BASELINE_REVIEW_TIMEOUT=1 t "a reviewer that ignores TERM is killed: exit 2" rc_is 2 review --task "$T/task"
+unset BASELINE_REVIEW_ATTEMPTS
 
-stubs; echo 30 > "$STUB/codex.deaf"
-BASELINE_REVIEW_TIMEOUT=1 t "a reviewer that ignores TERM is killed: exit 2" rc_is 2 review
-t "and that is a timeout too"          has "$T/review.out" "codex: ERROR timed out after 1s"
+# --- review: the edges -----------------------------------------------------------------------
 
-stubs; echo "$PROJ/new.txt" > "$STUB/codex.edit"
-t "a reviewer that edits a newly added file: exit 2" rc_is 2 review
-t "and the change is reported"         has "$T/review.out" "working tree changed"
+fresh; echo app.txt > "$STUB/codex.edit"
+t "files that change during the review: exit 1" rc_is 1 review --task "$T/task"
+t "and that is what it says"            has "$T/review.out" "changed while the reviewers were reading"
 
-stubs; echo "$PROJ/app.txt" > "$STUB/codex.edit"
-t "a reviewer that edits a tracked file: exit 2" rc_is 2 review
-
-stubs; head -c 150000 /dev/zero | tr '\0' 'x' > "$PROJ/big.txt"
-git -C "$PROJ" add big.txt
-t "a change too large for one argument is still reviewed" review
-t "codex still gets the whole patch"   has "$STUB/codex.prompt" "+brand-new-file"
-t "gemini is pointed at the prompt file" has "$STUB/agy.prompt" "/prompt.md"
+fresh; head -c 150000 /dev/zero | tr '\0' 'x' > "$PROJ/big.txt"; git -C "$PROJ" add big.txt
+t "a change too large for one argument is still reviewed" review --task "$T/task"
+t "codex still gets the whole patch"    has "$STUB/codex.prompt" "+brand-new-file"
+t "gemini is pointed at the prompt file" has "$STUB/agy.prompt" "gemini.prompt.md"
 t "and is not handed the patch as an argument" not has "$STUB/agy.prompt" "+brand-new-file"
 t "and is given the directory that holds it" has "$STUB/agy.args" "--add-dir"
-git -C "$PROJ" rm -q -f big.txt
 
-stubs
-git -C "$PROJ" reset -q --hard
-git -C "$PROJ" switch -q main
-t "nothing to review: exit 2"          rc_is 2 review
-t "and no reviewer is started"         not test -e "$STUB/codex.prompt"
+fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
+git -C "$PROJ" commit -q -am "work in progress"; git -C "$PROJ" switch -q -c other; stubs
+t "a review belongs to its branch: another branch starts over (exit 3 without a task)" rc_is 3 review
+git -C "$PROJ" switch -q work; git -C "$PROJ" branch -q -D other; git -C "$PROJ" reset -q --hard HEAD~1
 
-mkdir -p "$T/fresh"
-git -C "$T/fresh" init -q -b main
-echo hello > "$T/fresh/first.txt"
-PROJ="$T/fresh"
-stubs
-t "only untracked files: nothing to review (exit 2)" rc_is 2 review
-git -C "$T/fresh" add -A
-t "a repository with no commits is reviewed whole" review
-t "its files are in the prompt"        has "$STUB/codex.prompt" "+hello"
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d; git -C "$PROJ" switch -q main
+t "nothing to review: exit 3"           rc_is 3 review --task "$T/task"
+t "and no session is left"              not test -e "$PROJ/.git/baseline-review"
+t "and no reviewer is started"          not test -e "$STUB/codex.prompt"
 
-git -C "$T/fresh" commit -q -m first
-git -C "$T/fresh" branch -q -m trunk
-echo more >> "$T/fresh/first.txt"
-t "no main or master to compare with: exit 2" rc_is 2 review
-t "and --base is asked for"            has "$T/review.out" "Pass --base"
-t "--base HEAD then reviews the uncommitted work" review --base HEAD
+PROJ_KEEP=$PROJ
+SOLO="$T/solo"; project "$SOLO" "codex"; echo three >> "$SOLO/app.txt"; PROJ=$SOLO; stubs
+finding "counts wrong" > "$STUB/codex.reply"
+t "a project that lists one reviewer: exit 1 on its finding" rc_is 1 review --task "$T/task"
+t "and the other reviewer is not started" not test -e "$STUB/agy.prompt"
+echo "R1-codex-1: the task asks for exactly this" > "$T/disputes"
+ruling R1-codex-1 NOT_AN_ISSUE > "$STUB/codex.reply"
+t "with one reviewer, its agreement drops a dispute" review --disputes "$T/disputes"
+t "two of two"                          has "$T/review.out" "2 of 2 say it is not an issue"
+BAD="$T/badname"; project "$BAD" "codex, claude"; echo three >> "$BAD/app.txt"; PROJ=$BAD
+t "a reviewer that does not exist is refused: exit 3" rc_is 3 review --task "$T/task"
 
+TRUNK="$T/trunk"; mkdir -p "$TRUNK"; git -C "$TRUNK" init -q -b trunk
+echo hello > "$TRUNK/first.txt"; PROJ=$TRUNK; stubs
+t "before the first commit: exit 3"     rc_is 3 review --task "$T/task"
+git -C "$TRUNK" add -A; git -C "$TRUNK" commit -q -m first; echo more >> "$TRUNK/first.txt"
+t "no main or master to compare with: exit 3" rc_is 3 review --task "$T/task"
+t "and --base is asked for"             has "$T/review.out" "Pass --base"
+t "--base HEAD then reviews the uncommitted work" review --task "$T/task" --base HEAD
 PROJ="$T/elsewhere"
-t "outside a repository: exit 2"       rc_is 2 review
-t "an unknown reviewer is refused"     rc_is 2 "$BASELINE" review claude
+t "outside a repository: exit 3"        rc_is 3 review --task "$T/task"
+PROJ=$TRUNK
+t "an unknown argument is refused: exit 3" rc_is 3 review --task "$T/task" codex
+PROJ=$PROJ_KEEP
+
+# --- ready and doctor -------------------------------------------------------------------------
+
+ready() { ( cd "$PROJ" && PATH="$BIN:$SYS" "$BASELINE" ready ) > "$T/ready.out" 2>&1; }
+asked() { test -e "$STUB/codex.prompt"; }
+git -C "$PROJ" switch -q work; stubs
+t "ready: exit 0"                       ready
+t "it says READY"                       has "$T/ready.out" "READY"
+t "each reviewer was asked for real"    has "$T/ready.out" "reviewer codex: answers, and cannot write"
+t "and the other one"                   has "$T/ready.out" "reviewer gemini: answers, and cannot write"
+t "the project is recognised"           has "$T/ready.out" "proj: set up"
+stubs; ready
+t "a second ready does not ask them again" not asked
+t "and says why"                        has "$T/ready.out" "proven earlier today"
+stubs; echo "codex-stub 2" > "$STUB/codex.version"; ready
+t "a reviewer CLI that changed version is asked again" asked
+stubs; echo "codex-stub 3" > "$STUB/codex.version"; : > "$STUB/codex.writes"
+t "a reviewer that can write is a fault: exit 1" rc_is 1 ready
+t "and it is named"                     has "$T/ready.out" "reviewer codex: it was able to write"
+t "and ready says NOT READY"            has "$T/ready.out" "NOT READY"
+stubs; echo "codex-stub 4" > "$STUB/codex.version"; echo 7 > "$STUB/agy.rc"
+BASELINE_REVIEW_ATTEMPTS=1 t "a reviewer that cannot answer is a fault: exit 1" rc_is 1 ready
+stubs; echo "codex-stub 4" > "$STUB/codex.version"; PROJ=$TRUNK
+t "ready in a project with no block still passes" ready
+t "and says the project is not set up"  has "$T/ready.out" "NOT SET UP"
+PROJ=$PROJ_KEEP
+git -C "$CLONE" checkout -q --detach v4.0.4
+release v4.0.5
+t "ready moves the install to a new release" ready
+t "and tells the caller to read its skill again" has "$T/ready.out" "RELOAD"
+t "doctor names each reviewer's CLI"    sh -c 'PATH="$1:$2" "$3" doctor | grep -q "reviewer codex: codex-stub"' _ "$BIN" "$SYS" "$BASELINE"
 
 # --- uninstall --------------------------------------------------------------------------------
 
@@ -341,6 +458,8 @@ t "uninstall exits 0"                  "$CLONE/uninstall.sh"
 t "uninstall removes the links"        not test -e "$HOME/.claude/baseline"
 t "uninstall removes the skills"       not test -e "$HOME/.claude/skills/adopt"
 t "uninstall removes the hook"         not grep -q session-start.sh "$S"
+t "uninstall removes its no-prompt entries" not grep -q 'baseline/bin/baseline' "$S"
+t "uninstall keeps the owner's entries" test "$(jq -c '[.permissions.allow, .sandbox.excludedCommands]' "$S")" = '[["Bash(git status)"],["git *"]]'
 t "uninstall keeps the owner's hook"   test "$(jq -r '.hooks.Stop[0].hooks[0].command' "$S")" = "echo mine"
 t "uninstall keeps the owner's skill"  has "$HOME/.claude/skills/mine/SKILL.md" mine
 t "--check fails after uninstall"      rc_is 1 "$CLONE/install.sh" --check

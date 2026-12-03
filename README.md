@@ -1,45 +1,58 @@
 # ai-dev-baseline
 
 One development workflow for every project on your machine: **Claude builds, Codex and Gemini
-review, and what the reviewers catch becomes a lesson.**
+decide whether it passes, and what the review teaches is kept.** You start the work. It runs to
+the end without asking you anything.
 
-It is deliberately small. There is one page of rules, three skills, one script and one hook, about
-1,300 lines in all with its tests, and you can read the whole thing in ten minutes.
+It is deliberately small: one page of rules, three skills, one script, two reviewer adapters and
+one hook, about 2,000 lines in all with its tests.
 
 ## The loop
 
 ```
-you ──▶ Claude: understand ▶ build ▶ check ──▶ Codex ─┐
-                    ▲                          Gemini ─┤
-                    │                                  ▼
-                    └──── fix, or answer ◀── findings, or PASS ──▶ ship ▶ learn
+you ──▶ Claude: ready ▶ understand ▶ build ▶ check ──▶ Codex ──┐
+                                 ▲                     Gemini ─┤
+                                 │                             ▼
+                                 └── fix, or dispute ◀── findings ── PASS ▶ merge ▶ learn
 ```
 
-1. **Claude** does the work: reads the task and the code, makes the smallest change that meets the
-   goal, and runs the project's check once.
-2. **Codex and Gemini** each review the change independently. Codex runs in its read-only sandbox
-   and Gemini in plan mode, so neither can edit. Each answers `PASS` or a numbered list of
-   findings.
-3. **Claude** fixes the findings that are right, answers the ones that are wrong, and asks for a
-   fresh review. This repeats until both pass. If it has not converged after three rounds, Claude
-   stops and asks you.
-4. **Claude learns.** For each real finding it adds a check when a check can catch that class of
-   mistake, and otherwise one line under `Lessons` in the project's CLAUDE.md. That list is capped
-   at twenty lines and is loaded in every session, and the reviewers check against it.
+1. **Ready.** Before any work, the install moves to the newest release and each reviewer is
+   proven to answer and to be unable to write.
+2. **Claude** reads the task and the code, makes the smallest change that meets the goal, and
+   runs the project's check once.
+3. **The reviewers** are the quality gate. Each reviews the change independently and read-only,
+   and replies in a fixed JSON shape: `PASS`, or a list of findings.
+4. **Claude fixes or disputes.** A finding Claude agrees with is fixed. A finding Claude believes
+   is wrong is disputed, and then every reviewer rules on it, including the one who did not raise
+   it. It is dropped only when a majority of all agents says it is not an issue: two of three
+   today, six of ten with nine reviewers. Otherwise Claude fixes it.
+5. **Until every reviewer passes.** There is no round limit and nothing ships with a finding
+   open. Later rounds show the reviewers what changed since the last one.
+6. **Claude learns**, and so do the reviewers (see "Learning").
+
+The outcome of a review is `PASS` or `FAIL`. A reviewer that gives an unusable reply is asked
+again, three times. If it still cannot answer, that is a `FAIL` with its cause named, to be fixed
+like any other failure. It is never counted as a pass.
 
 ## What gets installed
 
 | Piece | Where | What it is |
 |---|---|---|
 | Rules | `~/.claude/rules/baseline.md` | The page Claude follows in every project |
-| `/implement` | `~/.claude/skills/implement` | A task, from request to a reviewed pull request |
+| Shared lessons | `~/.claude/rules/baseline-lessons.md` | Lessons that hold in every project |
+| `/implement` | `~/.claude/skills/implement` | A task, from request to merged change |
 | `/peer-review` | `~/.claude/skills/peer-review` | The review loop and the learning step, usable alone |
 | `/adopt` | `~/.claude/skills/adopt` | Sets a project up |
-| `baseline` | `~/.claude/baseline/bin/baseline` | `review`, `update`, `doctor` |
-| Update hook | one entry in `~/.claude/settings.json` | Follows the newest release |
+| `baseline` | `~/.claude/baseline/bin/baseline` | `ready`, `review`, `update`, `doctor` |
+| Settings | `~/.claude/settings.json` | One update hook, and the entries that let `baseline` run with no prompt |
 
-All of these are symlinks into one clone of this repository. Nothing is installed for Codex or
+The files are symlinks into one clone of this repository. Nothing is installed for Codex or
 Gemini: they are handed a prompt when a review runs.
+
+**No prompts.** The reviewers' CLIs cannot start inside Claude Code's Bash sandbox. The installer
+therefore adds `baseline ready|review|doctor` to `sandbox.excludedCommands` and to
+`permissions.allow`, so those three commands run outside the sandbox without asking, in default
+and in auto mode. Nothing else is opened up.
 
 ## Install
 
@@ -51,17 +64,16 @@ any bash from 3.2.
 git clone https://github.com/BWBama85/ai-dev-baseline ~/Code/ai-dev-baseline
 cd ~/Code/ai-dev-baseline
 ./install.sh
-~/.claude/baseline/bin/baseline doctor
+~/.claude/baseline/bin/baseline doctor --probe
 ```
 
-The installer only creates symlinks that point into the clone, and one hook entry. A file of
-yours at a path it wants is reported and left alone. `./uninstall.sh` removes exactly what was
-added.
+A file of yours at a path the installer wants is reported and left alone. `./uninstall.sh` removes
+exactly what was added.
 
-## Adopt a project
+## Projects
 
-Open the project in Claude Code and run `/adopt`. It works on a new or an existing project, and it
-adds one block to the project's CLAUDE.md after showing it to you:
+**A new project.** Open it in Claude Code and run `/implement <what to build>`. Its first step
+sees the project is not set up and runs `/adopt`, which adds one block to `AGENTS.md`:
 
 ```markdown
 <!-- baseline:start -->
@@ -69,14 +81,28 @@ adds one block to the project's CLAUDE.md after showing it to you:
 
 - Check: `npm test`
 - Reviewers: codex, gemini
+- Versions: latest stable
+- Merge: auto
 
 ### Lessons
 
 <!-- baseline:end -->
 ```
 
-That block is the whole footprint. No config file, no state directory, no per-project hooks and no
-CI are added, so adopting cannot break a project, and removing the block undoes it.
+That block, plus an `@AGENTS.md` line in `CLAUDE.md` when the project has one, is the whole
+footprint. `AGENTS.md` is the one instruction file Claude, Codex and Gemini all read. No config
+file, state directory, per-project hook or CI is added, so adopting cannot break a project, and
+removing the block undoes it.
+
+**An existing project.** The same thing happens the first time work starts there. A project that
+used baseline v3 also has its v3 files removed in that change (`agents.toml`,
+`.ai-dev-baseline/`, `.claude/scripts/`), with the check command carried over.
+
+**Every project, every time work starts.** `/implement` begins with `baseline ready`. In a few
+seconds it fetches the newest release of the baseline and installs it, re-proves the reviewers if
+either CLI has changed version or twelve hours have passed, and reports whether this project's
+setup is current. Work in progress is never interrupted: the check happens when new work begins,
+and a session that is mid-task keeps the version it started with.
 
 `Check` is whatever tells you a change did not break this project:
 
@@ -89,26 +115,34 @@ CI are added, so adopting cannot break a project, and removing the block undoes 
 | Servers with Ansible | `ansible-lint && ansible-playbook --check site.yml` |
 | A server managed by hand | `none: state the change, dry-run it, verify the service afterwards` |
 
-Then work the way you already do: `/implement 42`, or `/implement add rate limiting to the login
-form`, or ask for anything and run `/peer-review` before you call it done.
+## Current by default
 
-## Staying current
+Every language, runtime, framework and package is the latest stable release unless the project's
+block says `Versions: LTS` or pins something. Claude looks a version up when it adds or upgrades
+one (the package registry, endoflife.date, the ecosystem's own outdated command) and never takes
+it from memory. Every review prompt carries today's date, and the reviewers check the change for
+anything outdated, deprecated or superseded.
 
-Projects hold no copy of the baseline, so there is nothing to update per project. The install
-follows the newest release tag: at session start, at most once every four hours, the hook fetches
-and fast-forwards the clone to the newest `v*` tag, then re-runs the installer. It never moves a
-clone that has uncommitted changes or sits on a feature branch; it tells you instead.
-`baseline update` does the same on demand. A fresh clone sits on `main`, which can be a few merged
-changes ahead of the newest release; it joins the release line at the next tag.
+## Learning
+
+- **From Claude's mistakes.** For each finding it fixed, Claude adds a check when a check can
+  catch that class of mistake, and otherwise one line under `Lessons` in the project's block.
+- **From the reviewers' mistakes.** A finding the majority dropped was a reviewer's error. When
+  the same kind comes back, it becomes a lesson that starts with `Review:`.
+- **Shared with every agent.** The lessons sit in `AGENTS.md`, and every review prompt includes
+  them, so the reviewers work from the same list Claude does.
+- **Shared with every project.** A lesson that holds everywhere is filed as an issue on this
+  repository, lands in `rules/lessons.md`, and reaches every project with the next release.
+- **Kept short.** Twenty lines per list. A lesson is merged, or deleted once a check enforces it.
 
 ## Testing, on purpose light
 
 - The project's own check runs once per task, before review. Nothing runs at the end of every
   turn.
-- The baseline adds no CI to your projects. Whatever CI a project has, Claude reads its result and
+- The baseline adds no CI to your projects. Whatever CI a project has, Claude waits for it and
   diagnoses a failure.
-- Review is done by two other models, not by more test machinery. They are asked for concrete
-  defects only: no style notes and no wording debates.
+- Review is done by other models, not by more test machinery. They are asked for concrete defects
+  only: no style notes and no wording debates.
 
 ## Upgrading from v3
 
@@ -125,10 +159,6 @@ five hook entries in `~/.claude/settings.json`, saving the previous settings bes
 command allowlist or sandbox settings and want them taken out as well, run v3's own
 `./uninstall.sh` before you pull.
 
-In each project, run `/adopt`. It carries the check command over from `agents.toml` and offers to
-remove the v3 files (`agents.toml`, `.ai-dev-baseline/`, `.claude/scripts/`), none of which v4
-reads.
-
 ## Working on the baseline itself
 
-See [CLAUDE.md](CLAUDE.md). `./test.sh` is the whole test suite and takes seconds.
+See [AGENTS.md](AGENTS.md). `./test.sh` is the whole test suite and takes about half a minute.

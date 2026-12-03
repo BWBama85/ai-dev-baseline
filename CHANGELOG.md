@@ -1,22 +1,30 @@
 # Changelog
 
-Installs follow the newest `v*` tag, so each entry here reaches every project at its next session.
+Installs follow the newest `v*` tag, so each entry here reaches every project the next time work
+starts there.
 
 ## 4.0.0
 
-A reset. v3 had grown to about 207,000 lines across 240 files; v4 is about 1,300 lines and
-does one thing: Claude builds, Codex and Gemini review, and findings become lessons.
+A reset. v3 had grown to about 207,000 lines across 240 files; v4 is about 2,000 lines and does
+one thing: Claude builds, the reviewers decide, and what the review teaches is kept.
 
 ### What v4 is
 
-- `rules/baseline.md`: one page of rules for every project, loaded from `~/.claude/rules/`.
-- `/implement`, `/peer-review`, `/adopt`.
-- `baseline review`: starts Codex and Gemini read-only on the current change and returns PASS,
-  findings, or incomplete. `baseline update` and `baseline doctor`.
-- One SessionStart hook that follows the newest release tag.
-- Lessons: at most twenty lines in the project's CLAUDE.md, written as rules, and replaced by a
-  check whenever a check can do the job.
-- A project's whole footprint is one block in its CLAUDE.md.
+- `rules/baseline.md`: one page of rules for every project. `rules/lessons.md`: lessons that hold
+  everywhere, loaded by Claude and shown to every reviewer.
+- `/implement`, `/peer-review`, `/adopt`. A run goes from the request to a merged change with no
+  further input and no permission prompts.
+- `baseline review`: Codex and Gemini review read-only and reply in a fixed JSON shape. A reply
+  that cannot be used is asked for again. The result is PASS or FAIL.
+- Consensus: a finding the author disputes is ruled on by every reviewer and is dropped only when
+  a majority of all agents says it is not an issue. Rounds continue until every reviewer passes;
+  there is no round limit.
+- `baseline ready`, run before new work: moves the install to the newest release, proves each
+  reviewer with a real question (again whenever a reviewer's CLI changes version), and says
+  whether the project is set up.
+- Latest stable versions by default, looked up and never recalled; `Versions: LTS` per project.
+- A project's whole footprint is one block in its AGENTS.md, which Claude, Codex and Gemini all
+  read: the check, the reviewers, the version and merge policy, and at most twenty lessons.
 
 ### What is gone
 

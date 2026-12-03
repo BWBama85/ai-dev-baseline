@@ -1,0 +1,67 @@
+# Working on ai-dev-baseline
+
+This repository is the baseline itself: the rules, skills and scripts that one install puts on a
+machine and every project uses. README.md says what it does for a user.
+
+## What must stay true
+
+- **Small.** The whole repository should be readable in fifteen minutes. Before adding a file, a
+  flag or a mechanism, ask whether one sentence in a skill would do the job. Shell is only for
+  what has to be deterministic: installing, updating, and running the review protocol.
+- **Add nothing for a failure that has not happened.** v3 reached 207,000 lines by guarding
+  hypotheticals, and each guard then needed tests, and those tests needed guards.
+- **Neutral.** Nothing in `rules/` or `skills/` may assume a language, a framework, a host such as
+  GitHub, or that the project has tests.
+- **Claude builds; the reviewers decide.** A reviewer is one executable in `reviewers/`. It is
+  handed a prompt, must reply in `prompts/reply.schema.json`, and must be unable to write.
+  `baseline ready` proves both for real.
+- **Runs to the end.** Nothing a skill tells Claude to do may need a permission prompt or an
+  answer from the owner, short of the two cases in "Run to the end" in `rules/baseline.md`.
+- **One footprint per project:** the block `/adopt` writes into its AGENTS.md.
+- **The installer owns only** symlinks into this clone, its hook entry, and its no-prompt entries.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `rules/baseline.md` | The rules loaded in every session of every project |
+| `rules/lessons.md` | Lessons that hold in every project; loaded by Claude and shown to reviewers |
+| `skills/<name>/SKILL.md` | `/implement`, `/peer-review`, `/adopt` |
+| `prompts/review.md`, `prompts/reply.schema.json` | What a reviewer is told, and the shape of its reply |
+| `reviewers/<name>` | One adapter per reviewer: `codex`, `gemini` |
+| `bin/baseline` | `ready`, `review`, `update`, `doctor` |
+| `hooks/session-start.sh` | Calls `baseline update`, throttled |
+| `install.sh`, `uninstall.sh` | Links and settings entries, and their removal |
+| `test.sh` | Every test |
+
+## Adding a reviewer
+
+Add an executable `reviewers/<name>` that honours the contract in the header of
+`reviewers/codex`, name it in a project's `Reviewers:` line, and run `baseline doctor --probe`.
+The majority rule counts however many reviewers there are.
+
+## Releasing
+
+Installs follow the newest `v*` tag, not `main`. To release: bump `VERSION` and add the
+`CHANGELOG.md` entry in a pull request, merge it, tag the merge commit `vX.Y.Z`, push the tag.
+An issue titled `lesson: ...` is a lesson some project found that holds everywhere: fold it into
+`rules/lessons.md` in the next release.
+
+<!-- baseline:start -->
+## Baseline
+
+- Check: `./test.sh && shellcheck --severity=warning install.sh uninstall.sh bin/baseline hooks/session-start.sh reviewers/codex reviewers/gemini test.sh`
+- Reviewers: codex, gemini
+- Versions: latest stable
+- Merge: manual
+
+### Lessons
+
+- A script an update can replace while it runs (`bin/baseline`, the hook) is all functions and ends in `main "$@"; exit`, because bash reads a script from disk as it goes.
+- A test that needs a temporary directory exits when `mktemp` fails; an empty path turns every `git -C "$dir"` into a write to the real checkout.
+- A new check is finished only after it has been seen failing on input it should reject.
+- Paths can hold spaces and non-ASCII characters: read file lists from git with `-z`, and quote a path wherever a shell will parse it again.
+- For `agy`, neither `--mode plan` nor `--sandbox` is containment: plan mode ends the run on a refused command, and a sandboxed command is retried with the sandbox bypassed. The deny rules in `reviewers/gemini` are what hold.
+- Claude Code matches a sandbox exclusion or allow rule against the text of the call, so both the `~/` and the full-path spelling are installed, and a `cd`, pipe or redirect in the call defeats them.
+- A reviewer CLI can update itself between two runs on the same day. Behaviour that matters is proven by `baseline ready`, not remembered.
+<!-- baseline:end -->
