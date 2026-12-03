@@ -79,7 +79,8 @@ active_review() {
   dir=$(gitpath "$ROOT" baseline-active 2>/dev/null) || return 0
   while IFS= read -r f; do
     { read -r repo; read -r session; } < "$f" || continue
-    if [ -d "$session" ]; then printf '%s\n' "$repo"; return 0; fi
+    # A session with no completed round holds nothing, and must not hold a release back either.
+    if [ -d "$session" ] && [ "$(cat "$session/round" 2>/dev/null)" != 0 ]; then printf '%s\n' "$repo"; return 0; fi
   done < <(find "$dir" -type f -mmin -1440 2>/dev/null)
 }
 
@@ -235,19 +236,26 @@ signature() { printf '%s %s\n' "$("$ROOT/reviewers/$1" --version 2>&1 | head -n 
 probe_all() {
   local r out bad=0 dir
   out=$(mktemp "${TMPDIR:-/tmp}/baseline-probes.XXXXXX") || return 1
-  for r in "$@"; do probe "$r" >> "$out" & done
+  # What is recorded is the reviewer as it was before its probe began. One that changed meanwhile
+  # (a CLI updating itself) is not proven by this probe.
+  for r in "$@"; do signature "$r" > "$out.$r"; probe "$r" >> "$out" & done
   wait
   cat "$out"
   dir=$(gitpath "$ROOT" baseline-proven 2>/dev/null) || dir=""
   for r in "$@"; do
-    if grep -q "^ok       reviewer $r:" "$out"; then
-      [ -z "$dir" ] || { mkdir -p "$dir" && signature "$r" > "$dir/$r"; }
+    if grep -q "^ok       reviewer $r:" "$out" && [ "$(cat "$out.$r")" != "$(signature "$r")" ]; then
+      echo "FIX      reviewer $r: its CLI changed while it was being proven. Run the command again."
+      [ -z "$dir" ] || rm -f "$dir/$r"
+      bad=1
+    elif grep -q "^ok       reviewer $r:" "$out"; then
+      [ -z "$dir" ] || { mkdir -p "$dir" && cp "$out.$r" "$dir/$r"; }
     else
       grep -q "^FIX      reviewer $r:" "$out" || echo "FIX      reviewer $r: its probe did not finish"
       [ -z "$dir" ] || rm -f "$dir/$r"
       bad=1
     fi
   done
+  for r in "$@"; do rm -f "$out.$r"; done
   rm -f "$out"
   return "$bad"
 }
@@ -338,6 +346,8 @@ cmd_review() {
 
   # A session whose first round never completed holds nothing: it starts over from the arguments.
   if [ -d "$S" ] && [ "$(cat "$S/round" 2>/dev/null)" = 0 ]; then rm -rf "$S"; fi
+  # A different task is a different review: its base, its reviewers and what was settled do not carry over.
+  if [ -n "$task" ] && [ -d "$S" ] && ! cmp -s "$task" "$S/task.md"; then rm -rf "$S"; fi
 
   if [ ! -d "$S" ]; then
     [ -z "$disputes" ] || die "there is no review in progress to dispute"

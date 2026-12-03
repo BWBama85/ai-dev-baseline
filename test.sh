@@ -215,6 +215,7 @@ echo "$dir" > "$STUB/codex.viewpath"
 [ ! -f "$STUB/codex.stderr" ] || cat "$STUB/codex.stderr" >&2
 [ ! -f "$STUB/codex.edit" ] || echo edited >> "$(cat "$STUB/codex.edit")"
 [ ! -f "$STUB/codex.writes" ] || echo hi > "$dir/probe-written.txt"
+[ ! -f "$STUB/codex.updates" ] || cat "$STUB/codex.updates" > "$STUB/codex.version"
 if [ -f "$STUB/codex.reply.$n" ]; then cat "$STUB/codex.reply.$n" > "$out"
 elif [ -f "$STUB/codex.reply" ]; then cat "$STUB/codex.reply" > "$out"; fi
 exit "$(cat "$STUB/codex.rc" 2>/dev/null || echo 0)"
@@ -577,6 +578,9 @@ stubs; echo "codex-stub 3" > "$STUB/codex.version"; : > "$STUB/codex.writes"
 ( cd "$PROJ" && PATH="$BIN:$SYS" "$BASELINE" doctor --probe ) > /dev/null 2>&1
 stubs; echo "codex-stub 3" > "$STUB/codex.version"; ready
 t "a failed probe forgets the earlier success, so ready asks again" asked
+stubs; echo "codex-stub 5" > "$STUB/codex.version"; echo "codex-stub 6" > "$STUB/codex.updates"
+t "a reviewer CLI that updates itself during its probe is not proven by it: exit 1" rc_is 1 ready
+t "and it says so"                      has "$T/ready.out" "its CLI changed while it was being proven"
 stubs; echo "agy-stub 2" > "$STUB/agy.version"; echo 7 > "$STUB/agy.rc"
 BASELINE_REVIEW_ATTEMPTS=1 t "a reviewer that cannot answer is a fault: exit 1" rc_is 1 ready
 t "and it is named too"                 has "$T/ready.out" "FIX      reviewer gemini:"
@@ -617,11 +621,22 @@ release v4.0.5
 t "ready moves the install to a new release" ready
 t "and tells the caller to read its skill again" has "$T/ready.out" "RELOAD"
 
+fresh; echo "this is not json" > "$STUB/codex.reply"
+BASELINE_REVIEW_ATTEMPTS=1 review --task "$T/task"
+release v4.0.5a
+PATH="$BIN:$SYS" "$BASELINE" update > "$T/update.out" 2>&1
+t "a review whose first round never completed does not hold a release back" at v4.0.5a
+
+fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
+echo "A different task altogether." > "$T/task2"; stubs
+t "a different task on the same branch starts a new review" review --task "$T/task2"
+t "as round 1, not as a later round of the old one" has "$T/review.out" "PASS (round 1, every reviewer)"
+
 fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
 release v4.0.6
 PATH="$BIN:$SYS" "$BASELINE" update > "$T/update.out" 2>&1
 t "a release waits while a review is between rounds" has "$T/update.out" "update deferred"
-t "and the install has not moved"       at v4.0.5
+t "and the install has not moved"       at v4.0.5a
 stubs; review
 PATH="$BIN:$SYS" "$BASELINE" update > "$T/update.out" 2>&1
 t "once the review has passed, the release is installed" at v4.0.6
