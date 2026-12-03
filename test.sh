@@ -949,6 +949,8 @@ t "which is its base"                    has "$STUB/codex.prompt" "Base: $(git -
 t "it is approved"                       sapproved
 t "and the layer above still is, by name" sapproved layer2
 t "a branch nobody reviewed is not: exit 1" rc_is 1 sapproved main
+git -C "$STK" branch copy work
+t "nor one that merely has the same content as a branch that passed: exit 1" rc_is 1 sapproved copy
 t "nor a name that is no commit: exit 1" rc_is 1 sapproved no-such-branch
 t "a review that never starts leaves the pass in place" sh -c 'cd "$1" && PATH="$2:$3" "$4" review --task /no/such/file; "$4" approved' _ "$STK" "$BIN" "$SYS" "$BASELINE"
 echo '{"verdict":"MAYBE"}' > "$STUB/codex.reply"
@@ -960,11 +962,21 @@ t "a review in progress on one layer does not unapprove another" sapproved layer
 t "but it does unapprove its own: exit 1" rc_is 1 sapproved work
 find "$STK/.git" -maxdepth 1 -name 'baseline-review' -exec rm -rf {} +
 
-echo four >> "$STK/app.txt"; git -C "$STK" commit -q -am "the layer below moved on"
+echo four > "$STK/other.txt"; git -C "$STK" add other.txt; git -C "$STK" commit -q -m "the layer below moved on"
+t "a layer whose layer below has moved on is no longer approved: exit 1" rc_is 1 sapproved layer2
+t "and it says why"                      has "$T/approved.out" "the layer below, work, has changed since layer2 passed"
 git -C "$STK" switch -q layer2
 stack
 t "a layer that is not on top of the one below is refused: exit 3" rc_is 3 sreview --task "$T/task"
 t "with the command that fixes it"       has "$T/review.out" "gh stack rebase --upstack"
+git -C "$STK" rebase -q work
+stack; finding "counts wrong" > "$STUB/codex.reply"; sreview --task "$T/task"
+git -C "$STK" switch -q work; git -C "$STK" commit -q --allow-empty -m "and moved again, in the middle of a review"
+git -C "$STK" switch -q layer2
+stack
+t "a review whose layer below moves between rounds cannot go on: exit 3" rc_is 3 sreview
+t "and it says to start again on the new one" has "$T/review.out" "has changed since this review began"
+find "$STK/.git" -maxdepth 1 -name 'baseline-review' -exec rm -rf {} +
 stack true
 t "once the layer below has merged, the next one is reviewed against the default branch" sreview --task "$T/task"
 t "and its patch holds what the stack still has to land" sh -c 'sed -n "/BEGIN PATCH/,/END PATCH/p" "$1" | grep -qxF "+two"' _ "$STUB/codex.prompt"

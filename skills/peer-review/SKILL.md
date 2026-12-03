@@ -80,8 +80,9 @@ Keep going until `PASS`. Do not stop to ask the owner, and never ship with a fin
 
 ## 4. Ship exactly what passed
 
-`PASS` is for one tree, which it names, and it closes the review. A pass stays on record for
-that exact tree, so `baseline approved <branch>` can answer for any layer of a stack later.
+`PASS` is for one tree, which it names, and it closes the review. The pass is kept for the
+branch: its tree, and what it was reviewed against. `baseline approved <branch>` can therefore
+answer for any layer of a stack later, and says no once the branch or the layer below it changes.
 
 First look at what `PASS` printed under "dropped by majority". A finding dropped in this last
 round has not had its lesson considered yet: if it warrants a `Review:` lesson by the rule in

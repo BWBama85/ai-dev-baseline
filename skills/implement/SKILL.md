@@ -58,8 +58,8 @@ exactly as it is and do this task in a separate git worktree. Name a branch afte
 - **One layer:** a branch from the up-to-date default branch, or from the reviewed adoption commit
   when step 0 sent you there; in that case the adoption commit is also the `--base` of this
   task's first review round, so that the adoption is not reviewed twice.
-- **More than one, on GitHub:** a stack of branches, each on top of the one before, so that each
-  pull request shows one layer. Start it from the up-to-date default branch, and add a layer only
+- **More than one, on GitHub, where you can push branches to the repository itself:** a stack of
+  branches, each on top of the one before, so that each pull request shows one layer. Start it from the up-to-date default branch, and add a layer only
   when the one below it has passed its review (step 5):
 
   ```bash
@@ -69,7 +69,7 @@ exactly as it is and do this task in a separate git worktree. Name a branch afte
 
   `gh stack` must never be left to ask a question: always name the branch, and pass `--json` to
   `view`, `--auto` to `submit` and `--yes` to `merge`.
-- **More than one, on a host without stacked pull requests:** one layer at a time. Take each from
+- **More than one, on a host without stacked pull requests, or from a fork:** one layer at a time. Take each from
   here to a merged pull request before you start the next.
 
 ## 3. Build
@@ -168,7 +168,9 @@ again.
     the pull request ready and say so. If the head has moved, the new head is reviewed first.
   - **A stack** merges whole, in one step, when every layer has all three passes. First confirm
     each layer on the host: `baseline approved <branch>` exits 0 and names the same commit as
-    `gh pr view <number> --json headRefOid`. Then:
+    `gh pr view <number> --json headRefOid`. Confirm the stack is what you built:
+    `gh stack view --json` lists exactly your layers and their pull requests, in order, with
+    nothing added below the top. Then:
 
     ```bash
     gh stack merge <the top pull request's number> --yes --squash

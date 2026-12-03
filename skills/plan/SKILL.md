@@ -78,4 +78,6 @@ Do not describe the solution. The reviewers judge the change against this text.
 ## 4. Report
 
 The issues in order, bottom layer first, one line each, and the command that builds them:
-`/implement <parent issue>`, or `/implement <issue>` for a single layer.
+`/implement <parent issue>` where the layers are its sub-issues, `/implement <issue> <issue> ...`
+with every layer in order where the tracker has no sub-issues, or `/implement <issue>` for a
+single layer.
