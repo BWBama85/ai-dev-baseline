@@ -937,6 +937,7 @@ sreview()   { ( cd "$STK" && PATH="$BIN:$SYS" "$BASELINE" review "$@" ) > "$T/re
 sapproved() { ( cd "$STK" && "$BASELINE" approved "$@" ) > "$T/approved.out" 2>&1; }
 patch() { sed -n '/BEGIN PATCH/,/END PATCH/p' "$STUB/codex.prompt"; }
 
+git -C "$STK" tag layer2 main   # a tag named like the branch, there from before the review
 stack
 t "a layer of a stack is reviewed"       sreview --task "$T/task"
 t "against the layer below it"           has "$STUB/codex.prompt" "Base: $(git -C "$STK" rev-parse work)"
@@ -951,7 +952,6 @@ t "it is approved"                       sapproved
 t "and the layer above still is, by name" sapproved layer2
 t "a branch nobody reviewed is not: exit 1" rc_is 1 sapproved main
 git -C "$STK" branch copy work
-git -C "$STK" tag layer2 main
 t "a tag with a branch's name does not stand in for it" sh -c 'cd "$1" && "$2" approved layer2 | grep -q "$(git rev-parse refs/heads/layer2)"' _ "$STK" "$BASELINE"
 git -C "$STK" tag -d layer2 > /dev/null
 t "nor one that merely has the same content as a branch that passed: exit 1" rc_is 1 sapproved copy

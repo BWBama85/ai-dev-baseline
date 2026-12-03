@@ -70,7 +70,9 @@ exactly as it is and do this task in a separate git worktree. Name a branch afte
   `gh stack` must never be left to ask a question: always name the branch, and pass `--json` to
   `view`, `--auto` to `submit` and `--yes` to `merge`.
 - **More than one, on a host without stacked pull requests, or from a fork:** one layer at a time. Take each from
-  here to a merged pull request before you start the next.
+  here to a merged pull request before you start the next. With `Merge: manual`
+  that means stopping once a layer's pull request is ready: report it and the issues still to
+  build, and say that `/implement <those issues>` carries on after it is merged.
 
 ## 3. Build
 

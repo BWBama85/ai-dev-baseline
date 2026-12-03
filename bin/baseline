@@ -417,7 +417,8 @@ cmd_review() {
   W=""
   trap '[ "$(readlink "$LOCK" 2>/dev/null)" != "$$" ] || rm -f "${LOCK:?}"; [ -z "$W" ] || rm -rf "${W:?}"' EXIT
 
-  branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || branch="(detached)"
+  # The full name is read and trimmed, since the short form changes when a tag has the same name.
+  branch=$(git symbolic-ref --quiet HEAD 2>/dev/null) && branch=${branch#refs/heads/} || branch="(detached)"
   if [ -d "$S" ] && { [ "$restart" -eq 1 ] || [ "$(cat "$S/branch" 2>/dev/null)" != "$branch" ]; }; then rm -rf "$S"; fi
 
   # A session whose first round never completed holds nothing: it starts over from the arguments.
@@ -437,11 +438,18 @@ cmd_review() {
     [ -n "$task" ] || die "the first round needs --task <file>: what was asked and what done means"
     if [ -n "$base" ]; then
       # Stored as an object id, so that a later commit cannot move it.
-      base=$(git rev-parse --verify --quiet "$base^{commit}" || git rev-parse --verify --quiet "$base^{tree}") ||
-        die "--base '$base' is not a commit or tree here"
-      # A base that is the layer below is recorded as that, so that the pass lapses when it moves.
-      cand=$(stack_parent "$branch" 2>/dev/null) || cand=""
-      [ -z "$cand" ] || [ "$(git rev-parse --verify --quiet "refs/heads/$cand^{commit}")" != "$base" ] || parent=$cand
+      # A base that is the layer below is recorded as that, so that the pass lapses when it moves:
+      # a branch named here that is not the default branch, or what gh stack says is below.
+      cand=$base
+      if base=$(git rev-parse --verify --quiet "refs/heads/$cand^{commit}"); then
+        case " $(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null | sed 's|^origin/||') main master $(git config --get init.defaultBranch) " in
+          *" $cand "*) ;; *) parent=$cand ;; esac
+      else
+        base=$(git rev-parse --verify --quiet "$cand^{commit}" || git rev-parse --verify --quiet "$cand^{tree}") ||
+          die "--base '$cand' is not a commit or tree here"
+        cand=$(stack_parent "$branch" 2>/dev/null) || cand=""
+        [ -z "$cand" ] || [ "$(git rev-parse --verify --quiet "refs/heads/$cand^{commit}")" != "$base" ] || parent=$cand
+      fi
     else
       # A layer of a stack is reviewed against the layer below it, so each review is one layer.
       cand=$(stack_parent "$branch") ||
@@ -691,7 +699,7 @@ cmd_approved() {
   [ -n "$head" ] || { echo "NOT APPROVED: '$ref' is not a branch here"; return 1; }
   have=$(git rev-parse --verify --quiet "$head^{tree}") || have=""
   branch=$ref
-  [ "$ref" != HEAD ] || branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || branch="(detached)"
+  [ "$ref" != HEAD ] || { branch=$(git symbolic-ref --quiet HEAD 2>/dev/null) && branch=${branch#refs/heads/}; } || branch="(detached)"
   A=$(approval_of "$branch") || die "cannot find the git directory"
   # A review that has reached the reviewers is in progress. One that never started holds nothing.
   if [ -d "$S" ] && [ "$(cat "$S/branch" 2>/dev/null)" = "$branch" ] && [ "$(cat "$S/round" 2>/dev/null)" != 0 ]; then
