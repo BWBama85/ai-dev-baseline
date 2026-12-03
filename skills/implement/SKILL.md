@@ -56,6 +56,8 @@ Never work on the default branch. If the tree holds uncommitted work that is not
 exactly as it is and do this task in a separate git worktree. Name a branch after its issue:
 `<number>-<two or three words>`.
 
+- An issue that does not build on the others (`/plan` files such work as an issue of its own) is
+  not a layer of the stack: it gets its own branch and pull request, as one layer.
 - **One layer:** a branch from the up-to-date default branch, or from the reviewed adoption commit
   when step 0 sent you there; in that case the adoption commit is also the `--base` of this
   task's first review round, so that the adoption is not reviewed twice.
