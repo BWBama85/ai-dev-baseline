@@ -94,6 +94,7 @@ t "links the clone"            test "$HOME/.claude/baseline" -ef "$CLONE"
 t "links the rules"            test "$HOME/.claude/rules/baseline.md" -ef "$CLONE/rules/baseline.md"
 t "links the shared lessons"   test "$HOME/.claude/rules/baseline-lessons.md" -ef "$CLONE/rules/lessons.md"
 t "links each skill"           test "$HOME/.claude/skills/implement" -ef "$CLONE/skills/implement"
+t "the release skill among them" test "$HOME/.claude/skills/release" -ef "$CLONE/skills/release"
 t "replaces a v3 skill link of the same name" test "$HOME/.claude/skills/adopt" -ef "$CLONE/skills/adopt"
 t "removes the v3 root doc link"      not test -L "$HOME/.claude/CLAUDE.md"
 t "removes the v3 skill link"         not test -L "$HOME/.claude/skills/implement-issue"
@@ -261,7 +262,7 @@ project() { # project <dir> <reviewers line>
   mkdir -p "$1"
   git -C "$1" init -q -b main
   echo one > "$1/app.txt"
-  printf '# Project\n\n<!-- baseline:start -->\n## Baseline\n\n- Check: `true`\n- Reviewers: %s\n- Versions: latest stable\n- Merge: auto\n- PR review: none\n\n### Lessons\n\n- Project-lesson-marker: count from one.\n<!-- baseline:end -->\n' "$2" > "$1/AGENTS.md"
+  printf '# Project\n\n<!-- baseline:start -->\n## Baseline\n\n- Check: `true`\n- Reviewers: %s\n- Versions: latest stable\n- Merge: auto\n- PR review: none\n- Release: none\n\n### Lessons\n\n- Project-lesson-marker: count from one.\n<!-- baseline:end -->\n' "$2" > "$1/AGENTS.md"
   echo '@AGENTS.md' > "$1/CLAUDE.md"
   git -C "$1" add -A
   git -C "$1" commit -q -m first

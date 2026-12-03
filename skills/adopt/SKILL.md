@@ -50,6 +50,7 @@ hand. Do not invent a test suite as part of adoption. Say in your report that it
 - Versions: latest stable
 - Merge: auto
 - PR review: codex
+- Release: none
 
 ### Lessons
 
@@ -69,6 +70,11 @@ hand. Do not invent a test suite as part of adoption. Say in your report that it
   and `none` when that command ran and shows no such login. If the command fails there, that is
   fixed first (`gh auth status`): a lookup that failed says nothing about who reviews. Write
   `none` for a project with no remote or on another host.
+- `Release` says how the project ships a version, which `/release` follows. Write `see <file>`
+  when the project has its own release procedure (a release skill under `.claude/skills/`, a
+  documented release script): name that file and leave it exactly as it is. Write `tag` when
+  it has version tags (`git tag --list 'v[0-9]*'`) and no procedure of its own. Write `none`
+  when a merge is how it ships.
 - Append the block to `AGENTS.md`, creating the file if needed. On a refresh, edit the existing
   block in place and never add a second one. A block that sits in `CLAUDE.md` moves to
   `AGENTS.md` with its lessons.
@@ -83,7 +89,8 @@ Nothing in v4 reads them. Before removing `.ai-dev-baseline/`, carry over what i
 having: a rule in `patterns.md` that still applies becomes a lesson. Then remove, with `git rm`,
 the leftover files that are tracked and unmodified; those stay in git history. Leave anything
 untracked, ignored or locally modified where it is (`.claude/state/` usually is), and list it in
-your report. `.claude/settings.json` is the project's own file: never remove it. Edit it in place,
+your report. A skill the project wrote for itself under `.claude/skills/` (its own `/release`, for one) is
+the project's, not a leftover: keep it. `.claude/settings.json` is the project's own file: never remove it. Edit it in place,
 taking out only the hook entries that call a baseline v3 script, and keep every other hook,
 permission and setting.
 

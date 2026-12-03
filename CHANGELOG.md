@@ -12,7 +12,7 @@ one thing: Claude builds, the reviewers decide, and what the review teaches is k
 
 - `rules/baseline.md`: one page of rules for every project. `rules/lessons.md`: lessons that hold
   everywhere, loaded by Claude and shown to every reviewer.
-- `/plan`, `/implement`, `/peer-review`, `/adopt`. A run goes from the request to a merged change with no
+- `/plan`, `/implement`, `/peer-review`, `/adopt`, `/release`. A run goes from the request to a merged change with no
   further input and no permission prompts.
 - `baseline review`: Codex and Gemini review read-only and reply in a fixed JSON shape. A reply
   that cannot be used is asked for again. The result is PASS or FAIL.
@@ -24,6 +24,9 @@ one thing: Claude builds, the reviewers decide, and what the review teaches is k
   layer. `/implement` builds one layer per issue as a stack of GitHub's stacked pull requests
   (`gh stack`), reviews each layer against the layer below, and merges the stack whole.
   `baseline approved <branch>` answers for any layer.
+- `/release`, for a project that cuts releases (`Release:` in its block): the version and
+  changelog change is reviewed like any change, and the tag goes on the exact merged commit. A
+  project with its own release procedure keeps it.
 - `baseline pr`: where Codex reviews a repository's pull requests on GitHub (`PR review: codex`
   in the project's block), a merge waits for its verdict on the exact commit that was pushed.
   `baseline answer` replies to one of its review threads and resolves it.
@@ -39,8 +42,8 @@ one thing: Claude builds, the reviewers decide, and what the review teaches is k
 - Codex and Gemini as primary agents, their generated skills and root docs, and `scripts/build.sh`.
 - `agents.toml`, roles, role dispatch, gate detection, `.ai-dev-baseline/` and the pattern ledger.
 - The Stop-hook gates that ran at the end of every turn.
-- `/roadmap`, `/cleanup`, `/create-issue`, `/debug`, `/new-release`, `/resolve-pr-threads` and
-  `/release`. `/implement-issue` is now `/implement`.
+- `/roadmap`, `/cleanup`, `/create-issue`, `/debug`, `/new-release` and `/resolve-pr-threads`.
+  `/implement-issue` is now `/implement`, `/create-issue` is `/plan`, and `/release` is one page.
 - The pinned install mode, the settings fragment, the command allowlist, repo-settings management.
 - `selfcheck.sh`, the mutation harnesses, the nightly workflow and 31 required CI jobs. CI is one
   job that runs shellcheck and `./test.sh`.

@@ -4,7 +4,7 @@ One development workflow for every project on your machine: **Claude builds, Cod
 decide whether it passes, and what the review teaches is kept.** You start the work. It runs to
 the end without asking you anything.
 
-It is deliberately small: one page of rules, four skills, one script, two reviewer adapters and
+It is deliberately small: one page of rules, five skills, one script, two reviewer adapters and
 one hook.
 
 ## The loop
@@ -50,6 +50,7 @@ like any other failure. It is never counted as a pass.
 | `/implement` | `~/.claude/skills/implement` | An issue, or a stack of them, from request to merged change |
 | `/peer-review` | `~/.claude/skills/peer-review` | The review loop and the learning step, usable alone |
 | `/adopt` | `~/.claude/skills/adopt` | Sets a project up |
+| `/release` | `~/.claude/skills/release` | Cuts a release of a project that has them |
 | `baseline` | `~/.claude/baseline/bin/baseline` | `ready`, `review`, `approved`, `pr`, `answer`, `update`, `doctor` |
 | Settings | `~/.claude/settings.json` | One update hook, and the entries that let `baseline` run with no prompt |
 
@@ -106,6 +107,7 @@ sees the project is not set up and runs `/adopt`, which adds one block to `AGENT
 - Versions: latest stable
 - Merge: auto
 - PR review: codex
+- Release: none
 
 ### Lessons
 
@@ -161,6 +163,32 @@ something different every round and the review does not settle. So larger work i
   changed, so they are reviewed again.
 
 On a host without stacked pull requests the layers land one at a time.
+
+## Releases
+
+Merging and releasing are separate. `/implement` merges reviewed work into the default branch;
+a project that cuts releases ships when you say `/release`. The `Release:` line of its block says
+how:
+
+| Line | Meaning |
+|---|---|
+| `Release: none` | A merge is how the project ships. |
+| `Release: tag` | A version tag on the default branch is the release. |
+| `Release: see <file>` | The project has its own release procedure, and `/release` follows it. |
+
+With `tag`, `/release` checks that the default branch is green and that something has merged
+since the last tag, chooses the version from what changed, lands the version and changelog
+change through the same review as any change, tags the exact merge commit, publishes the release
+on the host with the changelog entry as its notes, and waits for whatever the tag starts (a
+build, a deploy). A tag is never moved or deleted: a release that turns out wrong is followed by
+a patch.
+
+A project whose release needs more than that (a build script, an artifact, a migration step)
+keeps its own procedure in its own repository. `/adopt` records it as `see <file>` and leaves it
+exactly as it is.
+
+The baseline is released the same way. "A new release" of it is a `v*` tag with no hyphen on
+this repository, and each install moves to the newest one the next time work starts.
 
 ## Current by default
 
