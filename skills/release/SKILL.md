@@ -37,13 +37,16 @@ Read the `Release:` line of the project's baseline block.
 
 ## 2. What is being released
 
-**First, a release already under way.** Its pull request is titled `Release <version>` (step 4
-gives it that title), so look for one before choosing anything:
+**First, where the last release stands.** A release leaves three things: a pull request titled
+`Release <version>` (step 4 gives it that title; a project with nothing to prepare has none), a
+tag, and the published release. Look at the newest of each before choosing anything:
 
-- One is open: it is this release. Carry on from step 4's last point with it.
-- One has merged and its version has no tag yet: go to step 5 with that version and that pull
-  request.
-- One has merged and its tag exists: go to step 5's last point, which finishes what is missing.
+- The newest `Release <version>` pull request is open: that release is under way. Carry on from
+  step 4's last point with it.
+- It has merged and its version has no tag: go to step 5 with that version and that pull request.
+- The newest version tag has no published release, on a host that has releases, or what the tag
+  starts has not finished: go to step 6 with that tag.
+- Otherwise the last release is complete, and this run cuts a new one.
 
 Otherwise, in this order, since each can change the answer to the next:
 
@@ -91,9 +94,10 @@ Say which you chose and why.
   (`gh pr view <n> --json mergeCommit --jq .mergeCommit.oid`), or the candidate when step 4 had
   nothing to prepare. Fetch, so that the commit is here, and confirm it is on the default branch
   (`git merge-base --is-ancestor <commit> origin/<default>`).
-- Read what else it holds: `git log <candidate>..<commit>`. Anything beyond the release's own
-  change merged in the meantime and is now part of this release. If it changes the version or
-  belongs in the notes, correct them through one more reviewed pull request and tag that merge.
+- Read what it holds beyond the last release: `git log <last release>..<commit>`. That is this
+  release, including anything that merged while it was being prepared. If the version or the
+  notes no longer fit it, correct them through one more reviewed pull request with the same
+  title, and come back to this step with its merge.
 - Wait for the commit's CI to pass, or run the project's check on it where there is no CI.
 - Tag it and push the tag, nothing else:
 
@@ -104,11 +108,11 @@ Say which you chose and why.
 
 - A tag that exists is a release that happened. Never move one and never delete one. If a
   release turns out wrong, fix it through `/implement` and cut the next patch.
-- If the tag already exists, here or on the host, find the commit it names: fetch it
-  (`git fetch origin tag vX.Y.Z`) and read `git rev-parse 'vX.Y.Z^{commit}'`, which looks through
-  an annotated tag to its commit. When that is this commit, the tagging is done: push the tag if
-  the host lacks it, and carry on with whatever of steps 6 and 7 is missing. When it is any
-  other commit, stop and say so.
+- If the tag already exists, see what the host has: `git ls-remote --tags origin 'vX.Y.Z*'`. Of
+  its lines, the one ending in `^{}` is the commit of an annotated tag; a single line is the
+  commit itself. The host has it at this commit: the tagging is done, carry on with whatever of
+  steps 6 and 7 is missing. The host has nothing and the tag here names this commit
+  (`git rev-parse 'vX.Y.Z^{commit}'`): push it. Anything else: stop and say so.
 
 ## 6. Publish it
 
