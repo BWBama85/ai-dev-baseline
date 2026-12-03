@@ -437,7 +437,7 @@ cmd_review() {
   d='{}'
   if [ -n "$disputes" ]; then
     d=$(jq -R -n '[inputs | select(test("\\S"))] as $lines
-        | [$lines[] | capture("^\\s*(?<id>[A-Za-z0-9-]+):\\s*(?<reason>.+)$")] as $c
+        | [$lines[] | capture("^\\s*(?<id>[A-Za-z0-9_.-]+):\\s*(?<reason>.+)$")] as $c
         | if ($c | length) != ($lines | length) then error("bad line") else ($c | map({(.id): .reason}) | add // {}) end' \
         "$disputes" 2>/dev/null) || die "every line of the disputes file must read: ID: reason"
   fi
@@ -576,7 +576,8 @@ cmd_review() {
     printf '\n== not reviewed, because untracked (git add a file to include it):\n%s\n' "$left_out"
   fi
 
-  tofix=$(jq -r '[.[] | select(.status == "open" or .status == "upheld") | .id] | join(" ")' "$S/ledger.json")
+  tofix=$(jq -r '[.[] | select(.status == "open" or .status == "upheld") | .id] | join(" ")' "$S/ledger.json") ||
+    die "the session ledger could not be read back; nothing was approved"
   if [ -n "$tofix" ]; then
     printf '\n== result: FAIL\n   to fix: %s\n' "$tofix"
     printf '   Fix each one, or dispute one with a line "ID: reason" in a file passed as --disputes. Then run baseline review again.\n'

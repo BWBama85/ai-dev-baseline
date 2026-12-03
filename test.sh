@@ -603,6 +603,7 @@ exec /bin/cp "$@"
 EOF2
 chmod +x "$T/bin-cp/cp"
 REVIEW_PATH="$T/bin-cp:$BIN:$SYS" t "a round whose record cannot be copied is refused: exit 3" rc_is 3 review
+t "and it says the copy failed"         has "$T/review.out" "could not start the record of this round"
 t "and nothing is approved"             rc_is 1 approved
 fresh
 
