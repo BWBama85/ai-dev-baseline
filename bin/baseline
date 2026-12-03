@@ -110,7 +110,9 @@ active_review() {
 cmd_update() {
   local branch default latest active
   git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 || { echo "baseline: not a git clone, nothing to update"; return 0; }
-  if [ -n "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; then
+  # A file git does not track never holds a release back: git itself refuses a checkout that
+  # would overwrite one, and that is reported below as a failed update.
+  if [ -n "$(git -C "$ROOT" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
     echo "baseline: update skipped: uncommitted changes in $ROOT"; return 3
   fi
   branch=$(git -C "$ROOT" symbolic-ref --quiet --short HEAD 2>/dev/null) || branch=""
