@@ -8,8 +8,7 @@ argument-hint: [version | major | minor | patch]
 
 A release is cut from what is already merged and reviewed, never from a working tree. Being
 asked to release is the owner's go-ahead for the tag and what the tag sets off; this runs to the
-end like `/implement`. Every step below first checks whether it is already done for this exact
-version, so a run that was interrupted is finished by running `/release` again.
+end like `/implement`.
 
 ## 0. Ready
 
@@ -58,22 +57,21 @@ In this order, since each can change the answer to the next:
 
 ## 3. Choose the version
 
-- A pull request titled `Release <version>` that is open, or merged with no tag for its version
-  yet, is this release already under way: the version is that one.
-- Otherwise, with nothing between the last release and the candidate, there is nothing to
-  release: say so and stop.
-- Otherwise use the version you were given, or decide one in the project's scheme from what
-  changed, reading the merged pull requests and the diff, not only titles: something that breaks
-  a user's setup or data is a major version, new behaviour is a minor one, fixes alone are a
+- With nothing between the last release and the candidate, there is nothing to release: say so
+  and stop.
+- Use the version you were given, or decide one in the project's scheme from what changed,
+  reading the merged pull requests and the diff, not only titles: something that breaks a
+  user's setup or data is a major version, new behaviour is a minor one, fixes alone are a
   patch. A pre-release has a hyphen (`v2.0.0-rc.1`).
 - The version has to be new and has to move forward: one that already has a tag, or is not
   above the last release, is refused. Say which you chose and why.
 
 ## 4. Prepare it
 
-Already done when a pull request titled `Release <version>` has merged; one that is open is
-finished from this step's last point. A project with no version file and no changelog has
-nothing to prepare. Otherwise:
+A project with no version file and no changelog has nothing to prepare: go to step 5. If you
+were given a version whose `Release <version>` pull request has already merged and which has no
+tag, the preparation is done (this is the second run under `Merge: manual`): go to step 5 with
+that pull request. Otherwise:
 
 - Work on a branch from the candidate, in a separate git worktree if the tree here holds work
   that is not yours.
@@ -84,21 +82,18 @@ nothing to prepare. Otherwise:
 - This is a change like any other. Run the check, take it through `/peer-review`, and open the
   pull request with the title `Release <version>`.
 - Merge it the way `/implement` step 6 does. With `Merge: manual`, stop with the pull request
-  ready and say that `/release` is to be run again once it is merged.
+  ready and say that `/release <version>` is to be run once it is merged.
 
 ## 5. Tag the exact commit
-
-Already done when the host has the tag at the commit below: see this step's last point.
 
 - The commit to tag is the merge of step 4's pull request
   (`gh pr view <n> --json mergeCommit --jq .mergeCommit.oid`), or the candidate when step 4 had
   nothing to prepare. Fetch, so that the commit is here, and confirm it is on the default branch
   (`git merge-base --is-ancestor <commit> origin/<default>`).
 - Read again what it holds beyond the last release, as in step 2: that is this release,
-  including anything that merged while it was being prepared. If the notes no longer fit it,
-  correct them through one more reviewed pull request and tag its merge. If the version no
-  longer fits it, that version is given up, which costs nothing since it has no tag: go back to
-  step 3 with what the default branch holds now.
+  including anything that merged while it was being prepared. If the version or the notes no
+  longer fit it, do not tag. That version is given up, which costs nothing since it has no tag:
+  start again at step 2 and prepare a release with the version that fits.
 - Wait for the commit's CI to pass, or run the project's check on it where there is no CI.
 - Tag it and push the tag, nothing else:
 
@@ -117,8 +112,6 @@ Already done when the host has the tag at the commit below: see this step's last
 
 ## 6. Publish it
 
-Already done when the host shows a release for the tag (`gh release view vX.Y.Z`).
-
 - Where the host has releases, publish this one from the tag. Its notes are the changelog entry,
   or, where the project keeps no changelog, the merged pull requests since the last release. On
   GitHub: `gh release create vX.Y.Z --verify-tag --title vX.Y.Z --notes-file <file>`
@@ -129,7 +122,12 @@ Already done when the host shows a release for the tag (`gh release view vX.Y.Z`
 
 ## 7. Verify and report
 
-Confirm with the host that the tag and the release exist, that a pre-release is marked as one,
-and that what the tag set off has finished: the package is published, the site is serving the
-new version. Report the version and why that one, what is in it, the commit it is cut from, what
-was left out, and anything left for a person, with the exact command.
+Confirm with the host that the tag exists; where the host has releases, that this one is
+published, and marked as a pre-release if it is one; and that what the tag set off has finished:
+the package is published, the site is serving the new version. Report the version and why that
+one, what is in it, the commit it is cut from, what was left out, and anything left for a
+person, with the exact command.
+
+A run that was cut short part-way is not picked up by guesswork. Say which of these already
+exist for the version (its pull request, its tag here, its tag on the host, its published
+release) and finish the steps that are left, in order.
