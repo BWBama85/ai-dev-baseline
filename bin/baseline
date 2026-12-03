@@ -652,12 +652,14 @@ cmd_approved() {
 
 # The pull-request reviewer a block (on stdin) names, or nothing when it names none.
 pr_reviewer_of() {
-  local v
-  v=$(sed -n 's/^- PR review:[[:space:]]*//p' | head -n 1 | tr 'A-Z' 'a-z' | tr -d '[:space:]')
+  local line v
+  line=$(grep -m 1 '^- PR review:' || true)
+  [ -n "$line" ] || return 0
+  v=$(printf '%s\n' "${line#- PR review:}" | tr 'A-Z' 'a-z' | tr -d '[:space:]')
   case "$v" in
-    ''|none) ;;
+    none) ;;
     codex) echo codex ;;
-    *) die "no pull-request reviewer named '$v' (there are: codex, none)" ;;
+    *) die "the PR review line names no pull-request reviewer there is: '$v' (there are: codex, none)" ;;
   esac
 }
 

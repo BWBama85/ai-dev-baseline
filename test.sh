@@ -864,6 +864,11 @@ sed -i.bak 's/^- PR review: none/- PR review: copilot/' "$PRP/AGENTS.md"; rm -f 
 git -C "$PRP" commit -q -am "a reviewer there is no support for"
 git -C "$PRP" update-ref refs/remotes/origin/main work
 t "a reviewer nobody knows: exit 3"     rc_is 3 pr 7
+sed -i.bak 's/^- PR review: copilot/- PR review:/' "$PRP/AGENTS.md"; rm -f "$PRP/AGENTS.md.bak"
+git -C "$PRP" commit -q -am "a line with nothing on it"; git -C "$PRP" update-ref refs/remotes/origin/main work
+t "a line that names nothing is not a pass either: exit 3" rc_is 3 pr 7
+sed -i.bak 's/^- PR review:$/- PR review: copilot/' "$PRP/AGENTS.md"; rm -f "$PRP/AGENTS.md.bak"
+git -C "$PRP" commit -q -am "back to a reviewer there is no support for"; git -C "$PRP" update-ref refs/remotes/origin/main work
 ( cd "$PRP" && PATH="$BIN:$SYS" "$BASELINE" ready ) > "$T/ready.out" 2>&1
 t "and ready names it"                  has "$T/ready.out" "names no reviewer there is"
 git -C "$PRP" update-ref -d refs/remotes/origin/HEAD; git -C "$PRP" update-ref -d refs/remotes/origin/main
