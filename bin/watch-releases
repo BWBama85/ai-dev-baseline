@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # watch-releases: tell the owner when a CLI this workflow drives has a new stable release.
 #
-#   watch-releases     Run daily by .github/workflows/watch.yml, with GH_TOKEN allowed to read
-#                      this repository's workflow runs and to write its issues.
+#   watch-releases     Run daily by .github/workflows/watch.yml, with GH_TOKEN allowed to read and
+#                      write this repository's issues.
 #
-# A release is new when it was published after this workflow last ran to the end (or within the
-# last 36 hours, when it never has). New releases are listed in one open issue with a fixed
-# title: created when there is none, added to when there is one. Nothing is stored in the
-# repository, and a day with no release does nothing.
+# A release is new when no issue with the title below, open or closed, lists it yet. New releases
+# go into the open issue with that title: created when there is none, added to when there is
+# one. The issues are the only record: nothing is stored in the repository, and a day with no
+# release changes nothing.
 # Exit 0 when every CLI was read and reported · 1 when one could not be.
 #
 # Runs on bash 3.2 and later, and needs gh and jq.
@@ -27,40 +27,35 @@ clis() {
 
 command -v gh >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || { echo "watch-releases: needs gh and jq" >&2; exit 1; }
 
-since=${WATCH_SINCE:-$(gh run list --workflow watch.yml --status success --limit 1 --json createdAt --jq '.[0].createdAt // empty' 2>/dev/null)}
-[ -n "$since" ] || since=$(jq -rn 'now - 129600 | todate')
-
-bad=0 new=""
+bad=0 found="" new=""
 while IFS="$TAB" read -r name repo uses; do
   rel=$(gh api "repos/$repo/releases/latest" --jq '[.tag_name, .published_at, .html_url] | @tsv' 2>/dev/null) && [ -n "$rel" ] ||
     { echo "watch-releases: could not read the latest release of $name ($repo)" >&2; bad=1; continue; }
   IFS="$TAB" read -r tag at url <<<"$rel"
-  if [ "$at" \> "$since" ]; then new="$new- **$name $tag** (${at%%T*}) $url: look at $uses
+  found="$found- **$name $tag** (${at%%T*}) $url: look at $uses
 "
-  else echo "watch-releases: $name $tag is not new"; fi
 done < <(clis)
-[ -n "$new" ] || exit "$bad"
+[ -n "$found" ] || exit "$bad"
 
-open=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title --limit 50) &&
-  open=$(printf '%s\n' "$open" | jq -r --arg t "$TITLE" '[.[] | select(.title == $t) | .number] | first // empty') ||
+# Every issue that ever carried the title, with what each one lists.
+issues=$(gh issue list --state all --search "\"$TITLE\" in:title" --limit 30 --json number,title,state,body,comments) &&
+  have=$(printf '%s\n' "$issues" | jq -r --arg t "$TITLE" '.[] | select(.title == $t) | .body, .comments[].body') &&
+  open=$(printf '%s\n' "$issues" | jq -r --arg t "$TITLE" '[.[] | select(.title == $t and .state == "OPEN") | .number] | first // empty') ||
   { echo "watch-releases: could not list this repository's issues" >&2; exit 1; }
 
-if [ -z "$open" ]; then
+while IFS= read -r line; do
+  key=${line#*\*\*}; key=${key%%\*\**}
+  case "$have" in *"**$key**"*) echo "watch-releases: $key is already listed" ;; *) new="$new$line
+" ;; esac
+done <<<"${found%
+}"
+[ -n "$new" ] || exit "$bad"
+
+if [ -n "$open" ]; then
+  gh issue comment "$open" --body "$new" || { echo "watch-releases: could not add to issue $open" >&2; exit 1; }
+else
   gh issue create --title "$TITLE" --body "New stable releases of the CLIs this workflow drives. For each one, read the release notes for anything that changes what the baseline relies on, update the machine, and run \`baseline doctor --probe\`. \`/implement\` with this issue's number does that. Close the issue when they have been looked at.
 
 $new" || { echo "watch-releases: could not open the issue" >&2; exit 1; }
-  exit "$bad"
 fi
-
-# An issue is open already: add what it does not list yet.
-have=$(gh issue view "$open" --json body,comments --jq '[.body, .comments[].body] | join("\n")') ||
-  { echo "watch-releases: could not read issue $open" >&2; exit 1; }
-more=""
-while IFS= read -r line; do
-  key=${line#*\*\*}; key=${key%%\*\**}
-  case "$have" in *"**$key**"*) echo "watch-releases: $key is already listed in issue $open" ;; *) more="$more$line
-" ;; esac
-done <<<"${new%
-}"
-[ -z "$more" ] || gh issue comment "$open" --body "$more" || { echo "watch-releases: could not add to issue $open" >&2; exit 1; }
 exit "$bad"
