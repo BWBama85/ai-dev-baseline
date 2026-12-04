@@ -3,6 +3,19 @@
 Installs follow the newest `v*` tag, so each entry here reaches every project the next time work
 starts there.
 
+## 4.0.1
+
+### Fixed
+
+- `baseline update` no longer skips every update when the install clone holds a file git does
+  not track. A clone upgraded from v3 holds run state that v3 ignored and v4 does not, so it
+  never received another release. Only a change to a tracked file holds an update back now.
+- An update never overwrites such a file, ignored or not: a release that would is refused and
+  reported as a failed update, which `baseline ready` shows as a `FIX` line.
+
+If you upgraded from v3 to 4.0.0 and `baseline update` says `update skipped: uncommitted
+changes`, run `git pull --ff-only && ./install.sh` once in the clone your install points at.
+
 ## 4.0.0
 
 A reset. v3 had grown to about 207,000 lines across 240 files; v4 is a few thousand, tests included, and does
