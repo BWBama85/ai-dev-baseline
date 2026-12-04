@@ -9,7 +9,8 @@ starts there.
 
 - `baseline update` no longer skips every update when the install clone holds a file git does
   not track. A clone upgraded from v3 holds run state that v3 ignored and v4 does not, so it
-  never received another release. Only a change to a tracked file holds an update back now.
+  never received another release. A changed tracked file still gets `update skipped:
+  uncommitted changes`; a file git does not track no longer does.
 - An update never overwrites such a file, ignored or not: a release that would is refused and
   reported as a failed update, which `baseline ready` shows as a `FIX` line.
 
