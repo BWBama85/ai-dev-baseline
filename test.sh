@@ -193,6 +193,14 @@ t "update skips a clone that diverged from the newest tag (exit 3)" rc_is 3 "$BA
 git -C "$CLONE" checkout -q --detach v4.0.4
 git -C "$CLONE" commit -q --allow-empty -m "ahead of the tag"
 t "a clone ahead of the newest tag is current" sh -c '"$1" update | grep -q "current"' _ "$BASELINE"
+git -C "$CLONE" checkout -q --detach v4.0.4
+echo '*.log' >> "$CLONE/.git/info/exclude"; echo mine > "$CLONE/kept.log"
+echo "from the release" > "$WORK/kept.log"; release v4.0.4a
+t "a release that would overwrite an ignored file is not installed (exit 4)" rc_is 4 "$BASELINE" update
+t "and the file is as it was"          test "$(cat "$CLONE/kept.log")" = mine
+rm -f "$CLONE/kept.log"; : > "$CLONE/.git/info/exclude"
+t "with the file out of the way, the release installs" "$BASELINE" update
+t "and the clone is on it"             at v4.0.4a
 
 
 # --- stub reviewer CLIs -----------------------------------------------------------------------
