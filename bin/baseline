@@ -110,7 +110,9 @@ active_review() {
 cmd_update() {
   local branch default latest active
   git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 || { echo "baseline: not a git clone, nothing to update"; return 0; }
-  if [ -n "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; then
+  # A file git does not track never holds a release back: the checkout below refuses to
+  # overwrite one, ignored or not, and that is reported as a failed update.
+  if [ -n "$(git -C "$ROOT" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
     echo "baseline: update skipped: uncommitted changes in $ROOT"; return 3
   fi
   branch=$(git -C "$ROOT" symbolic-ref --quiet --short HEAD 2>/dev/null) || branch=""
@@ -142,7 +144,7 @@ cmd_update() {
   if [ -n "$active" ]; then
     echo "baseline: update deferred: $latest waits for the review in progress in $active"; return 3
   fi
-  git -C "$ROOT" checkout --quiet --detach "$latest" || { echo "baseline: update failed: could not check out $latest"; return 4; }
+  git -C "$ROOT" checkout --quiet --detach --no-overwrite-ignore "$latest" || { echo "baseline: update failed: could not check out $latest"; return 4; }
   "$ROOT/install.sh" --quiet || { echo "baseline: update failed: $latest is checked out but its install.sh reported a problem"; return 4; }
   echo "baseline: updated to $latest"
 }

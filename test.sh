@@ -169,8 +169,9 @@ rmdir "$HOME/.claude/skills/v4.0.2"
 t "the next update finishes that install" "$BASELINE" update
 t "and links what was missing"         test "$HOME/.claude/skills/v4.0.2" -ef "$CLONE/skills/v4.0.2"
 release v4.0.3
+echo "left by an older release" > "$CLONE/left-behind.log"
 echo dirty >> "$CLONE/VERSION"
-t "update skips a dirty clone (exit 3)" rc_is 3 "$BASELINE" update
+t "update skips a clone with a changed tracked file (exit 3)" rc_is 3 "$BASELINE" update
 t "and does not move it"               at v4.0.2
 git -C "$CLONE" checkout -q -- VERSION
 git -C "$CLONE" switch -q -c feature
@@ -181,6 +182,8 @@ rm -f "$CLONE/.git/baseline-checked"   # the hook already ran once above, which 
 "$HOOK" > "$T/hook.out" 2>&1
 t "the hook updates the install"       at v4.0.3
 t "the hook reports it as JSON"        test "$(jq -r .systemMessage "$T/hook.out")" = "baseline: updated to v4.0.3"
+t "an untracked file in the clone did not hold that release back, and is as it was" test "$(cat "$CLONE/left-behind.log")" = "left by an older release"
+rm -f "$CLONE/left-behind.log"
 release v4.0.4
 "$HOOK" > "$T/hook.out" 2>&1
 t "the hook checks at most once per interval" at v4.0.3
@@ -190,6 +193,14 @@ t "update skips a clone that diverged from the newest tag (exit 3)" rc_is 3 "$BA
 git -C "$CLONE" checkout -q --detach v4.0.4
 git -C "$CLONE" commit -q --allow-empty -m "ahead of the tag"
 t "a clone ahead of the newest tag is current" sh -c '"$1" update | grep -q "current"' _ "$BASELINE"
+git -C "$CLONE" checkout -q --detach v4.0.4
+echo '*.log' >> "$CLONE/.git/info/exclude"; echo mine > "$CLONE/kept.log"
+echo "from the release" > "$WORK/kept.log"; release v4.0.4a
+t "a release that would overwrite an ignored file is not installed (exit 4)" rc_is 4 "$BASELINE" update
+t "and the file is as it was"          test "$(cat "$CLONE/kept.log")" = mine
+rm -f "$CLONE/kept.log"; : > "$CLONE/.git/info/exclude"
+t "with the file out of the way, the release installs" "$BASELINE" update
+t "and the clone is on it"             at v4.0.4a
 
 
 # --- stub reviewer CLIs -----------------------------------------------------------------------
