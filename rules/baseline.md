@@ -14,12 +14,13 @@ where they say something different.
    evident test command. Where nothing automated exists (a server change, a config file, a one-off
    script), verify the real effect and say how. Run targeted tests while you iterate and the full
    check once before review. Do not start long or CPU-heavy runs the task does not need.
-4. **The reviewers decide.** You are the author. Codex, Gemini and any reviewer added later are
-   the quality gate: a change in behaviour is done when every reviewer passes it, through
-   `/peer-review` (`/implement` includes it). Fix what they find. Where you believe a finding is
-   wrong, dispute it; every reviewer then rules on it, and it is dropped only when a majority of
-   all agents, you included, says it is not an issue. The loop runs until every reviewer passes.
-   There is no round limit and no shipping with a finding open.
+4. **The reviewers decide.** You are the author. Codex is the quality gate: a change in
+   behaviour is done when it passes, through `/peer-review` (`/implement` includes it). Another
+   reviewer takes part only when the owner asks for it by name, and then it has to pass too. Fix
+   what they find. Where you believe a finding is wrong, dispute it; every reviewer then rules
+   on it, and it is dropped only when a majority of all agents, you included, says it is not an
+   issue. The loop runs until every reviewer passes. There is no round limit and no shipping
+   with a finding open.
 5. **Learn from it.** A mistake that a reviewer, a failed check or the owner had to catch is a
    lesson, and so is a reviewer's finding that the majority threw out. Record it the way
    `/peer-review` describes.

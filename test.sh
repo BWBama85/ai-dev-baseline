@@ -266,14 +266,17 @@ PASS='{"verdict":"PASS","findings":[],"rulings":[]}'
 finding() { printf '{"verdict":"FINDINGS","findings":[{"file":"app.txt","line":2,"problem":"%s","fix":"count properly"}],"rulings":[]}\n' "$1"; }
 ruling()  { printf '{"verdict":"PASS","findings":[],"rulings":[{"id":"%s","ruling":"%s","reason":"because"}]}\n' "$1" "$2"; }
 stubs()   { find "$STUB" -type f -delete; echo "$PASS" > "$STUB/codex.reply"; echo "$PASS" > "$STUB/agy.reply"; }
-review()  { ( cd "$PROJ" && PATH="${REVIEW_PATH:-$BIN:$SYS}" "$BASELINE" review "$@" ) > "$T/review.out" 2>&1; }
+# A review names its reviewers only where a test sets REVIEWERS, as the owner would ask for them.
+REVIEWERS=""
+review()  { ( cd "$PROJ" && PATH="${REVIEW_PATH:-$BIN:$SYS}" "$BASELINE" review ${REVIEWERS:+--reviewers "$REVIEWERS"} "$@" ) > "$T/review.out" 2>&1; }
 
 # A project on a work branch, one commit beyond main.
-project() { # project <dir> <reviewers line>
+project() { # project <dir> [<the Reviewers line an earlier release wrote>]
   mkdir -p "$1"
   git -C "$1" init -q -b main
   echo one > "$1/app.txt"
-  printf '# Project\n\n<!-- baseline:start -->\n## Baseline\n\n- Check: `true`\n- Reviewers: %s\n- Versions: latest stable\n- Merge: auto\n- PR review: none\n- Release: none\n\n### Lessons\n\n- Project-lesson-marker: count from one.\n<!-- baseline:end -->\n' "$2" > "$1/AGENTS.md"
+  printf '# Project\n\n<!-- baseline:start -->\n## Baseline\n\n- Check: `true`\n%s- Versions: latest stable\n- Merge: auto\n- PR review: none\n- Release: none\n\n### Lessons\n\n- Project-lesson-marker: count from one.\n<!-- baseline:end -->\n' "${2:+- Reviewers: $2
+}" > "$1/AGENTS.md"
   echo '@AGENTS.md' > "$1/CLAUDE.md"
   git -C "$1" add -A
   git -C "$1" commit -q -m first
@@ -302,6 +305,14 @@ printf 'Make it count to three.\n\nAssumptions\n- none\n' > "$T/task"
 
 # --- review: one clean round ------------------------------------------------------------------
 
+fresh
+t "a review asks Codex: exit 0"         review --task "$T/task"
+t "and nobody else, whatever the block's old Reviewers line says" not test -e "$STUB/agy.prompt"
+t "the round names who reviewed"        has "$T/review.out" "reviewers: codex"
+t "and only Codex was proven for it"    test -s "$CLONE/.git/baseline-proven/codex" -a ! -e "$CLONE/.git/baseline-proven/gemini"
+
+# From here Gemini reviews beside Codex, because these reviews ask for it by name.
+REVIEWERS="codex,gemini"
 fresh
 t "every reviewer passes: exit 0"       review --task "$T/task"
 t "the result is PASS"                  has "$T/review.out" "== result: PASS"
@@ -429,9 +440,15 @@ t "a file marked export-ignore is reviewed like any other" review --task "$T/tas
 t "and is in the reviewers' copy"       has "$STUB/codex.view" "tracked.txt"
 
 fresh; finding "counts wrong" > "$STUB/agy.reply"; review --task "$T/task"
-stubs; sed -i.bak 's/^- Reviewers: .*/- Reviewers: codex/' "$PROJ/AGENTS.md"; rm -f "$PROJ/AGENTS.md.bak"
-review
-t "dropping a reviewer from the block mid-review does not drop it from the review" test -e "$STUB/agy.prompt"
+stubs
+REVIEWERS="codex" t "a later round that names other reviewers is refused: exit 3" rc_is 3 review
+t "and it says how to start over"       has "$T/review.out" "start over with --restart --task <file> --reviewers 'codex'"
+t "and nobody was asked"                not test -e "$STUB/codex.prompt"
+REVIEWERS="" review
+t "a later round that names nobody keeps the reviewers the review started with" test -e "$STUB/agy.prompt"
+fresh; finding "counts wrong" > "$STUB/agy.reply"; review --task "$T/task"
+stubs
+REVIEWERS="Gemini, codex" t "the same reviewers in another order and spelling are the same: the round goes on" review
 
 export BASELINE_REVIEW_ATTEMPTS=1
 fresh; printf '{"verdict":"PASS","findings":[{"file":"a","line":1,"problem":"p","fix":"f"}],"rulings":[]}' > "$STUB/agy.reply"
@@ -545,21 +562,23 @@ t "and no session is left"              not test -e "$PROJ/.git/baseline-review"
 t "and no reviewer is started"          not test -e "$STUB/codex.prompt"
 
 PROJ_KEEP=$PROJ
-SOLO="$T/solo"; project "$SOLO" "codex, codex"; echo three >> "$SOLO/app.txt"; PROJ=$SOLO; stubs
+SOLO="$T/solo"; project "$SOLO"; echo three >> "$SOLO/app.txt"; PROJ=$SOLO; stubs
+REVIEWERS="codex, codex"
 finding "counts wrong" > "$STUB/codex.reply"
-t "a project that lists one reviewer: exit 1 on its finding" rc_is 1 review --task "$T/task"
+t "a review that names one reviewer: exit 1 on its finding" rc_is 1 review --task "$T/task"
 t "and the other reviewer is not started" not test -e "$STUB/agy.prompt"
 echo "R1-codex-1: the task asks for exactly this" > "$T/disputes"
 ruling R1-codex-1 NOT_AN_ISSUE > "$STUB/codex.reply"
 t "with one reviewer, its agreement drops a dispute" review --disputes "$T/disputes"
 t "two of two: a reviewer named twice still has one vote" has "$T/review.out" "2 of 2 say it is not an issue"
-BAD="$T/badname"; project "$BAD" "codex, claude"; echo three >> "$BAD/app.txt"; PROJ=$BAD
-t "a reviewer that does not exist is refused: exit 3" rc_is 3 review --task "$T/task"
-BAD="$T/slash"; project "$BAD" "../../bin/codex"; echo three >> "$BAD/app.txt"; PROJ=$BAD; stubs
-t "a reviewer name that is a path is refused: exit 3" rc_is 3 review --task "$T/task"
+BAD="$T/badname"; project "$BAD"; echo three >> "$BAD/app.txt"; PROJ=$BAD; stubs
+REVIEWERS="codex, claude" t "a reviewer that does not exist is refused: exit 3" rc_is 3 review --task "$T/task"
+t "and the ones there are, are named"   has "$T/review.out" "no reviewer named 'claude' (there are: codex gemini"
+REVIEWERS="../../bin/codex" t "a reviewer name that is a path is refused: exit 3" rc_is 3 review --task "$T/task"
+REVIEWERS="," t "names that name nobody are refused: exit 3" rc_is 3 review --task "$T/task"
 t "and nothing was started"             not test -e "$STUB/codex.prompt"
-BAD="$T/comma"; project "$BAD" ","; echo three >> "$BAD/app.txt"; PROJ=$BAD
-t "a Reviewers line that names nobody is refused: exit 3" rc_is 3 review --task "$T/task"
+t "nor was a review left behind"        not test -e "$BAD/.git/baseline-review"
+REVIEWERS=""
 
 SUBREPO="$T/subrepo"; mkdir -p "$SUBREPO"; git -C "$SUBREPO" init -q -b main
 echo v1 > "$SUBREPO/lib.txt"; git -C "$SUBREPO" add -A; git -C "$SUBREPO" commit -q -m one
@@ -631,8 +650,9 @@ find "$PROVEN" -type f -delete   # the reviews above proved the reviewers alread
 t "ready: exit 0"                       ready
 t "it says READY"                       has "$T/ready.out" "READY"
 t "each reviewer was asked for real"    has "$T/ready.out" "reviewer codex: answers, and wrote nothing when asked to"
-t "and the other one"                   has "$T/ready.out" "reviewer gemini: answers, and wrote nothing when asked to"
+t "and nobody else was"                 not has "$T/ready.out" "reviewer gemini"
 t "the project is recognised"           has "$T/ready.out" "proj: set up"
+t "and is told its old Reviewers line is no longer read" has "$T/ready.out" "the Reviewers line of its block is no longer read"
 stubs; ready
 t "a second ready does not ask them again" not asked
 t "and says why"                        has "$T/ready.out" "proven earlier today"
@@ -651,16 +671,18 @@ t "a failed probe forgets the earlier success, so ready asks again" asked
 stubs; echo "codex-stub 5" > "$STUB/codex.version"; echo "codex-stub 6" > "$STUB/codex.updates"
 t "a reviewer CLI that updates itself during its probe is not proven by it: exit 1" rc_is 1 ready
 t "and it says so"                      has "$T/ready.out" "its CLI changed while it was being proven"
-stubs; ready
-stubs; echo "agy-stub 7" > "$STUB/agy.version"; echo "codex-stub 8" > "$STUB/agy.updates-codex"
-t "a proven reviewer whose CLI changes while another is being proven: exit 1" rc_is 1 ready
-t "and it is the one named"             has "$T/ready.out" "reviewer codex: its CLI changed while the reviewers were being proven"
-stubs; echo "agy-stub 2" > "$STUB/agy.version"; echo 7 > "$STUB/agy.rc"
+fresh; REVIEWERS="codex,gemini" review --task "$T/task"
+fresh; echo "agy-stub 7" > "$STUB/agy.version"; echo "codex-stub 8" > "$STUB/agy.updates-codex"
+REVIEWERS="codex,gemini" t "a proven reviewer whose CLI changes while another is being proven: exit 2" rc_is 2 review --task "$T/task"
+t "and it is the one named"             has "$T/review.out" "reviewer codex: its CLI changed while the reviewers were being proven"
+fresh; git -C "$PROJ" switch -q work
+stubs; echo "codex-stub 9" > "$STUB/codex.version"; echo 7 > "$STUB/codex.rc"
 BASELINE_REVIEW_ATTEMPTS=1 t "a reviewer that cannot answer is a fault: exit 1" rc_is 1 ready
-t "and it is named too"                 has "$T/ready.out" "FIX      reviewer gemini:"
-t "with a log that is still there"      test -s "$(sed -n 's/^FIX      reviewer gemini:.* Log: //p' "$T/ready.out")"
-PROJ=$SOLO
-BASELINE_REVIEW_ATTEMPTS=1 t "a project that does not use that reviewer is still ready" ready
+t "and it is named too"                 has "$T/ready.out" "FIX      reviewer codex:"
+t "with a log that is still there"      test -s "$(sed -n 's/^FIX      reviewer codex:.* Log: //p' "$T/ready.out")"
+stubs; echo 7 > "$STUB/agy.rc"; rm -f "$PROVEN/gemini"
+BASELINE_REVIEW_ATTEMPTS=1 t "a reviewer nobody asked for that cannot answer does not stop work: exit 0" ready
+t "since it was not asked"              not test -e "$STUB/agy.n"
 stubs; PROJ=$TRUNK
 t "ready in a project with no block still passes" ready
 t "and says the project is not set up"  has "$T/ready.out" "NOT SET UP"
@@ -679,7 +701,7 @@ ln -s docs/instructions.md "$LINKED/AGENTS.md"; ln -s docs/instructions.md "$LIN
 git -C "$LINKED" add -A; git -C "$LINKED" commit -q -m "one instructions file, two links"; echo three >> "$LINKED/app.txt"
 PROJ=$LINKED; stubs
 t "a block reached through a tracked symlink is used by a review" review --task "$T/task" --base HEAD
-t "its reviewers line is honoured"      not test -e "$STUB/agy.prompt"
+t "and by Codex alone"                  not test -e "$STUB/agy.prompt"
 t "and its lessons reach the reviewer"  has "$STUB/codex.prompt" "Project-lesson-marker"
 PROJ=$PROJ_KEEP
 jq '.permissions.defaultMode = "default"' "$S" > "$T/settings.tmp" && cat "$T/settings.tmp" > "$S"
@@ -719,6 +741,18 @@ stubs; review
 PATH="$BIN:$SYS" "$BASELINE" update > "$T/update.out" 2>&1
 t "once the review has passed, the release is installed" at v4.0.6
 t "doctor names each reviewer's CLI"    sh -c 'PATH="$1:$2" "$3" doctor | grep -q "reviewer codex: codex-stub"' _ "$BIN" "$SYS" "$BASELINE"
+doctor() { ( cd "$PROJ" && PATH="${DOCTOR_PATH:-$BIN:$SYS}" BASELINE_REVIEW_ATTEMPTS=1 "$BASELINE" doctor "$@" ) > "$T/doctor.out" 2>&1; }
+stubs
+DOCTOR_PATH="$T/bin-codex:$SYS" t "doctor does not fail for a missing reviewer that is only asked for by name" doctor
+t "and says that is what it is"         has "$T/doctor.out" "note     reviewer gemini, which reviews only when asked for by name: the agy"
+stubs; echo 7 > "$STUB/agy.rc"
+t "nor does doctor --probe when that reviewer cannot answer" doctor --probe
+t "which it reports"                    has "$T/doctor.out" "note     reviewer gemini: its command exited 7"
+t "beside the reviewer that answers"    has "$T/doctor.out" "ok       reviewer codex: answers"
+stubs; echo 7 > "$STUB/codex.rc"
+t "doctor --probe fails when Codex cannot answer: exit 1" rc_is 1 doctor --probe
+t "and that one is a fault"             has "$T/doctor.out" "FIX      reviewer codex: its command exited 7"
+stubs; doctor --probe
 
 # --- the pull request's own reviewer -----------------------------------------------------------
 

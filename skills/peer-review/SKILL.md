@@ -1,6 +1,6 @@
 ---
 name: peer-review
-description: Have Codex, Gemini and any other configured reviewer review the current change, and keep fixing and re-reviewing until every one of them passes. Use before calling any behaviour-changing work done.
+description: Have Codex, and any other reviewer the owner asked for, review the current change, and keep fixing and re-reviewing until every one of them passes. Use before calling any behaviour-changing work done.
 argument-hint: [what the change is for]
 ---
 
@@ -31,6 +31,11 @@ lets it run outside the sandbox without a permission prompt.
 ~/.claude/baseline/bin/baseline review --task /full/path/to/task-file
 ```
 
+Codex reviews. Name who reviews only when the owner's request or the project's own instructions
+do: add `--reviewers codex,gemini` to that call for Gemini beside Codex, or `--reviewers gemini`
+for Gemini in Codex's place. Those reviewers hold for the whole review. Never add or leave out a
+reviewer on your own, one that cannot answer included.
+
 Later rounds drop `--task` and add `--disputes /full/path/to/file` when you dispute something.
 Run it as a background task and act when it finishes. Do not poll it. In a repository with no
 remote whose default branch is not `main` or `master`, add `--base <that branch>` to the first
@@ -57,7 +62,8 @@ The reviewers decide whether the change passes. For each finding:
 - **You believe it is wrong, or outside the task.** Do not change the code. Add a line
   `ID: your reason` to a disputes file. In the next round every reviewer rules on it, including
   the one who did not raise it. You count as one vote for "not an issue". It is dropped only when
-  a majority of all agents says so (two of three with two reviewers); otherwise it comes back
+  a majority of all agents says so (with Codex alone that takes its agreement; two of three
+  with two reviewers); otherwise it comes back
   `UPHELD`, and then you fix it. An upheld finding cannot be disputed again.
 - **A finding the majority dropped** was a reviewer's mistake. If the same kind was dropped
   before in this project, or plainly will come up again, add a lesson that starts with `Review:`
@@ -96,7 +102,8 @@ Then commit what was reviewed and check:
 
 Exit 0: the commit it names is exactly what the reviewers passed. Any other answer means the
 content changed after the pass, by a lesson line, a single edit or a staged leftover. Commit it
-and start a **new** review from step 2: with `--task` again, and with `--base` set to the base id
+and start a **new** review from step 2: with `--task` again, with `--reviewers` again where the
+review named them, and with `--base` set to the base id
 that `PASS` printed, so that the new review compares against the same point even though your
 branch has moved. On a layer of a `gh stack` stack leave `--base` out: its base is the layer
 below, as it is now. A closed review has no later rounds. Nothing is pushed or merged before
