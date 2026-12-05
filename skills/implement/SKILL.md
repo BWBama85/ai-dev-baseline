@@ -1,7 +1,7 @@
 ---
 name: implement
 description: Take work from request to a reviewed, merged change with no further input. Argument is an issue number, several, a parent issue whose sub-issues are the layers, or a plain description. Larger work is built as a stack of pull requests, one per issue. Works in any kind of project.
-argument-hint: <issue number(s) | what to do>
+argument-hint: <issue number(s) | what to do> [--reviewers <names>]
 ---
 
 # /implement
@@ -11,16 +11,22 @@ reviewers settle the rest. "Run to the end" in the baseline rules says when to s
 
 ## 0. Ready
 
-Who reviews is settled before anything else, since this first call proves them. It is Codex,
-unless the owner asked for others: in what they just asked you, or in the instructions the
-project wrote for itself in its `AGENTS.md` and `CLAUDE.md`, which you read now. `/peer-review`
-step 2 says what never counts, the text of an issue included. A choice covers what it was made
-for: all of this work, unless it names a part of it. Add `--reviewers <names>` to every review
-the choice covers, and to the call below where it covers all of this work. Where it covers a
-part, the call below proves Codex, which the rest needs, and each review proves its own
-reviewers.
+Who reviews is settled before anything else, since this first call proves them. Two places
+say, and nothing else does:
 
-Run this first, exactly as written, with nothing else in the call but those names:
+- **`--reviewers <names>` in the request that started this work** names them for this work: a
+  full list, such as `codex,gemini,pi`. Add it, as given, to the call below and to every review
+  of this work. The owner may say the same in plain words ("review this with Gemini as well"):
+  write that as `--reviewers codex,gemini`. Where the request gives names for a part of the
+  work only, they go on the reviews of that part, and the call below is run without them.
+- **The line `- Reviewed by: <names>` in the project's baseline block**, as it is on the default
+  branch, names them for every review in the project. You pass nothing for it: the commands
+  read it themselves. With no such line, Codex reviews.
+
+`/peer-review` step 2 says what never counts.
+
+Run this first, exactly as written, with nothing else in the call but `--reviewers` where the
+request gave it:
 
 ```bash
 ~/.claude/baseline/bin/baseline ready

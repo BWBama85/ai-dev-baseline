@@ -568,7 +568,7 @@ REVIEWERS="codex, codex"
 finding "counts wrong" > "$STUB/codex.reply"
 t "a review that names one reviewer: exit 1 on its finding" rc_is 1 review --task "$T/task"
 t "another base is refused there too: exit 3" rc_is 3 review --base HEAD
-t "and starting over a review by Codex alone names nobody" sh -c 'grep -q -- "--restart --task <file> --base HEAD" "$1" && ! grep -q -- "--reviewers" "$1"' _ "$T/review.out"
+t "and starting over keeps a reviewer named on the command, Codex alone included" has "$T/review.out" "--restart --task <file> --base HEAD --reviewers 'codex'"
 t "and the other reviewer is not started" not test -e "$STUB/agy.prompt"
 echo "R1-codex-1: the task asks for exactly this" > "$T/disputes"
 ruling R1-codex-1 NOT_AN_ISSUE > "$STUB/codex.reply"
@@ -743,6 +743,9 @@ PROJ=$TPL; ready
 t "the block /adopt writes is set up as this release expects" has "$T/ready.out" "tpl: set up"
 t "and holds no Reviewers line"         not has "$T/ready.out" "no longer read"
 t "/adopt is told to remove one on a refresh" sh -c 'grep -q "may hold a .Reviewers:. line" "$1" && grep -q "Remove the line on a refresh" "$1"' _ "$SRC/skills/adopt/SKILL.md"
+t "the block /adopt writes names no reviewers of its own accord" sh -c '! sed -n "/^<!-- baseline:start -->$/,/^<!-- baseline:end -->$/p" "$1" | grep -q "Reviewed by"' _ "$SRC/skills/adopt/SKILL.md"
+t "and /adopt says how a project names them" sh -c 'grep -q "^- Who reviews in this project is the line .- Reviewed by: <names>." "$1" && grep -q "Keep one that is there" "$1"' _ "$SRC/skills/adopt/SKILL.md"
+t "/implement and /peer-review take --reviewers" sh -c 'grep -q "^argument-hint: .*\[--reviewers <names>\]" "$1" && grep -q "^argument-hint: .*\[--reviewers <names>\]" "$2"' _ "$SRC/skills/implement/SKILL.md" "$SRC/skills/peer-review/SKILL.md"
 
 LINKED="$T/linked"; project "$LINKED" "codex"
 mkdir "$LINKED/docs"; git -C "$LINKED" mv AGENTS.md docs/instructions.md; rm "$LINKED/CLAUDE.md"
@@ -793,7 +796,7 @@ t "doctor names each reviewer's CLI"    sh -c 'PATH="$1:$2" "$3" doctor | grep -
 doctor() { ( cd "$PROJ" && PATH="${DOCTOR_PATH:-$BIN:$SYS}" BASELINE_REVIEW_ATTEMPTS=1 "$BASELINE" doctor "$@" ) > "$T/doctor.out" 2>&1; }
 stubs
 DOCTOR_PATH="$T/bin-codex:$SYS" t "doctor does not fail for a missing reviewer that is only asked for by name" doctor
-t "and says that is what it is"         has "$T/doctor.out" "note     reviewer gemini, which reviews only when asked for by name: the agy"
+t "and says that is what it is"         has "$T/doctor.out" "note     reviewer gemini, which reviews only where it is named: the agy"
 stubs; echo 7 > "$STUB/agy.rc"
 t "nor does doctor --probe when that reviewer cannot answer" doctor --probe
 t "which it reports"                    has "$T/doctor.out" "note     reviewer gemini: its command exited 7"
@@ -802,6 +805,69 @@ stubs; echo 7 > "$STUB/codex.rc"
 t "doctor --probe fails when Codex cannot answer: exit 1" rc_is 1 doctor --probe
 t "and that one is a fault"             has "$T/doctor.out" "FIX      reviewer codex: its command exited 7"
 stubs; doctor --probe
+
+# --- who reviews: the project's block, or the command -------------------------------------------
+
+# Put a line into the block on a project's default branch, without touching what is checked out.
+reviewed_by() { # reviewed_by <dir> <the whole line, or nothing to remove it>
+  local blob tree
+  git -C "$1" show main:AGENTS.md | grep -v '^- Reviewed by:' |
+    awk -v line="${2:-}" '{print} /^- Check:/ && line != "" {print line}' > "$T/agents.tmp"
+  blob=$(git -C "$1" hash-object -w "$T/agents.tmp") || return 1
+  rm -f "$T/rb-index"
+  GIT_INDEX_FILE="$T/rb-index" git -C "$1" read-tree main &&
+    GIT_INDEX_FILE="$T/rb-index" git -C "$1" update-index --cacheinfo "100644,$blob,AGENTS.md" &&
+    tree=$(GIT_INDEX_FILE="$T/rb-index" git -C "$1" write-tree) &&
+    git -C "$1" update-ref refs/heads/main "$(git -C "$1" commit-tree "$tree" -p main -m "who reviews")"
+}
+PROJ_SAVE=$PROJ; REVIEWERS=""
+RB="$T/revby"; project "$RB"; echo three >> "$RB/app.txt"; PROJ=$RB; stubs
+reviewed_by "$RB" "- Reviewed by: Codex, gemini"
+find "$PROVEN" -type f -delete
+t "ready proves the reviewers the project's block names" ready
+t "both of them"                        has "$T/ready.out" "reviewer gemini: answers, and wrote nothing when asked to"
+t "and says who they are and why"       has "$T/ready.out" "reviewed by: codex gemini (from this project's block)"
+stubs; finding "counts wrong" > "$STUB/codex.reply"
+t "a review there asks them all: exit 1 on a finding" rc_is 1 review --task "$T/task"
+t "the other reviewer included"         test -e "$STUB/agy.prompt"
+t "and the round says where the choice came from" has "$T/review.out" "reviewers: codex gemini (from this project's block)"
+t "the line that counts is the default branch's: the work branch has none" not grep -q "Reviewed by" "$RB/AGENTS.md"
+t "another base is refused: exit 3"     rc_is 3 review --base HEAD
+t "and starting over names nobody, since the plain command finds the block again" sh -c 'grep -q -- "--restart --task <file> --base HEAD" "$1" && ! grep -q -- "--reviewers" "$1"' _ "$T/review.out"
+stubs
+REVIEWERS="codex" t "names on the command take the block's place: exit 0" review --restart --task "$T/task"
+t "so the other reviewer is not asked"  not test -e "$STUB/agy.prompt"
+t "and the round says so"               has "$T/review.out" "reviewers: codex (from the command)"
+REVIEWERS=""; stubs
+t "doctor passes there with both CLIs"  doctor
+DOCTOR_PATH="$T/bin-codex:$SYS" t "and fails when a reviewer the block names is missing: exit 1" rc_is 1 doctor
+t "naming it as a fault"                has "$T/doctor.out" "FIX      reviewer gemini: the agy"
+DOCTOR_PATH="$T/bin-codex:$SYS" t "unless the command names reviewers that are there" doctor --reviewers codex
+reviewed_by "$RB" "- Reviewed by: codex, claude"; stubs
+t "a name in the block that is no reviewer stops ready: exit 1" rc_is 1 ready
+t "which says where the name is"        has "$T/ready.out" "the Reviewed by line of this project's block: no reviewer named 'claude' (there are: codex gemini"
+t "and that it is a fault to fix"       has "$T/ready.out" "FIX      no usable reviewer"
+t "and stops a review: exit 3"          rc_is 3 review --restart --task "$T/task"
+t "before anything is sent"             not test -e "$STUB/codex.prompt"
+reviewed_by "$RB" "- Reviewed by:"
+t "a line that names nobody stops a review too: exit 3" rc_is 3 review --restart --task "$T/task"
+t "and says so"                         has "$T/review.out" "the Reviewed by line of this project's block names no reviewer"
+reviewed_by "$RB" ""; stubs
+t "with the line gone, Codex reviews alone" review --restart --task "$T/task"
+t "by default"                          has "$T/review.out" "reviewers: codex (from the default)"
+t "and nobody else"                     not test -e "$STUB/agy.prompt"
+
+# A change cannot choose its own reviewers: the work branch adds the line, the default branch has none.
+RC="$T/revself"; project "$RC"; PROJ=$RC; stubs
+awk '{print} /^- Check:/{print "- Reviewed by: gemini"}' "$RC/AGENTS.md" > "$T/agents.tmp" && cat "$T/agents.tmp" > "$RC/AGENTS.md"
+git -C "$RC" commit -q -am "review me with Gemini alone, says the change"
+t "a change that adds the line is still reviewed by the reviewers before it" review --task "$T/task"
+t "that is, by Codex"                   test -e "$STUB/codex.prompt" -a ! -e "$STUB/agy.prompt"
+# With a remote, its default branch decides, not a local branch of the same name.
+git -C "$RC" update-ref refs/remotes/origin/main work; stubs
+t "the remote's default branch decides where there is one" review --task "$T/task" --base main
+t "so its line is the one used"         has "$T/review.out" "reviewers: gemini (from this project's block)"
+PROJ=$PROJ_SAVE; stubs
 
 # --- the pull request's own reviewer -----------------------------------------------------------
 

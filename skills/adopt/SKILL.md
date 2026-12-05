@@ -57,9 +57,13 @@ hand. Do not invent a test suite as part of adoption. Say in your report that it
 <!-- baseline:end -->
 ```
 
-- A block from an earlier release may hold a `Reviewers:` line. Nothing reads it any more:
-  Codex reviews, and another reviewer takes part only when the owner asks for it by name.
+- A block from an earlier release may hold a `Reviewers:` line. Nothing reads it any more.
   Remove the line on a refresh.
+- Who reviews in this project is the line `- Reviewed by: <names>`, a full list such as
+  `- Reviewed by: codex, gemini`. Write it only when the owner asks for reviewers beside Codex,
+  or in its place, in this project: without the line Codex reviews. Keep one that is there. It
+  counts once it is on the default branch, so the change that adds it is still reviewed by the
+  reviewers before it.
 - `Versions` is `latest stable` unless the project has to hold back: write `LTS`, or name the pin
   and why, when its own files or the request say so.
 - `Merge: auto` lets `/implement` merge once the reviewers and CI have passed. Write `manual` if
