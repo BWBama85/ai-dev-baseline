@@ -704,6 +704,15 @@ t "having proven it"                    test -s "$PROVEN/gemini"
 t "with Codex never asked"              not test -e "$STUB/codex.prompt"
 t "and the round says who reviewed"     has "$T/review.out" "reviewers: gemini"
 t "ready refuses an argument it does not know: exit 3" rc_is 3 ready --reviewer gemini
+# Gemini fails once in that review: what the review says to run must not stop on Codex.
+fresh; echo 7 > "$STUB/codex.rc"; rm -f "$PROVEN/codex"; echo "this is not json" > "$STUB/agy.reply"
+REVIEWERS="gemini" BASELINE_REVIEW_ATTEMPTS=1 t "that reviewer failing to answer: exit 2" rc_is 2 review --task "$T/task"
+t "the diagnosis it names is for that reviewer" has "$T/review.out" "baseline doctor --probe --reviewers 'gemini' names it"
+echo "$PASS" > "$STUB/agy.reply"
+t "which passes once it answers, with Codex still unable to" sh -c 'cd "$1" && PATH="$2" BASELINE_REVIEW_ATTEMPTS=1 "$3" doctor --probe --reviewers gemini > "$4" 2>&1' _ "$PROJ" "$BIN:$SYS" "$BASELINE" "$T/doctor.out"
+t "and reports Codex as a note"         has "$T/doctor.out" "note     reviewer codex: its command exited 7"
+t "where doctor with no names fails on Codex: exit 1" rc_is 1 sh -c 'cd "$1" && PATH="$2" BASELINE_REVIEW_ATTEMPTS=1 "$3" doctor --probe' _ "$PROJ" "$BIN:$SYS" "$BASELINE"
+t "doctor refuses an argument it does not know: exit 3" rc_is 3 sh -c 'PATH="$1" "$2" doctor --prob' _ "$BIN:$SYS" "$BASELINE"
 jq '.permissions.defaultMode = "default"' "$S" > "$T/settings.tmp" && cat "$T/settings.tmp" > "$S"
 BASELINE_REVIEW_ATTEMPTS=1 t "a fault of another kind still stops it: exit 1" rc_is 1 ready --reviewers Gemini
 again=$(sed -n 's/^NOT READY: .*then run baseline ready\(.*\) again$/\1/p' "$T/ready.out")
@@ -723,6 +732,17 @@ git -C "$SOLO" rm -q -f CLAUDE.md; ready
 t "and so does a block with no CLAUDE.md at all" has "$T/ready.out" "NOT SET UP as this release expects"
 ln -s AGENTS.md "$SOLO/CLAUDE.md"; ready
 t "a CLAUDE.md that is a link to AGENTS.md is set up" has "$T/ready.out" "solo: set up"
+
+OLDHOME="$T/oldhome"; project "$OLDHOME" "codex, gemini"; git -C "$OLDHOME" mv -f AGENTS.md CLAUDE.md; PROJ=$OLDHOME; ready
+t "a block still in CLAUDE.md needs a refresh" has "$T/ready.out" "the block belongs in AGENTS.md"
+t "and is told too that its Reviewers line is no longer read" has "$T/ready.out" "oldhome: the Reviewers line of its block is no longer read"
+# The block /adopt writes, taken from the skill itself.
+TPL="$T/tpl"; project "$TPL"
+{ echo '# Project'; sed -n '/^<!-- baseline:start -->$/,/^<!-- baseline:end -->$/p' "$SRC/skills/adopt/SKILL.md"; } > "$TPL/AGENTS.md"
+PROJ=$TPL; ready
+t "the block /adopt writes is set up as this release expects" has "$T/ready.out" "tpl: set up"
+t "and holds no Reviewers line"         not has "$T/ready.out" "no longer read"
+t "/adopt is told to remove one on a refresh" sh -c 'grep -q "may hold a .Reviewers:. line" "$1" && grep -q "Remove the line on a refresh" "$1"' _ "$SRC/skills/adopt/SKILL.md"
 
 LINKED="$T/linked"; project "$LINKED" "codex"
 mkdir "$LINKED/docs"; git -C "$LINKED" mv AGENTS.md docs/instructions.md; rm "$LINKED/CLAUDE.md"

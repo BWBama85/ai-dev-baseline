@@ -49,8 +49,10 @@ round.
 - **Exit 1, `FAIL`**: findings, each with an id such as `R1-codex-2`. Go to step 3.
 - **Exit 2, `FAIL`**: a reviewer could not answer even after three attempts, and nothing was
   recorded. This is a fault to fix, not a result. Run `~/.claude/baseline/bin/baseline doctor
-  --probe`, do what it names, and run the same review command again. Only a cause you cannot act
-  on (signing in to an account, an exhausted quota) goes to the owner, with the exact command.
+  --probe`, with the same `--reviewers <names>` where this review has them, so that only its own
+  reviewers count. Do what each `FIX` line names, and run the same review command again. Only a
+  cause you cannot act on (signing in to an account, an exhausted quota) goes to the owner, with
+  the exact command.
 
 ## 3. Handle the findings, and learn as you go
 

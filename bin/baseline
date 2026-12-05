@@ -30,8 +30,9 @@
 #       Reply to a review thread on a pull request and mark it resolved.
 #   baseline update     Move this install to the newest release tag. Fast-forward only.
 #                       Exit 0 current or updated · 3 skipped or deferred (reason given) · 4 failed.
-#   baseline doctor [--probe]   Report on the install and the reviewers. --probe asks each one
-#                               whose CLI is installed. Only Codex can make it fail.
+#   baseline doctor [--probe] [--reviewers <names>]
+#       Report on the install and the reviewers. --probe asks each one whose CLI is installed.
+#       Only Codex can make it fail, or with --reviewers only the reviewers named.
 #   baseline version
 #
 # Runs on bash 3.2 and later, and needs jq. The file is all functions and ends in
@@ -644,7 +645,7 @@ cmd_review() {
   if [ -n "$bad" ]; then
     for r in $bad; do printf '\n== %s could not answer, after every attempt: %s\n   log: %s\n' "$r" "$(cat "$R/$r.why")" "$R/$r/log"; done
     printf '\n== result: FAIL. A reviewer could not answer, so nothing was recorded.\n'
-    printf '   Fix the cause (baseline doctor --probe names it), then run the same command again.\n'
+    printf '   Fix the cause (baseline doctor --probe%s names it), then run the same command again.\n' "$(naming "$names")"
     return 2
   fi
 
@@ -946,13 +947,14 @@ project_line() {
     done
     if [ -z "$missing" ]; then echo "ok       project $top: set up"
     else echo "note     project $top: NOT SET UP as this release expects (its block has no line for: ${missing#, }). Do the /adopt steps, as a refresh, before any other work here."; fi
-    ! ( cd "$top" && project_block ) | grep -q '^- Reviewers:' ||
-      echo "note     project $top: the Reviewers line of its block is no longer read. Codex reviews, and another reviewer only when the owner asks for it by name. /adopt removes the line at its next refresh."
   elif ( cd "$top" && project_block > /dev/null ); then
     echo "note     project $top: NOT SET UP as this release expects (the block belongs in AGENTS.md, imported by CLAUDE.md). Do the /adopt steps, as a refresh, before any other work here."
   else
     echo "note     project $top: NOT SET UP. Do the /adopt steps before any other work here."
   fi
+  # Wherever the block is: an earlier release wrote this line into every project.
+  ! ( cd "$top" && project_block 2>/dev/null ) | grep -q '^- Reviewers:' ||
+    echo "note     project $top: the Reviewers line of its block is no longer read. Codex reviews, and another reviewer only when the owner asks for it by name. /adopt removes the line at its next refresh."
   if [ -e "$top/agents.toml" ] || [ -d "$top/.ai-dev-baseline" ]; then
     echo "note     project $top: baseline v3 files are present. /adopt removes them."
   fi
@@ -1012,22 +1014,37 @@ cmd_ready() {
 }
 
 cmd_doctor() {
-  local bad=0 r others=""
+  local bad=0 r others="" probe=0 need=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --probe) probe=1; shift ;;
+      --reviewers) [ $# -ge 2 ] || die "--reviewers needs the names"; need=$(reviewers_named "$2") || exit 3; shift 2 ;;
+      *) die "doctor: unknown argument '$1'" ;;
+    esac
+  done
   printf 'baseline %s at %s\n' "$(version)" "$ROOT"
   "$ROOT/install.sh" --check || bad=1
-  case " $(all_reviewers)" in *" $REVIEWER "*) ;; *) echo "FIX      no reviewer is installed: $ROOT/reviewers holds no executable adapter named $REVIEWER"; bad=1 ;; esac
-  # Only the reviewer a review has by default can fail this. Another one is asked for by name,
-  # and the review that names it says what is wrong with it.
+  # Only the reviewers a review would use can fail this: Codex, or the ones named here as they
+  # were for the review. Any other is reported, and the review that names it says what is wrong.
+  if [ -z "$need" ]; then
+    case " $(all_reviewers)" in *" $REVIEWER "*) need=$REVIEWER ;;
+      *) echo "FIX      no reviewer is installed: $ROOT/reviewers holds no executable adapter named $REVIEWER"; bad=1 ;; esac
+  fi
   for r in $(all_reviewers); do
     if "$ROOT/reviewers/$r" --version > /dev/null 2>&1; then
       echo "ok       reviewer $r: $("$ROOT/reviewers/$r" --version 2>&1 | head -n 1)"
-      [ "$r" = "$REVIEWER" ] || others="$others $r"
-    elif [ "$r" = "$REVIEWER" ]; then echo "FIX      reviewer $r: $("$ROOT/reviewers/$r" --version 2>&1 | head -n 1)"; bad=1
-    else echo "note     reviewer $r, which reviews only when asked for by name: $("$ROOT/reviewers/$r" --version 2>&1 | head -n 1)"; fi
+      case " $need " in *" $r "*) ;; *) others="$others $r" ;; esac
+    else
+      case " $need " in
+        *" $r "*) echo "FIX      reviewer $r: $("$ROOT/reviewers/$r" --version 2>&1 | head -n 1)"; bad=1 ;;
+        *) echo "note     reviewer $r, which reviews only when asked for by name: $("$ROOT/reviewers/$r" --version 2>&1 | head -n 1)" ;;
+      esac
+    fi
   done
-  if [ "${1:-}" = "--probe" ]; then
-    case " $(all_reviewers)" in *" $REVIEWER "*) probe_all "$REVIEWER" || bad=1 ;; esac
+  if [ "$probe" -eq 1 ]; then
     # shellcheck disable=SC2086  # one word per reviewer
+    [ -z "$need" ] || probe_all $need || bad=1
+    # shellcheck disable=SC2086
     [ -z "$others" ] || probe_all $others | sed 's/^FIX      reviewer /note     reviewer /'
   fi
   mode_line || bad=1
@@ -1047,7 +1064,7 @@ main() {
     update)  cmd_update ;;
     doctor)  cmd_doctor "$@" ;;
     version|--version) version ;;
-    help|-h|--help) sed -n '2,36p' "$ROOT/bin/baseline" | sed 's/^# \{0,1\}//' ;;
+    help|-h|--help) sed -n '2,37p' "$ROOT/bin/baseline" | sed 's/^# \{0,1\}//' ;;
     *) die "unknown command '$cmd' (try: baseline help)" ;;
   esac
 }
