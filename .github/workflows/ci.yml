@@ -21,6 +21,6 @@ jobs:
       - name: Install shellcheck
         run: command -v shellcheck || sudo apt-get install -y shellcheck
       - name: Lint
-        run: shellcheck --severity=warning install.sh uninstall.sh bin/baseline bin/watch-releases hooks/session-start.sh reviewers/codex reviewers/gemini test.sh
+        run: shellcheck --severity=warning install.sh uninstall.sh bin/baseline bin/watch-releases hooks/session-start.sh reviewers/codex reviewers/gemini reviewers/pi test.sh
       - name: Test
         run: ./test.sh

@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Pi as a reviewer, on a model reached through OpenRouter.
+#   pi <prompt-file> <schema-file> <reply-file> <view-dir>       exit 0 with the reply JSON in <reply-file>
+#   pi --version                                                 its CLI's version, or how to install it
+# It cannot change anything: it is started with its four read tools and no others, and without
+# extensions, MCP servers, skills, prompt templates, instruction files or a saved session. Pi has
+# no sandbox of its own, so that list of tools is what holds. The settings a reviewed project
+# keeps for Pi, which could add tools, are not loaded (--no-approve).
+# Both parts of its system prompt are given here. Left out, Pi takes either from the owner's own
+# SYSTEM.md or APPEND_SYSTEM.md, which would then go to the model's host and steer the review.
+# They are given as files in this reviewer's own directory, by full path: Pi reads such an
+# argument as a file when one of that name exists, and it runs among the project's files.
+# Nothing holds Pi to the reply schema, so the schema is put to it with the prompt, and the reply
+# is checked like any reviewer's.
+MODEL=openrouter/moonshotai/kimi-k3.1-pro   # the model that reviews, as provider/model: change it here
+provider=${MODEL%%/*}
+command -v pi >/dev/null 2>&1 || { echo "the pi CLI is not on PATH. Install it (npm install -g @earendil-works/pi-coding-agent) and sign in (pi auth login $provider)."; exit 127; }
+[ "${1:-}" != "--version" ] || exec pi --version
+# Pi says whether it can use its credentials, and why not, on its standard output. Anything else
+# it prints goes to this reviewer's log. No credential is asked for or shown.
+auth=$(pi auth check --provider "$provider" --json)
+case "$(printf '%s\n' "$auth" | jq -r '.status' 2>/dev/null)" in
+  ready) ;;
+  not_ready) echo "pi is not signed in to $provider. Run: pi auth login $provider" >&2; exit 1 ;;
+  *) echo "pi cannot use its credentials for $provider. Its own check (pi auth check --provider $provider --json) says: $auth" >&2; exit 1 ;;
+esac
+own=$(cd "$(dirname "$3")" && pwd -P) || exit 1
+printf 'You review a change to a software project. Your tools read files and do nothing else. Do what the message asks.\n' > "$own/system.md" || exit 1
+printf 'Reply only in the form the message asks for.\n' > "$own/append.md" || exit 1
+cd "$4" || exit 1
+{ cat "$1"
+  printf '\n\n## The shape of your reply\n\nReply with the JSON object alone: no code fence, and no text before or after it. It has to be valid against this JSON schema:\n\n'
+  cat "$2"; } |
+  pi --print --no-session --no-approve -ne --no-mcp -ns -np -nc --tools read,grep,find,ls --model "$MODEL" \
+     --system-prompt "$own/system.md" --append-system-prompt "$own/append.md" > "$3"

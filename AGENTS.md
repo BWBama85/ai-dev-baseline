@@ -31,10 +31,10 @@ machine and every project uses. README.md says what it does for a user.
 | `rules/lessons.md` | Lessons that hold in every project; loaded by Claude and shown to reviewers |
 | `skills/<name>/SKILL.md` | `/plan`, `/implement`, `/peer-review`, `/adopt`, `/release` |
 | `prompts/review.md`, `prompts/reply.schema.json` | What a reviewer is told, and the shape of its reply |
-| `reviewers/<name>` | One adapter per reviewer: `codex`, which reviews unless others are named, and `gemini`, which reviews where it is named |
+| `reviewers/<name>` | One adapter per reviewer: `codex`, which reviews unless others are named, and `gemini` and `pi`, which review where they are named |
 | `bin/baseline` | `ready`, `review`, `approved`, `pr`, `answer`, `update`, `doctor` |
 | `hooks/session-start.sh` | Calls `baseline update`, throttled |
-| `bin/watch-releases`, `.github/workflows/watch.yml` | Once a day, lists new releases of the three CLIs in one issue |
+| `bin/watch-releases`, `.github/workflows/watch.yml` | Once a day, lists new releases of the four CLIs in one issue |
 | `install.sh`, `uninstall.sh` | Links and settings entries, and their removal |
 | `test.sh` | Every test |
 
@@ -58,7 +58,7 @@ An issue titled `lesson: ...` is a lesson some project found that holds everywhe
 <!-- baseline:start -->
 ## Baseline
 
-- Check: `./test.sh && shellcheck --severity=warning install.sh uninstall.sh bin/baseline bin/watch-releases hooks/session-start.sh reviewers/codex reviewers/gemini test.sh`
+- Check: `./test.sh && shellcheck --severity=warning install.sh uninstall.sh bin/baseline bin/watch-releases hooks/session-start.sh reviewers/codex reviewers/gemini reviewers/pi test.sh`
 - Versions: latest stable
 - Merge: auto
 - PR review: codex
@@ -75,6 +75,8 @@ An issue titled `lesson: ...` is a lesson some project found that holds everywhe
 - A reviewer CLI can update itself between two runs on the same day. Behaviour that matters is proven by `baseline ready`, not remembered.
 - A reviewer's files and the copy it reads live outside the repository and apart from the other reviewers': its CLI loads instruction files from the directories above it, and can read what sits beside its prompt.
 - A claim about Claude Code or a reviewer CLI ("a trailing ` *` matches the bare command") is settled by a headless probe, not by argument.
+- For `pi`, the list of tools it is started with is the whole of its containment: it has no sandbox, and without `--tools` it writes when asked. `--no-approve` keeps a reviewed project's own `.pi` settings, which can add tools, from loading. `-nc` does not cover the owner's `SYSTEM.md` and `APPEND_SYSTEM.md`: each reaches the model unless its own option (`--system-prompt`, `--append-system-prompt`) is given, and given as a full path to a file of the adapter's: Pi reads the argument as a file when the directory it runs in has one of that name.
+- A skill points to a command's own output for what to do after a failure. It does not restate that output: three rounds of #690 each found a detail a restatement got wrong.
 - Read-only means every tool, not the filesystem alone: a reviewer CLI started with the owner's config carries connectors that write to outside services. Ask it for its tool list when its launch flags change.
 - Review: do not flag a setup or a sequence nobody has: a remote not named `origin`, a default branch that is neither `main` nor `master`, a git directory that turns read-only in the middle of a run, another person pushing to or rearranging a stack between two commands, a rebase backwards, a run killed between two of its own commands. A finding needs a way to reach the failure from the documented workflow.
 <!-- baseline:end -->

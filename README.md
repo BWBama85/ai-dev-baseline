@@ -4,7 +4,7 @@ One development workflow for every project on your machine: **Claude builds, Cod
 whether it passes, and what the review teaches is kept.** You start the work. It runs to
 the end without asking you anything.
 
-It is deliberately small: one page of rules, five skills, one script, two reviewer adapters and
+It is deliberately small: one page of rules, five skills, one script, three reviewer adapters and
 one hook.
 
 ## The loop
@@ -70,14 +70,17 @@ mode as the default permission mode, and `baseline ready` refuses to start work 
 What a reviewer is sent is the patch and a copy of the tracked files, placed outside the project.
 Untracked and ignored files are never sent. The baseline does not fence a reviewer's CLI off from
 the rest of your disk, any more than it does Claude's: Codex runs in its own read-only sandbox,
-without your apps, plugins or MCP servers, and Gemini runs with its shell, file-writing and MCP
-tools denied. Neither can change anything, here or in a connected service, but both can read what
-your account can read.
+without your apps, plugins or MCP servers, Gemini runs with its shell, file-writing and MCP
+tools denied, and Pi runs with its four read tools and nothing else. None of them can change
+anything, here or in a connected service, but each can read what your account can read. What Pi
+is sent goes to the host that serves its model for your OpenRouter account.
 
 ## Install
 
-You need Claude Code, `git`, `jq`, and the `codex` CLI signed in. `agy` (the Antigravity CLI,
-which is how Gemini is reached) is needed only when you ask for Gemini. Works on macOS and Linux
+You need Claude Code, `git`, `jq`, and the `codex` CLI signed in. Two more reviewers are there
+for when you name them, and each needs its CLI only then: `agy` (the Antigravity CLI, which is
+how Gemini is reached), and `pi` signed in to OpenRouter, which reviews with Kimi K3.1 Pro and
+is billed per token on your OpenRouter key. Works on macOS and Linux
 (WSL included), with any bash from 3.2.
 
 ```bash
@@ -224,7 +227,7 @@ anything outdated, deprecated or superseded.
 - **Shared with every project.** A lesson that holds everywhere is filed as an issue on this
   repository, lands in `rules/lessons.md`, and reaches every project with the next release.
 - **Kept short.** Twenty lines per list. A lesson is merged, or deleted once a check enforces it.
-- **From the tools moving on.** Claude Code, Codex and Antigravity ship new versions most weeks.
+- **From the tools moving on.** Claude Code, Codex, Antigravity and Pi ship new versions most weeks.
   Once a day a scheduled workflow in this repository (`.github/workflows/watch.yml`) reads each
   one's newest stable release and lists the new ones in a single GitHub issue, "Agent CLI
   releases to review", saying what in the baseline depends on each. `/implement <that issue>`
