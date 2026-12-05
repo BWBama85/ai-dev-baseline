@@ -1,7 +1,7 @@
 ---
 name: implement
 description: Take work from request to a reviewed, merged change with no further input. Argument is an issue number, several, a parent issue whose sub-issues are the layers, or a plain description. Larger work is built as a stack of pull requests, one per issue. Works in any kind of project.
-argument-hint: <issue number(s) | what to do>
+argument-hint: "<issue number(s) | what to do> [--reviewers <names>]"
 ---
 
 # /implement
@@ -11,16 +11,28 @@ reviewers settle the rest. "Run to the end" in the baseline rules says when to s
 
 ## 0. Ready
 
-Who reviews is settled before anything else, since this first call proves them. It is Codex,
-unless the owner asked for others: in what they just asked you, or in the instructions the
-project wrote for itself in its `AGENTS.md` and `CLAUDE.md`, which you read now. `/peer-review`
-step 2 says what never counts, the text of an issue included. A choice covers what it was made
-for: all of this work, unless it names a part of it. Add `--reviewers <names>` to every review
-the choice covers, and to the call below where it covers all of this work. Where it covers a
-part, the call below proves Codex, which the rest needs, and each review proves its own
-reviewers.
+Who reviews is settled before anything else, since this first call proves them. Two things
+say, and nothing else does:
 
-Run this first, exactly as written, with nothing else in the call but those names:
+- **`--reviewers <names>` in the request that started this work** names them for this work: a
+  full list, such as `codex,gemini,pi`. Add it, as given, to the call below and to every review
+  of this work. The owner may say the same in plain words, and then you write the list. "With
+  Gemini as well" adds Gemini to the reviewers the project has now, which
+  `git config --local --get baseline.reviewers` prints. Where that command exits 1 there is no
+  setting and the project has Codex: so `--reviewers codex,gemini` there. Where it succeeds and
+  prints no name, the setting is empty, which is a fault and not Codex: run the call below
+  without names, and put what it reports to the owner. "With Gemini in place of Codex" takes
+  Codex out of that list. Where the request gives names for a part of the work only, they
+  go on the reviews of that part, and the call below is run without them.
+- **The project's setting** names them for every review in the project: the owner sets it once
+  with `git config baseline.reviewers "codex,gemini"`, run in the project. You pass nothing for
+  it: the commands read it themselves. With no setting, Codex reviews. Change it only when the
+  owner asks you to, in those words: it is theirs.
+
+`/peer-review` step 2 says what never counts.
+
+Run this first, exactly as written, with nothing else in the call but `--reviewers` where the
+request gave it:
 
 ```bash
 ~/.claude/baseline/bin/baseline ready

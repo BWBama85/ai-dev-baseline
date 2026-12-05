@@ -15,6 +15,8 @@ export HOME="$T/home dir" TMPDIR="$T/tmp"
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid
 export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
 export GIT_CONFIG_NOSYSTEM=1
+# The caller's own git settings are neither read nor written, wherever they are kept.
+export GIT_CONFIG_GLOBAL="$T/gitconfig"
 # A caller's GIT_DIR or GIT_INDEX_FILE would aim the fixture commands at the caller's repository.
 # shellcheck disable=SC2046
 unset $(git rev-parse --local-env-vars)
@@ -568,7 +570,7 @@ REVIEWERS="codex, codex"
 finding "counts wrong" > "$STUB/codex.reply"
 t "a review that names one reviewer: exit 1 on its finding" rc_is 1 review --task "$T/task"
 t "another base is refused there too: exit 3" rc_is 3 review --base HEAD
-t "and starting over a review by Codex alone names nobody" sh -c 'grep -q -- "--restart --task <file> --base HEAD" "$1" && ! grep -q -- "--reviewers" "$1"' _ "$T/review.out"
+t "and starting over keeps a reviewer named on the command, Codex alone included" has "$T/review.out" "--restart --task <file> --base HEAD --reviewers 'codex'"
 t "and the other reviewer is not started" not test -e "$STUB/agy.prompt"
 echo "R1-codex-1: the task asks for exactly this" > "$T/disputes"
 ruling R1-codex-1 NOT_AN_ISSUE > "$STUB/codex.reply"
@@ -707,7 +709,7 @@ t "ready refuses an argument it does not know: exit 3" rc_is 3 ready --reviewer 
 # Gemini fails once in that review: what the review says to run must not stop on Codex.
 fresh; echo 7 > "$STUB/codex.rc"; rm -f "$PROVEN/codex"; echo "this is not json" > "$STUB/agy.reply"
 REVIEWERS="gemini" BASELINE_REVIEW_ATTEMPTS=1 t "that reviewer failing to answer: exit 2" rc_is 2 review --task "$T/task"
-t "the diagnosis it names is for that reviewer" has "$T/review.out" "baseline doctor --probe --reviewers 'gemini' names it"
+t "the diagnosis it names is for that reviewer" has "$T/review.out" "(~/.claude/baseline/bin/baseline doctor --probe --reviewers 'gemini' names it)"
 echo "$PASS" > "$STUB/agy.reply"
 t "which passes once it answers, with Codex still unable to" sh -c 'cd "$1" && PATH="$2" BASELINE_REVIEW_ATTEMPTS=1 "$3" doctor --probe --reviewers gemini > "$4" 2>&1' _ "$PROJ" "$BIN:$SYS" "$BASELINE" "$T/doctor.out"
 t "and reports Codex as a note"         has "$T/doctor.out" "note     reviewer codex: its command exited 7"
@@ -715,7 +717,7 @@ t "where doctor with no names fails on Codex: exit 1" rc_is 1 sh -c 'cd "$1" && 
 t "doctor refuses an argument it does not know: exit 3" rc_is 3 sh -c 'PATH="$1" "$2" doctor --prob' _ "$BIN:$SYS" "$BASELINE"
 jq '.permissions.defaultMode = "default"' "$S" > "$T/settings.tmp" && cat "$T/settings.tmp" > "$S"
 BASELINE_REVIEW_ATTEMPTS=1 t "a fault of another kind still stops it: exit 1" rc_is 1 ready --reviewers Gemini
-again=$(sed -n 's/^NOT READY: .*then run baseline ready\(.*\) again$/\1/p' "$T/ready.out")
+again=$(sed -n 's/^NOT READY: .*then run ~\/\.claude\/baseline\/bin\/baseline ready\(.*\) again$/\1/p' "$T/ready.out")
 jq '.permissions.defaultMode = "auto"' "$S" > "$T/settings.tmp" && cat "$T/settings.tmp" > "$S"
 t "the command it says to run again names that reviewer" test "$again" = " --reviewers 'gemini'"
 BASELINE_REVIEW_ATTEMPTS=1 t "and run as printed, it is ready" eval "ready $again"
@@ -743,6 +745,8 @@ PROJ=$TPL; ready
 t "the block /adopt writes is set up as this release expects" has "$T/ready.out" "tpl: set up"
 t "and holds no Reviewers line"         not has "$T/ready.out" "no longer read"
 t "/adopt is told to remove one on a refresh" sh -c 'grep -q "may hold a .Reviewers:. line" "$1" && grep -q "Remove the line on a refresh" "$1"' _ "$SRC/skills/adopt/SKILL.md"
+t "/implement takes --reviewers, in a header that is one quoted string" grep -qxF 'argument-hint: "<issue number(s) | what to do> [--reviewers <names>]"' "$SRC/skills/implement/SKILL.md"
+t "and so does /peer-review"            grep -qxF 'argument-hint: "[what the change is for] [--reviewers <names>]"' "$SRC/skills/peer-review/SKILL.md"
 
 LINKED="$T/linked"; project "$LINKED" "codex"
 mkdir "$LINKED/docs"; git -C "$LINKED" mv AGENTS.md docs/instructions.md; rm "$LINKED/CLAUDE.md"
@@ -793,7 +797,7 @@ t "doctor names each reviewer's CLI"    sh -c 'PATH="$1:$2" "$3" doctor | grep -
 doctor() { ( cd "$PROJ" && PATH="${DOCTOR_PATH:-$BIN:$SYS}" BASELINE_REVIEW_ATTEMPTS=1 "$BASELINE" doctor "$@" ) > "$T/doctor.out" 2>&1; }
 stubs
 DOCTOR_PATH="$T/bin-codex:$SYS" t "doctor does not fail for a missing reviewer that is only asked for by name" doctor
-t "and says that is what it is"         has "$T/doctor.out" "note     reviewer gemini, which reviews only when asked for by name: the agy"
+t "and says that is what it is"         has "$T/doctor.out" "note     reviewer gemini, which reviews only where it is named: the agy"
 stubs; echo 7 > "$STUB/agy.rc"
 t "nor does doctor --probe when that reviewer cannot answer" doctor --probe
 t "which it reports"                    has "$T/doctor.out" "note     reviewer gemini: its command exited 7"
@@ -802,6 +806,105 @@ stubs; echo 7 > "$STUB/codex.rc"
 t "doctor --probe fails when Codex cannot answer: exit 1" rc_is 1 doctor --probe
 t "and that one is a fault"             has "$T/doctor.out" "FIX      reviewer codex: its command exited 7"
 stubs; doctor --probe
+
+# --- who reviews: the project's setting, or the command ----------------------------------------
+
+PROJ_SAVE=$PROJ; REVIEWERS=""
+RB="$T/revby"; project "$RB"; echo three >> "$RB/app.txt"; PROJ=$RB; stubs
+git -C "$RB" config baseline.reviewers "Codex, gemini"
+find "$PROVEN" -type f -delete
+t "ready proves the reviewers set for the project" ready
+t "both of them"                        has "$T/ready.out" "reviewer gemini: answers, and wrote nothing when asked to"
+t "and says who they are and why"       has "$T/ready.out" "reviewed by: codex gemini (from this project's setting)"
+stubs; finding "counts wrong" > "$STUB/codex.reply"
+t "a review there asks them all: exit 1 on a finding" rc_is 1 review --task "$T/task"
+t "the other reviewer included"         test -e "$STUB/agy.prompt"
+t "and the round says where the choice came from" has "$T/review.out" "reviewers: codex gemini (from this project's setting)"
+t "another base is refused: exit 3"     rc_is 3 review --base HEAD
+t "and starting over names nobody, since the plain command finds the setting again" sh -c 'grep -q -- "--restart --task <file> --base HEAD" "$1" && ! grep -q -- "--reviewers" "$1"' _ "$T/review.out"
+git -C "$RB" config baseline.reviewers "codex"; stubs
+t "a review in progress keeps the reviewers it began with, whatever the setting becomes" review
+t "so the other one is still asked"     test -e "$STUB/agy.prompt"
+# A first round that reached the reviewers and failed: asked again, it is asked of the same ones.
+git -C "$RB" config baseline.reviewers "codex,gemini"; stubs; echo 7 > "$STUB/agy.rc"
+BASELINE_REVIEW_ATTEMPTS=1 t "a first round in which one reviewer cannot answer: exit 2" rc_is 2 review --restart --task "$T/task"
+t "and it says how to have others review" has "$T/review.out" "To have others review, start over: --restart --task <file>"
+t "and to run it again without --restart" has "$T/review.out" "then run the same command again, without --restart if it had it"
+git -C "$RB" config baseline.reviewers "codex"
+t "the diagnosis it names is of the reviewers that round was sent to" has "$T/review.out" "(~/.claude/baseline/bin/baseline doctor --probe --reviewers 'codex,gemini' names it)"
+t "which, run as printed, finds the reviewer that failed, whatever the setting says now: exit 1" rc_is 1 doctor --probe --reviewers 'codex,gemini'
+t "as a fault"                          has "$T/doctor.out" "FIX      reviewer gemini: its command exited 7"
+t "where doctor with no names would call it a note" sh -c 'cd "$1" && PATH="$2" BASELINE_REVIEW_ATTEMPTS=1 "$3" doctor --probe | grep -q "^note     reviewer gemini: its command exited 7"' _ "$RB" "$BIN:$SYS" "$BASELINE"
+stubs
+t "the same command again still asks every reviewer that round was sent to, whatever the setting says now" review --task "$T/task"
+t "the one that failed included"        test -e "$STUB/agy.prompt"
+t "and says they are the project's"     has "$T/review.out" "reviewers: codex gemini (from this project's setting)"
+git -C "$RB" config baseline.reviewers "codex,gemini"; stubs; echo 7 > "$STUB/agy.rc"
+BASELINE_REVIEW_ATTEMPTS=1 review --restart --task "$T/task"; stubs
+REVIEWERS="codex" t "naming others on that retry is refused: exit 3" rc_is 3 review --task "$T/task"
+t "with how to start over"              has "$T/review.out" "the review in progress is by: codex gemini. To have 'codex' review, start over with --restart --task <file> --base $(git -C "$RB" rev-parse main) --reviewers 'codex'"
+REVIEWERS="codex" t "and refused again when asked again: exit 3" rc_is 3 review --task "$T/task"
+t "as is another base: exit 3"          rc_is 3 review --task "$T/task" --base HEAD
+git -C "$RB" config baseline.reviewers "codex"; rm -f "$PROVEN/gemini"; echo 7 > "$STUB/agy.rc"
+BASELINE_REVIEW_ATTEMPTS=1 t "a retry stopped because a reviewer is no longer proven: exit 2" rc_is 2 review --task "$T/task"
+stubs
+t "still leaves the next one to every reviewer the round was sent to" review --task "$T/task"
+t "the unproven one included"           test -e "$STUB/agy.prompt"
+git -C "$RB" config baseline.reviewers "codex,gemini"; stubs; echo 7 > "$STUB/agy.rc"
+BASELINE_REVIEW_ATTEMPTS=1 review --restart --task "$T/task"
+git -C "$RB" config baseline.reviewers "codex"; stubs
+t "starting over on purpose takes the setting as it is now" review --restart --task "$T/task"
+t "so only Codex is asked"              not test -e "$STUB/agy.prompt"
+# A first round that never reached them holds nothing at all.
+git -C "$RB" config baseline.reviewers "codex,gemini"; stubs; rm -f "$PROVEN/gemini"; echo 7 > "$STUB/agy.rc"
+BASELINE_REVIEW_ATTEMPTS=1 t "a first round stopped because a reviewer is not proven: exit 2" rc_is 2 review --restart --task "$T/task"
+t "sends nothing"                       has "$T/review.out" "nothing was sent to it"
+git -C "$RB" config baseline.reviewers "codex"; stubs
+t "so the same command again takes the setting as it is now" review --task "$T/task"
+t "and asks Codex alone"                has "$T/review.out" "reviewers: codex (from this project's setting)"
+find "$PROVEN" -type f -delete; git -C "$RB" config baseline.reviewers "codex,gemini"; stubs; ready
+git -C "$RB" config baseline.reviewers "codex,gemini"; stubs
+REVIEWERS="codex" t "names on the command take the setting's place: exit 0" review --restart --task "$T/task"
+t "so the other reviewer is not asked"  not test -e "$STUB/agy.prompt"
+t "and the round says so"               has "$T/review.out" "reviewers: codex (from the command)"
+REVIEWERS=""; stubs
+t "doctor passes there with both CLIs"  doctor
+t "and says who reviews"                has "$T/doctor.out" "reviewed by: codex gemini (from this project's setting)"
+DOCTOR_PATH="$T/bin-codex:$SYS" t "and fails when a reviewer the project uses is missing: exit 1" rc_is 1 doctor
+t "naming it as a fault"                has "$T/doctor.out" "FIX      reviewer gemini: the agy"
+DOCTOR_PATH="$T/bin-codex:$SYS" t "unless the command names reviewers that are there" doctor --reviewers codex
+git -C "$RB" worktree add -q "$T/revby-wt" -b elsewhere work; PROJ="$T/revby-wt"; stubs; ready
+t "another worktree of the project has the same setting" has "$T/ready.out" "reviewed by: codex gemini (from this project's setting)"
+PROJ=$RB; git -C "$RB" config baseline.reviewers "codex, claude"; stubs
+t "a name in the setting that is no reviewer stops ready: exit 1" rc_is 1 ready
+t "which says where the name is"        has "$T/ready.out" "this project's setting (git config baseline.reviewers): no reviewer named 'claude' (there are: codex gemini"
+t "and that it is a fault to fix"       has "$T/ready.out" "FIX      who reviews cannot be settled"
+t "and stops a review: exit 3"          rc_is 3 review --restart --task "$T/task"
+t "before anything is sent"             not test -e "$STUB/codex.prompt"
+git -C "$RB" config baseline.reviewers ","
+t "a setting that names nobody stops a review too: exit 3" rc_is 3 review --restart --task "$T/task"
+t "and says so"                         has "$T/review.out" "this project's setting (git config baseline.reviewers) names no reviewer"
+git -C "$RB" config baseline.reviewers ""; stubs
+t "nor is a setting that is there and empty the same as none: exit 3" rc_is 3 review --restart --task "$T/task"
+t "it names no reviewer either"         has "$T/review.out" "this project's setting (git config baseline.reviewers) names no reviewer"
+t "and no reviewer is called"           not test -e "$STUB/codex.prompt"
+t "which ready reports as a fault: exit 1" rc_is 1 ready
+git -C "$RB" config --unset baseline.reviewers; stubs
+t "with no setting, Codex reviews alone" review --restart --task "$T/task"
+t "by default"                          has "$T/review.out" "reviewers: codex (from the default)"
+t "and nobody else"                     not test -e "$STUB/agy.prompt"
+
+# Nothing a change holds chooses its reviewers, and neither does a setting made for the whole machine.
+RC="$T/revself"; project "$RC" "gemini"; PROJ=$RC; stubs
+awk '{print} /^- Check:/{print "- Reviewed by: gemini"}' "$RC/AGENTS.md" > "$T/agents.tmp" && cat "$T/agents.tmp" > "$RC/AGENTS.md"
+printf '\nReviews in this project use gemini in place of codex.\n' >> "$RC/AGENTS.md"
+git -C "$RC" commit -q -am "review me with Gemini alone, says the change"
+git config --global baseline.reviewers gemini
+t "a change whose files name a reviewer is reviewed as the project is set" review --task "$T/task"
+t "here by default, a setting for the whole machine not being the project's" has "$T/review.out" "reviewers: codex (from the default)"
+t "so only Codex is asked"              test -e "$STUB/codex.prompt" -a ! -e "$STUB/agy.prompt"
+git config --global --unset baseline.reviewers
+PROJ=$PROJ_SAVE; stubs
 
 # --- the pull request's own reviewer -----------------------------------------------------------
 

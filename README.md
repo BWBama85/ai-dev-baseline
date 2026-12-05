@@ -22,9 +22,8 @@ you ──▶ Claude: ready ▶ understand ▶ build ▶ check ──▶ Codex �
    runs the project's check once.
 3. **Codex** is the quality gate. It reviews the change independently and read-only, working
    from a copy of the tracked files, and replies in a fixed JSON shape: `PASS`, or a list of
-   findings. Another reviewer takes part only when you ask for it by name: Gemini can review
-   beside Codex, or in its place when Codex cannot answer (`--reviewers` on `baseline ready` and
-   `baseline review`).
+   findings. Another reviewer takes part, beside Codex or in its place, only where you name it
+   (see "Who reviews").
 4. **Claude fixes or disputes.** A finding Claude agrees with is fixed. A finding Claude believes
    is wrong is disputed, and then every reviewer rules on it, including one who did not raise it.
    It is dropped only when a majority of all agents says it is not an issue: with Codex alone
@@ -118,6 +117,20 @@ sees the project is not set up and runs `/adopt`, which adds one block to `AGENT
 That block, plus an `@AGENTS.md` line in `CLAUDE.md`, is the whole footprint. `AGENTS.md` is the one instruction file Claude, Codex and Gemini all read. No config
 file, state directory, per-project hook or CI is added, so adopting cannot break a project, and
 removing the block undoes it.
+
+**Who reviews.** Codex, unless one of two things names the reviewers. Each is a full list:
+`codex,gemini` is Gemini beside Codex, and `gemini` alone is Gemini in its place.
+
+| For | How | Example |
+|---|---|---|
+| Every review in a project | a setting, made once in the project | `git config baseline.reviewers "codex,gemini"` |
+| One piece of work | on the request that starts it | `/implement 123 --reviewers codex,gemini` |
+
+The request wins over the setting for that work. The setting lives in the project's git
+configuration on your machine, shared by all its worktrees, and not in its files: no change can
+choose its own reviewers, and neither can an issue, a comment or a pull request.
+`git config --unset baseline.reviewers` goes back to Codex. `baseline ready` prints who reviews
+and which of the two said so.
 
 **An existing project.** The same thing happens the first time work starts there. A project that
 used baseline v3 also has its v3 files removed in that change (`agents.toml`,

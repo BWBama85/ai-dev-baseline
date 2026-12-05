@@ -2,9 +2,9 @@
 # baseline: the one command the skills and the session hook call.
 #
 #   baseline ready [--reviewers <names>]
-#       Run before new work. Moves the install to the newest release, proves the reviewer with a
-#       real question, and says whether the project is set up. With --reviewers it proves the
-#       reviewers named, in place of Codex.
+#       Run before new work. Moves the install to the newest release, proves the reviewers with
+#       a real question, and says whether the project is set up. The reviewers are the ones this
+#       project's reviews use (see review), or with --reviewers the ones named.
 #       Exit 0 ready · 1 something it names must be fixed first.
 #   baseline review [--task <file>] [--disputes <file>] [--base <ref>] [--reviewers <names>] [--restart]
 #       One round of review over everything that differs from the base: commits, staged and
@@ -15,8 +15,10 @@
 #       dropped only when a majority of all agents, the author included, says it is not an issue.
 #       Exit 0 PASS · 1 FAIL, findings to fix · 2 FAIL, a reviewer could not answer · 3 usage.
 #       On a layer of a stack of pull requests (gh stack) the base is the layer below.
-#       Codex reviews. --reviewers names who reviews instead, for the review that starts with it
-#       (`codex,gemini`, or `gemini` alone): only when the owner asked for that reviewer.
+#       Who reviews is a full list of names, from one of two places. --reviewers names them for
+#       the review that starts with it (`codex,gemini`, or `gemini` alone). Otherwise the
+#       project's setting names them for every review in it: `git config baseline.reviewers
+#       "codex,gemini"`, run in the project. With neither, Codex reviews.
 #   baseline approved [<branch>]
 #       Is the commit checked out here, or the one <branch> points to, exactly what a review
 #       passed? Exit 0 yes · 1 no.
@@ -32,7 +34,8 @@
 #                       Exit 0 current or updated · 3 skipped or deferred (reason given) · 4 failed.
 #   baseline doctor [--probe] [--reviewers <names>]
 #       Report on the install and the reviewers. --probe asks each one whose CLI is installed.
-#       Only Codex can make it fail, or with --reviewers only the reviewers named.
+#       Only the reviewers this project's reviews use can make it fail, or with --reviewers only
+#       the ones named.
 #   baseline version
 #
 # Runs on bash 3.2 and later, and needs jq. The file is all functions and ends in
@@ -42,9 +45,14 @@ set -u
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 1
 SCHEMA="$ROOT/prompts/reply.schema.json"
-# The reviewer of a review that names none. Any other adapter in reviewers/ reviews only when a
-# review names it.
+# The reviewer where neither the command nor the project's setting names any. Any other adapter
+# in reviewers/ reviews only when one of those two names it.
 REVIEWER=codex
+NAMES="" FROM=""
+# How this command is written wherever it tells its caller what to run next: the spelling the
+# skills use and the installer lets run without a prompt. It is not on PATH.
+# shellcheck disable=SC2088  # it is printed for the caller's shell to expand, never run from here
+SELF='~/.claude/baseline/bin/baseline'
 
 die() { printf 'baseline: %s\n' "$*" >&2; exit 3; }
 version() { cat "$ROOT/VERSION" 2>/dev/null || echo unknown; }
@@ -78,29 +86,68 @@ project_block() {
 }
 
 # The reviewers "$1" names, with commas or spaces between them: each one an installed adapter,
-# none twice. Dies on a name that is not an adapter.
+# none twice. Dies on a name that is not an adapter, saying where the names came from ($2).
 reviewers_named() {
-  local names r out="" all
+  local names r out="" all where=${2:---reviewers}
   all=" $(all_reviewers)"
   [ "$all" != " " ] || die "no reviewer is installed: $ROOT/reviewers holds no executable adapter"
   names=$(printf '%s\n' "$1" | tr 'A-Z,' 'a-z ')
   # A name is taken as it was written: `g*` is not a reviewer, whatever files are here.
   set -f
   for r in $names; do
-    case "$all" in *" $r "*) ;; *) die "no reviewer named '$r' (there are: ${all# })" ;; esac
+    case "$all" in *" $r "*) ;; *) die "$where: no reviewer named '$r' (there are: ${all# })" ;; esac
     case " $out " in *" $r "*) ;; *) out="$out $r" ;; esac
   done
   set +f
-  [ -n "$out" ] || die "--reviewers names no reviewer"
+  [ -n "$out" ] || die "$where names no reviewer"
   # In one order, so that the same reviewers named another way are the same reviewers.
   # shellcheck disable=SC2086  # one word per reviewer
   printf '%s\n' $out | sort | paste -s -d ' ' -
 }
 
-# What a command has to add to have the reviewers $1 again: every command this script tells its
-# caller to run next carries it. Nothing for Codex alone, which is what a command gets without it.
+# The reviewers set for the project in the current directory: the value of `baseline.reviewers`
+# in the repository's own git config, which every worktree of it shares. It is a setting on this
+# machine and not a file in the project, so a change cannot choose its own reviewers, and nothing
+# has to be read out of a document. Prints `set <value>` when the key is there, whatever it
+# holds, and nothing when it is not. Fails when git cannot say.
+project_setting() {
+  local value rc=0
+  git rev-parse --git-dir > /dev/null 2>&1 || return 0
+  value=$(git config --local --get baseline.reviewers 2>/dev/null) || rc=$?
+  case "$rc" in
+    0) printf 'set %s\n' "$value" ;;
+    1) ;;
+    *) echo "baseline: this project's git config could not be read (git config --local --get baseline.reviewers exited $rc), so who reviews it is not known" >&2; return 1 ;;
+  esac
+}
+
+# Decide who reviews, into NAMES, and where that came from, into FROM: the names given on the
+# command ($1, checked already), else the ones set for the project, else Codex.
+choose_reviewers() {
+  local line
+  if [ -n "$1" ]; then NAMES=$1; FROM="the command"; return 0; fi
+  line=$(project_setting) || return 3
+  if [ -n "$line" ]; then
+    NAMES=$(reviewers_named "${line#set }" "this project's setting (git config baseline.reviewers)") || return 3
+    FROM="this project's setting"
+  else
+    NAMES=$(reviewers_named "$REVIEWER" "this install") || return 3
+    FROM="the default"
+  fi
+}
+
+# What a command has to add to have the reviewers $1 again, which came from $2: every command
+# this script tells its caller to run next carries it. Reviewers named on the command are named
+# again. Any others are found again by the plain command. A review begun before the choice was
+# recorded ($2 empty) names them unless they are Codex alone.
 naming() {
-  [ -z "$1" ] || [ "$1" = "$REVIEWER" ] || printf " --reviewers '%s'" "$(printf '%s' "$1" | tr ' ' ',')"
+  [ -n "$1" ] || return 0
+  case "$2" in
+    "the command") ;;
+    "") [ "$1" != "$REVIEWER" ] || return 0 ;;
+    *) return 0 ;;
+  esac
+  printf " --reviewers '%s'" "$(printf '%s' "$1" | tr ' ' ',')"
 }
 
 # --- update ---------------------------------------------------------------------------------
@@ -237,7 +284,7 @@ ask() {
     rc=0
     bounded "$log" "$ROOT/reviewers/$name" "$prompt" "$SCHEMA" "$reply" "$VIEW" || rc=$?
     if [ "$rc" -eq 143 ] || [ "$rc" -eq 137 ]; then why="it did not answer within ${TIMEOUT}s"
-    elif [ "$rc" -eq 127 ]; then why="its CLI is not installed (run: baseline doctor)"
+    elif [ "$rc" -eq 127 ]; then why="its CLI is not installed (run: $SELF doctor)"
     elif [ "$rc" -ne 0 ]; then why="its command exited $rc (its own output is in the log)"
     else why=$(reply_problem "$reply" "$must"); fi
     [ -n "$why" ] || { rm -f "$dir/failed"; return 0; }
@@ -447,8 +494,11 @@ cmd_review() {
   branch=$(git symbolic-ref --quiet HEAD 2>/dev/null) && branch=${branch#refs/heads/} || branch="(detached)"
   if [ -d "$S" ] && { [ "$restart" -eq 1 ] || [ "$(cat "$S/branch" 2>/dev/null)" != "$branch" ]; }; then rm -rf "$S"; fi
 
-  # A session whose first round never completed holds nothing: it starts over from the arguments.
-  if [ -d "$S" ] && [ "$(cat "$S/round" 2>/dev/null)" = 0 ]; then rm -rf "$S"; fi
+  # A session whose first round never reached the reviewers holds nothing: it starts over from
+  # the arguments. Once a round has been sent to them the review is in progress, even if that
+  # round failed: it keeps its reviewers and its base like any other, and only --restart or
+  # another task starts over.
+  if [ -d "$S" ] && [ "$(cat "$S/round" 2>/dev/null)" = 0 ] && [ ! -e "$S/sent" ]; then rm -rf "$S"; fi
   # A different task is a different review: its base, its reviewers and what was settled do not carry over.
   if [ -n "$task" ] && [ -d "$S" ] && ! cmp -s "$task" "$S/task.md"; then rm -rf "$S"; fi
 
@@ -456,7 +506,7 @@ cmd_review() {
   if [ -d "$S" ] && [ -n "$base" ]; then
     cand=$(resolve_base "$base") || die "--base '$base' is not a branch, commit or tree here"
     [ "$cand" = "$(cat "$S/base")" ] ||
-      die "the review in progress compares against $(cat "$S/base"). To review against '$base', start over with --restart --task <file> --base $base$(naming "$(cat "$S/reviewers" 2>/dev/null)")"
+      die "the review in progress compares against $(cat "$S/base"). To review against '$base', start over with --restart --task <file> --base $base$(naming "$(cat "$S/reviewers" 2>/dev/null)" "$(cat "$S/from" 2>/dev/null)")"
   fi
   # And the reviewers it started with, so that a round cannot leave one of them out.
   if [ -d "$S" ] && [ -n "$reviewers" ] && [ "$reviewers" != "$(cat "$S/reviewers" 2>/dev/null)" ]; then
@@ -502,20 +552,21 @@ cmd_review() {
       done
       [ -n "$base" ] || die "cannot tell what this change is based on: no main or master branch here. Pass --base <ref>."
     fi
-    # Codex reviews, unless the review names its reviewers as it starts.
-    names=$(reviewers_named "${reviewers:-$REVIEWER}") || exit 3
+    # Who reviews is settled as the review starts, and kept for all of it.
+    choose_reviewers "$reviewers" || exit 3
+    names=$NAMES
     mkdir -p "$S" || die "cannot create $S"
     printf '%s\n' "$branch" > "$S/branch"; printf '%s\n' "$base" > "$S/base"; echo 0 > "$S/round"; echo '[]' > "$S/ledger.json"
-    printf '%s\n' "$parent" > "$S/parent"; printf '%s\n' "$names" > "$S/reviewers"
+    printf '%s\n' "$parent" > "$S/parent"; printf '%s\n' "$names" > "$S/reviewers"; printf '%s\n' "$FROM" > "$S/from"
   fi
   [ -z "$task" ] || cp "$task" "$S/task.md" || die "could not copy the task into the session"
-  [ -s "$S/task.md" ] || die "the session has no task; run with --restart --task <file>$(naming "$(cat "$S/reviewers" 2>/dev/null)")"
+  [ -s "$S/task.md" ] || die "the session has no task; run with --restart --task <file>$(naming "$(cat "$S/reviewers" 2>/dev/null)" "$(cat "$S/from" 2>/dev/null)")"
   base=$(cat "$S/base")
   # A review of a layer is of that layer on the layer below as it was. If that has moved, the
   # findings and rulings so far are about another change.
   parent=$(cat "$S/parent" 2>/dev/null) || parent=""
   [ -z "$parent" ] || [ "$(git rev-parse --verify --quiet "refs/heads/$parent^{commit}")" = "$base" ] ||
-    die "the layer below, '$parent', has changed since this review began. Bring this layer onto it (gh stack rebase --upstack from '$parent'), then start the review again: --restart --task <file>$(naming "$(cat "$S/reviewers" 2>/dev/null)")"
+    die "the layer below, '$parent', has changed since this review began. Bring this layer onto it (gh stack rebase --upstack from '$parent'), then start the review again: --restart --task <file>$(naming "$(cat "$S/reviewers" 2>/dev/null)" "$(cat "$S/from" 2>/dev/null)")"
   round=$(( $(cat "$S/round") + 1 ))
   R="$S/r$round"
   rm -rf "$R"; mkdir -p "$R" || die "cannot create $R"
@@ -531,7 +582,7 @@ cmd_review() {
   # A submodule moving to another commit is part of the change, whatever diff.ignoreSubmodules says.
   git diff --ignore-submodules=none "$base" "$snap" -- > "$R/change.patch" || die "could not build the patch for this change"
   if [ ! -s "$R/change.patch" ]; then
-    rm -rf "$R"; [ "$round" -gt 1 ] || rm -rf "$S"
+    rm -rf "$R"; [ "$round" -gt 1 ] || [ -e "$S/sent" ] || rm -rf "$S"
     die "nothing to review: no tracked difference from $(git rev-parse --short "$base"). Pass --base <ref> for another base; git add new files."
   fi
   names=$(cat "$S/reviewers" 2>/dev/null) || names=""
@@ -553,7 +604,7 @@ cmd_review() {
   jq --argjson d "$d" --argjson round "$round" '
     map(if .status == "open" and ($d[.id] != null) then .status = "disputed" | .reason = $d[.id] | .votes = []
         elif .status == "open" or .status == "upheld" then .status = "fixed" | .fixed_in = $round
-        else . end)' "$S/ledger.json" > "$R/ledger.json" || die "the session ledger is unreadable; run with --restart --task <file>$(naming "$(cat "$S/reviewers" 2>/dev/null)")"
+        else . end)' "$S/ledger.json" > "$R/ledger.json" || die "the session ledger is unreadable; run with --restart --task <file>$(naming "$(cat "$S/reviewers" 2>/dev/null)" "$(cat "$S/from" 2>/dev/null)")"
   must=$(jq -r '[.[] | select(.status == "disputed") | .id] | join(" ")' "$R/ledger.json")
 
   # Reviewers are pointed at a copy of the snapshot in a directory outside the repository, so they
@@ -619,20 +670,22 @@ cmd_review() {
     printf 'baseline review: round %s was not started\n\n' "$round"
     grep '^FIX' "$R/proof.out"
     printf '\n== result: FAIL. A reviewer is not proven, so nothing was sent to it and nothing was recorded.\n'
-    printf '   Fix the cause, then run the same command again.\n'
+    printf '   Fix the cause, then run the same command again, without --restart if it had it.\n'
     return 2
   fi
 
   # From here the reviewers are looking at this branch again, which supersedes an earlier pass
   # of it, whatever becomes of this round.
   rm -f "$A"
+  : > "$S/sent"
   for r in $names; do ask "$r" "$R/prompt.md" "$W/$r" "$must" & done
   wait
   # Keep each reviewer's prompt, reply and log with the session; the copy of the files goes.
   for r in $names; do cp -R "$W/$r" "$R/$r" 2>/dev/null; done
   rm -rf "${W:?}"; W=""
 
-  printf 'baseline review: round %s, base %s, reviewers: %s\n' "$round" "$(git rev-parse --short "$base")" "$names"
+  printf 'baseline review: round %s, base %s, reviewers: %s%s\n' "$round" "$(git rev-parse --short "$base")" "$names" \
+    "$(sed 's/^/ (from /; s/$/)/' "$S/from" 2>/dev/null)"
   # A reviewer counts only with a reply that passes the same test again here, in this process.
   bad=""
   for r in $names; do
@@ -645,7 +698,10 @@ cmd_review() {
   if [ -n "$bad" ]; then
     for r in $bad; do printf '\n== %s could not answer, after every attempt: %s\n   log: %s\n' "$r" "$(cat "$R/$r.why")" "$R/$r/log"; done
     printf '\n== result: FAIL. A reviewer could not answer, so nothing was recorded.\n'
-    printf '   Fix the cause (baseline doctor --probe%s names it), then run the same command again.\n' "$(naming "$names")"
+    # The diagnosis is of this review's reviewers, wherever they came from and whatever the
+    # project's setting says by now.
+    printf "   Fix the cause (%s doctor --probe --reviewers '%s' names it), then run the same command again, without --restart if it had it.\n" "$SELF" "$(printf '%s' "$names" | tr ' ' ',')"
+    printf '   That asks the same reviewers. To have others review, start over: --restart --task <file>, with --reviewers or after changing the setting.\n'
     return 2
   fi
 
@@ -692,12 +748,12 @@ cmd_review() {
 
   if [ -n "$tofix" ]; then
     printf '\n== result: FAIL\n   to fix: %s\n' "$tofix"
-    printf '   Fix each one, or dispute one with a line "ID: reason" in a file passed as --disputes. Then run baseline review again.\n'
+    printf '   Fix each one, or dispute one with a line "ID: reason" in a file passed as --disputes. Then run %s review again.\n' "$SELF"
     return 1
   fi
   now=$(snapshot) || now=""
   if [ -z "$now" ] || [ "$(git rev-parse "$snap^{tree}")" != "$(git rev-parse "$now^{tree}")" ]; then
-    printf '\n== result: FAIL. The files changed while the reviewers were reading them.\n   Run baseline review again; the next round covers what changed.\n'
+    printf '\n== result: FAIL. The files changed while the reviewers were reading them.\n   Run %s review again; the next round covers what changed.\n' "$SELF"
     return 1
   fi
   # PASS is for one tree, and is announced only once that is on record. `baseline approved`
@@ -705,7 +761,7 @@ cmd_review() {
   # The pass goes on record for every worktree only once this review's own record is saved.
   git rev-parse "$snap^{tree}" > "$S/tree" && [ -s "$S/tree" ] && rm -rf "$S.last" && mv "$S" "$S.last" &&
     mkdir -p "$(dirname "$A")" && printf '%s\n%s\n%s\n' "$(cat "$S.last/tree")" "$base" "$parent" > "$A" || {
-    printf '\n== result: FAIL. Every reviewer passed, but the result could not be saved in %s.\n   Free the space or fix the permissions, then run baseline review again.\n' "$S"
+    printf '\n== result: FAIL. Every reviewer passed, but the result could not be saved in %s.\n   Free the space or fix the permissions, then run %s review again.\n' "$S" "$SELF"
     return 1
   }
   [ -z "$mark" ] || rm -f "$mark"
@@ -893,7 +949,7 @@ cmd_pr() {
             printf 'baseline pr: pull request %s, commit %s\n\n== %s: FINDINGS\n' "$n" "$head" "$who"
             if [ -n "$threads" ]; then printf '%s\n' "$threads"
             else printf '   No open review thread carries them: read its newest comment on the pull request (gh pr view %s --comments).\n' "$n"; fi
-            printf '\n== result: FAIL\n   Fix a finding and take the fix through the review again, or reply to it and resolve it with\n   baseline answer <thread-id> <reply-file>. Then run baseline pr %s again, with --again if no commit changed.\n' "$n"
+            printf '\n== result: FAIL\n   Fix a finding and take the fix through the review again, or reply to it and resolve it with\n   %s answer <thread-id> <reply-file>. Then run %s pr %s again, with --again if no commit changed.\n' "$SELF" "$SELF" "$n"
             return 1
           fi
           ok=0; failures=$((failures + 1)) ;;
@@ -905,7 +961,7 @@ cmd_pr() {
     # What to run next depends on whether the review that --again asks for has been requested yet.
     # It is printed as the last line, in the spelling that runs with no prompt.
     # shellcheck disable=SC2088  # the literal tilde is that spelling
-    next="~/.claude/baseline/bin/baseline pr $n"
+    next="$SELF pr $n"
     [ "$again" -eq 0 ] || { [ -n "${head:-}" ] && [ "$(sed -n 1p "$note" 2>/dev/null)" = "$head" ]; } || next="$next --again"
     [ "$failures" -lt 3 ] || { printf 'baseline pr: FAIL. GitHub refused or could not be reached three times in a row (gh auth status; gh pr view %s).\n   When it can be, run the line below.\n%s\n' "$n" "$next"; return 2; }
     if [ $(( $(date +%s) - start )) -ge "$limit" ]; then
@@ -954,7 +1010,7 @@ project_line() {
   fi
   # Wherever the block is: an earlier release wrote this line into every project.
   ! ( cd "$top" && project_block 2>/dev/null ) | grep -q '^- Reviewers:' ||
-    echo "note     project $top: the Reviewers line of its block is no longer read. Codex reviews, and another reviewer only when the owner asks for it by name. /adopt removes the line at its next refresh."
+    echo "note     project $top: the Reviewers line of its block is no longer read. Who reviews is set with git config baseline.reviewers, and is Codex without it. /adopt removes the line at its next refresh."
   if [ -e "$top/agents.toml" ] || [ -d "$top/.ai-dev-baseline" ]; then
     echo "note     project $top: baseline v3 files are present. /adopt removes them."
   fi
@@ -973,7 +1029,7 @@ mode_line() {
 }
 
 cmd_ready() {
-  local out rc=0 bad=0 names who reviewers=""
+  local out rc=0 bad=0 who reviewers=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --reviewers) [ $# -ge 2 ] || die "--reviewers needs the names"; reviewers=$(reviewers_named "$2") || exit 3; shift 2 ;;
@@ -988,10 +1044,12 @@ cmd_ready() {
   [ "$rc" -ne 4 ] || { echo "FIX      the newest release could not be fetched or installed (above). Work does not start on an install that may be stale."; bad=1; }
   "$ROOT/install.sh" --check > /dev/null 2>&1 || { echo "FIX      the install is incomplete. Run: $ROOT/install.sh"; bad=1; }
 
-  # Codex is proven here, or the reviewers the owner asked for in its place.
+  # The reviewers a review started here would use are the ones proven.
   # shellcheck disable=SC2086  # one word per reviewer
-  if names=$(reviewers_named "${reviewers:-$REVIEWER}"); then ensure_proven $names || bad=1
-  else echo "FIX      no usable reviewer: see the line above"; bad=1; fi
+  if choose_reviewers "$reviewers"; then
+    echo "ok       reviewed by: $NAMES (from $FROM)"
+    ensure_proven $NAMES || bad=1
+  else echo "FIX      who reviews cannot be settled: see the line above"; bad=1; fi
 
   # A run should not learn at its last step that it cannot reach the pull request's reviewer.
   if who=$(project_pr_reviewer); then
@@ -1009,7 +1067,7 @@ cmd_ready() {
 
   mode_line || bad=1
   project_line
-  if [ "$bad" -eq 0 ]; then echo "READY"; else echo "NOT READY: fix each FIX line above, then run baseline ready$(naming "$reviewers") again"; fi
+  if [ "$bad" -eq 0 ]; then echo "READY"; else echo "NOT READY: fix each FIX line above, then run $SELF ready$(naming "$reviewers" "the command") again"; fi
   return "$bad"
 }
 
@@ -1024,12 +1082,11 @@ cmd_doctor() {
   done
   printf 'baseline %s at %s\n' "$(version)" "$ROOT"
   "$ROOT/install.sh" --check || bad=1
-  # Only the reviewers a review would use can fail this: Codex, or the ones named here as they
-  # were for the review. Any other is reported, and the review that names it says what is wrong.
-  if [ -z "$need" ]; then
-    case " $(all_reviewers)" in *" $REVIEWER "*) need=$REVIEWER ;;
-      *) echo "FIX      no reviewer is installed: $ROOT/reviewers holds no executable adapter named $REVIEWER"; bad=1 ;; esac
-  fi
+  # Only the reviewers a review started here would use can fail this, or the ones named here as
+  # they were for the review. Any other is reported, and the review that names it says what is
+  # wrong.
+  if choose_reviewers "$need"; then need=$NAMES; echo "ok       reviewed by: $NAMES (from $FROM)"
+  else echo "FIX      who reviews cannot be settled: see the line above"; need=""; bad=1; fi
   for r in $(all_reviewers); do
     if "$ROOT/reviewers/$r" --version > /dev/null 2>&1; then
       echo "ok       reviewer $r: $("$ROOT/reviewers/$r" --version 2>&1 | head -n 1)"
@@ -1037,7 +1094,7 @@ cmd_doctor() {
     else
       case " $need " in
         *" $r "*) echo "FIX      reviewer $r: $("$ROOT/reviewers/$r" --version 2>&1 | head -n 1)"; bad=1 ;;
-        *) echo "note     reviewer $r, which reviews only when asked for by name: $("$ROOT/reviewers/$r" --version 2>&1 | head -n 1)" ;;
+        *) echo "note     reviewer $r, which reviews only where it is named: $("$ROOT/reviewers/$r" --version 2>&1 | head -n 1)" ;;
       esac
     fi
   done
@@ -1064,7 +1121,7 @@ main() {
     update)  cmd_update ;;
     doctor)  cmd_doctor "$@" ;;
     version|--version) version ;;
-    help|-h|--help) sed -n '2,37p' "$ROOT/bin/baseline" | sed 's/^# \{0,1\}//' ;;
+    help|-h|--help) sed -n '2,40p' "$ROOT/bin/baseline" | sed 's/^# \{0,1\}//' ;;
     *) die "unknown command '$cmd' (try: baseline help)" ;;
   esac
 }
