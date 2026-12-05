@@ -42,9 +42,8 @@ Who reviews is chosen in a structured way, and Pi can be one of the reviewers.
   keeps its reviewers and its base; `--restart` starts it over. Before, it started over from its
   arguments. A first round that never reached them still holds nothing.
 - When a reviewer could not answer, the `doctor --probe` command the round prints names that
-  round's reviewers, whatever the project's setting has become.
-- The commands `baseline` prints for its caller to run next are written in full, as
-  `~/.claude/baseline/bin/baseline ...`.
+  round's reviewers, whatever the project's setting has become, and is written in full, as
+  `~/.claude/baseline/bin/baseline doctor ...`, so that it can be run as printed.
 
 ## 4.1.1
 
