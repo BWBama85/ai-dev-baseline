@@ -68,9 +68,10 @@ all_reviewers() {
 }
 
 # The baseline block of the project in the current directory. With a commit as $1 it is read from
-# that commit, so a review uses only what is tracked.
+# that commit, so a review uses only what is tracked. Returns 1 when there is none, and 2, saying
+# so, when the file holds more than one: nothing here guesses which of two blocks is meant.
 project_block() {
-  local f text
+  local f text n
   for f in AGENTS.md CLAUDE.md; do
     if [ -z "${1:-}" ]; then text=$(cat "$f" 2>/dev/null) || continue
     else
@@ -78,9 +79,14 @@ project_block() {
       # A tracked symlink holds the path it points to: read that file from the same commit.
       case "$(git ls-tree "$1" -- "$f")" in 120000*) text=$(git show "$1:$text" 2>/dev/null) || continue ;; esac
     fi
-    # The block is what lies between its two marker lines, the first time they occur. A mention
-    # of a marker in a sentence, or an example above the block, is not the block.
-    printf '%s\n' "$text" | grep -q "$BLOCK_START" || continue
+    # The block is what lies between its two marker lines. A mention of a marker in a sentence
+    # is not one. An example that carries the marker lines is a second block, and is refused.
+    n=$(printf '%s\n' "$text" | grep -c "$BLOCK_START") || true
+    [ "${n:-0}" -gt 0 ] || continue
+    [ "$n" -eq 1 ] || {
+      echo "baseline: $f holds $n baseline blocks (the line <!-- baseline:start --> occurs $n times), and which one is the project's cannot be told. Keep one: an example of a block must not carry its marker lines." >&2
+      return 2
+    }
     printf '%s\n' "$text" | awk -v s="$BLOCK_START" -v e="$BLOCK_END" '$0 ~ s { on = 1 } on { print } on && $0 ~ e { exit }'
     return 0
   done
@@ -134,9 +140,10 @@ default_branch_commit() {
 # The `Reviewed by:` line of this project's block as it is on the default branch, or nothing when
 # there is no such line, block or repository. The default branch decides, so that a change cannot
 # choose or drop its own reviewers. Fails, saying why, when the remote that holds it cannot be
-# asked: a review must not go to reviewers the owner may have taken out since.
+# asked, or when the file holds more than one block: a review must not go to reviewers the owner
+# may have taken out, or never chose.
 project_reviewed_by() {
-  local top commit
+  local top commit block
   top=$(git rev-parse --show-toplevel 2>/dev/null) || return 0
   commit=$(default_branch_commit) || {
     echo "baseline: this project's remote could not be asked (git ls-remote origin HEAD), so who reviews it is not known. Fix the connection or sign in, then run this again." >&2
@@ -144,7 +151,9 @@ project_reviewed_by() {
   }
   [ -n "$commit" ] || return 0
   # From the top of the repository, where the block's files are, and whatever its line endings.
-  ( cd "$top" && project_block "$commit" ) | tr -d '\r' | grep -m 1 '^- Reviewed by:' || true
+  # No block there is no line. More than one block is not an answer.
+  block=$(cd "$top" && project_block "$commit") || [ $? -eq 1 ] || return 1
+  printf '%s\n' "$block" | tr -d '\r' | grep -m 1 '^- Reviewed by:' || true
 }
 
 # Decide who reviews, into NAMES, and where that came from, into FROM: the names given on the
@@ -481,7 +490,7 @@ approval_of() {
 }
 
 cmd_review() {
-  local base="" parent="" task="" disputes="" reviewers="" restart=0 S R A round names r cand snap prev now must voters branch d bad tofix left_out pid mark why
+  local base="" parent="" task="" disputes="" reviewers="" restart=0 S R A round names r cand snap prev now must voters branch d bad tofix left_out pid mark why rc
   while [ $# -gt 0 ]; do
     case "$1" in
       --base)     [ $# -ge 2 ] || die "--base needs a ref";      base=$2;     shift 2 ;;
@@ -646,7 +655,9 @@ cmd_review() {
     printf '\nToday is %s.\n\n## Task\n\n' "$(date +%Y-%m-%d)"
     cat "$S/task.md"
     printf '\n## Rules and lessons\n\n'
-    project_block "$snap" || echo "(This project has no baseline block.)"
+    rc=0; project_block "$snap" || rc=$?
+    [ "$rc" -ne 1 ] || echo "(This project has no baseline block.)"
+    [ "$rc" -lt 2 ] || die "the project's rules and lessons cannot be shown to the reviewers: see the line above"
     printf '\n'
     cat "$ROOT/rules/lessons.md"
     if [ "$round" -gt 1 ]; then
@@ -1014,7 +1025,9 @@ project_line() {
   local top want missing=""
   top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "note     this directory is not a git repository: NOT SET UP. Do the /adopt steps before any other work here."; return 0; }
   # Claude reads the block when CLAUDE.md imports AGENTS.md, or when the two are one file.
-  if grep -q "$BLOCK_START" "$top/AGENTS.md" 2>/dev/null &&
+  if ( cd "$top" && project_block > /dev/null 2>&1; [ $? -eq 2 ] ); then
+    echo "note     project $top: NOT SET UP as this release expects (its instructions hold more than one baseline block). Do the /adopt steps, as a refresh, before any other work here."
+  elif grep -q "$BLOCK_START" "$top/AGENTS.md" 2>/dev/null &&
      { [ "$top/CLAUDE.md" -ef "$top/AGENTS.md" ] || grep -qE '^@AGENTS\.md[[:space:]]*$' "$top/CLAUDE.md" 2>/dev/null; }; then
     # A release that adds a line to the block finds the projects that do not have it yet.
     for want in Check Versions Merge "PR review" Release; do
@@ -1029,7 +1042,7 @@ project_line() {
   fi
   # Wherever the block is: an earlier release wrote this line into every project.
   ! ( cd "$top" && project_block 2>/dev/null ) | grep -q '^- Reviewers:' ||
-    echo "note     project $top: the Reviewers line of its block is no longer read. Codex reviews, and another reviewer only when the owner asks for it by name. /adopt removes the line at its next refresh."
+    echo "note     project $top: the Reviewers line of its block is no longer read. Who reviews is its Reviewed by line, or Codex without one. /adopt removes the old line at its next refresh."
   if [ -e "$top/agents.toml" ] || [ -d "$top/.ai-dev-baseline" ]; then
     echo "note     project $top: baseline v3 files are present. /adopt removes them."
   fi

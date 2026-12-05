@@ -82,7 +82,9 @@ hand. Do not invent a test suite as part of adoption. Say in your report that it
   it has version tags (`git tag --list 'v[0-9]*' '[0-9]*.[0-9]*'`) and no procedure of its own. Write `none`
   when a merge is how it ships.
 - Append the block to `AGENTS.md`, creating the file if needed. On a refresh, edit the existing
-  block in place and never add a second one. A block that sits in `CLAUDE.md` moves to
+  block in place and never add a second one. The two marker lines occur once in the file: where
+  `baseline ready` reports more than one block, keep the project's own and take the marker
+  lines out of any example of it. A block that sits in `CLAUDE.md` moves to
   `AGENTS.md` with its lessons.
 - `CLAUDE.md` must import it. Add the line `@AGENTS.md` to an existing `CLAUDE.md` that lacks it,
   or create `CLAUDE.md` holding only that line. Where `CLAUDE.md` and `AGENTS.md` are already one

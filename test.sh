@@ -874,6 +874,27 @@ reviewed_by "$RP" "- Reviewed by: codex, gemini"; stubs
 t "while the line inside the block counts" review --task "$T/task"
 t "as the block's own"                  has "$T/review.out" "reviewers: codex gemini (from this project's block)"
 
+# An example that carries the marker lines is a second block. Nothing guesses which one is meant.
+RF="$T/revfence"; project "$RF"; PROJ=$RF; stubs
+fenced() { printf 'An example of the block:\n\n```markdown\n<!-- baseline:start -->\n- Reviewed by: gemini\n<!-- baseline:end -->\n```\n\n'; }
+{ fenced; git -C "$RF" show main:AGENTS.md; } > "$T/agents.tmp"
+git -C "$RF" update-ref refs/heads/main "$(git -C "$RF" commit-tree "$(git -C "$RF" mktree <<EOF2
+100644 blob $(git -C "$RF" hash-object -w "$T/agents.tmp")	AGENTS.md
+$(git -C "$RF" ls-tree main | grep -v 'AGENTS.md$')
+EOF2
+)" -p main -m "an example of the block, markers and all, above it")"
+t "two blocks on the default branch stop a review: exit 3" rc_is 3 review --task "$T/task"
+t "saying there are two"                has "$T/review.out" "AGENTS.md holds 2 baseline blocks"
+t "and nobody is sent the change, the example's reviewer least of all" not test -e "$STUB/codex.prompt" -o -e "$STUB/agy.prompt"
+t "ready reports it as a fault: exit 1" rc_is 1 ready
+t "to fix"                              has "$T/ready.out" "FIX      who reviews cannot be settled"
+{ fenced; cat "$RF/AGENTS.md"; } > "$T/agents.tmp"; cat "$T/agents.tmp" > "$RF/AGENTS.md"; ready
+t "and with two blocks in the working tree, ready says the project needs a refresh" has "$T/ready.out" "its instructions hold more than one baseline block"
+REVIEWERS="codex" t "nor does naming the reviewers get a change with two blocks reviewed: exit 3" rc_is 3 review --task "$T/task"
+t "since the reviewers could not be shown its rules" has "$T/review.out" "cannot be shown to the reviewers"
+t "and nothing was sent"                not test -e "$STUB/codex.prompt"
+REVIEWERS=""
+
 # A change cannot choose its own reviewers: the work branch adds the line, the default branch has none.
 RC="$T/revself"; project "$RC"; PROJ=$RC; stubs
 awk '{print} /^- Check:/{print "- Reviewed by: gemini"}' "$RC/AGENTS.md" > "$T/agents.tmp" && cat "$T/agents.tmp" > "$RC/AGENTS.md"
