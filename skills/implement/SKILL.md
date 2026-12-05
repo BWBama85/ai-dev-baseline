@@ -1,7 +1,7 @@
 ---
 name: implement
 description: Take work from request to a reviewed, merged change with no further input. Argument is an issue number, several, a parent issue whose sub-issues are the layers, or a plain description. Larger work is built as a stack of pull requests, one per issue. Works in any kind of project.
-argument-hint: <issue number(s) | what to do> [--reviewers <names>]
+argument-hint: "<issue number(s) | what to do> [--reviewers <names>]"
 ---
 
 # /implement

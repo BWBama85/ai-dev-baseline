@@ -15,6 +15,8 @@ export HOME="$T/home dir" TMPDIR="$T/tmp"
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid
 export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
 export GIT_CONFIG_NOSYSTEM=1
+# The caller's own git settings are neither read nor written, wherever they are kept.
+export GIT_CONFIG_GLOBAL="$T/gitconfig"
 # A caller's GIT_DIR or GIT_INDEX_FILE would aim the fixture commands at the caller's repository.
 # shellcheck disable=SC2046
 unset $(git rev-parse --local-env-vars)
@@ -743,7 +745,8 @@ PROJ=$TPL; ready
 t "the block /adopt writes is set up as this release expects" has "$T/ready.out" "tpl: set up"
 t "and holds no Reviewers line"         not has "$T/ready.out" "no longer read"
 t "/adopt is told to remove one on a refresh" sh -c 'grep -q "may hold a .Reviewers:. line" "$1" && grep -q "Remove the line on a refresh" "$1"' _ "$SRC/skills/adopt/SKILL.md"
-t "/implement and /peer-review take --reviewers" sh -c 'grep -q "^argument-hint: .*\[--reviewers <names>\]" "$1" && grep -q "^argument-hint: .*\[--reviewers <names>\]" "$2"' _ "$SRC/skills/implement/SKILL.md" "$SRC/skills/peer-review/SKILL.md"
+t "/implement takes --reviewers, in a header that is one quoted string" grep -qxF 'argument-hint: "<issue number(s) | what to do> [--reviewers <names>]"' "$SRC/skills/implement/SKILL.md"
+t "and so does /peer-review"            grep -qxF 'argument-hint: "[what the change is for] [--reviewers <names>]"' "$SRC/skills/peer-review/SKILL.md"
 
 LINKED="$T/linked"; project "$LINKED" "codex"
 mkdir "$LINKED/docs"; git -C "$LINKED" mv AGENTS.md docs/instructions.md; rm "$LINKED/CLAUDE.md"
@@ -843,6 +846,11 @@ t "before anything is sent"             not test -e "$STUB/codex.prompt"
 git -C "$RB" config baseline.reviewers ","
 t "a setting that names nobody stops a review too: exit 3" rc_is 3 review --restart --task "$T/task"
 t "and says so"                         has "$T/review.out" "this project's setting (git config baseline.reviewers) names no reviewer"
+git -C "$RB" config baseline.reviewers ""; stubs
+t "nor is a setting that is there and empty the same as none: exit 3" rc_is 3 review --restart --task "$T/task"
+t "it names no reviewer either"         has "$T/review.out" "this project's setting (git config baseline.reviewers) names no reviewer"
+t "and no reviewer is called"           not test -e "$STUB/codex.prompt"
+t "which ready reports as a fault: exit 1" rc_is 1 ready
 git -C "$RB" config --unset baseline.reviewers; stubs
 t "with no setting, Codex reviews alone" review --restart --task "$T/task"
 t "by default"                          has "$T/review.out" "reviewers: codex (from the default)"

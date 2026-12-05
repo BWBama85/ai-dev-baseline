@@ -1,7 +1,7 @@
 ---
 name: peer-review
 description: Have Codex, or the reviewers the project or the request names, review the current change, and keep fixing and re-reviewing until every one of them passes. Use before calling any behaviour-changing work done.
-argument-hint: [what the change is for] [--reviewers <names>]
+argument-hint: "[what the change is for] [--reviewers <names>]"
 ---
 
 # /peer-review
