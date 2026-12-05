@@ -49,6 +49,10 @@ SCHEMA="$ROOT/prompts/reply.schema.json"
 # in reviewers/ reviews only when one of those two names it.
 REVIEWER=codex
 NAMES="" FROM=""
+# How this command is written wherever it tells its caller what to run next: the spelling the
+# skills use and the installer lets run without a prompt. It is not on PATH.
+# shellcheck disable=SC2088  # it is printed for the caller's shell to expand, never run from here
+SELF='~/.claude/baseline/bin/baseline'
 
 die() { printf 'baseline: %s\n' "$*" >&2; exit 3; }
 version() { cat "$ROOT/VERSION" 2>/dev/null || echo unknown; }
@@ -280,7 +284,7 @@ ask() {
     rc=0
     bounded "$log" "$ROOT/reviewers/$name" "$prompt" "$SCHEMA" "$reply" "$VIEW" || rc=$?
     if [ "$rc" -eq 143 ] || [ "$rc" -eq 137 ]; then why="it did not answer within ${TIMEOUT}s"
-    elif [ "$rc" -eq 127 ]; then why="its CLI is not installed (run: baseline doctor)"
+    elif [ "$rc" -eq 127 ]; then why="its CLI is not installed (run: $SELF doctor)"
     elif [ "$rc" -ne 0 ]; then why="its command exited $rc (its own output is in the log)"
     else why=$(reply_problem "$reply" "$must"); fi
     [ -n "$why" ] || { rm -f "$dir/failed"; return 0; }
@@ -696,7 +700,7 @@ cmd_review() {
     printf '\n== result: FAIL. A reviewer could not answer, so nothing was recorded.\n'
     # The diagnosis is of this review's reviewers, wherever they came from and whatever the
     # project's setting says by now.
-    printf "   Fix the cause (baseline doctor --probe --reviewers '%s' names it), then run the same command again, without --restart if it had it.\n" "$(printf '%s' "$names" | tr ' ' ',')"
+    printf "   Fix the cause (%s doctor --probe --reviewers '%s' names it), then run the same command again, without --restart if it had it.\n" "$SELF" "$(printf '%s' "$names" | tr ' ' ',')"
     printf '   That asks the same reviewers. To have others review, start over: --restart --task <file>, with --reviewers or after changing the setting.\n'
     return 2
   fi
@@ -744,12 +748,12 @@ cmd_review() {
 
   if [ -n "$tofix" ]; then
     printf '\n== result: FAIL\n   to fix: %s\n' "$tofix"
-    printf '   Fix each one, or dispute one with a line "ID: reason" in a file passed as --disputes. Then run baseline review again.\n'
+    printf '   Fix each one, or dispute one with a line "ID: reason" in a file passed as --disputes. Then run %s review again.\n' "$SELF"
     return 1
   fi
   now=$(snapshot) || now=""
   if [ -z "$now" ] || [ "$(git rev-parse "$snap^{tree}")" != "$(git rev-parse "$now^{tree}")" ]; then
-    printf '\n== result: FAIL. The files changed while the reviewers were reading them.\n   Run baseline review again; the next round covers what changed.\n'
+    printf '\n== result: FAIL. The files changed while the reviewers were reading them.\n   Run %s review again; the next round covers what changed.\n' "$SELF"
     return 1
   fi
   # PASS is for one tree, and is announced only once that is on record. `baseline approved`
@@ -757,7 +761,7 @@ cmd_review() {
   # The pass goes on record for every worktree only once this review's own record is saved.
   git rev-parse "$snap^{tree}" > "$S/tree" && [ -s "$S/tree" ] && rm -rf "$S.last" && mv "$S" "$S.last" &&
     mkdir -p "$(dirname "$A")" && printf '%s\n%s\n%s\n' "$(cat "$S.last/tree")" "$base" "$parent" > "$A" || {
-    printf '\n== result: FAIL. Every reviewer passed, but the result could not be saved in %s.\n   Free the space or fix the permissions, then run baseline review again.\n' "$S"
+    printf '\n== result: FAIL. Every reviewer passed, but the result could not be saved in %s.\n   Free the space or fix the permissions, then run %s review again.\n' "$S" "$SELF"
     return 1
   }
   [ -z "$mark" ] || rm -f "$mark"
@@ -945,7 +949,7 @@ cmd_pr() {
             printf 'baseline pr: pull request %s, commit %s\n\n== %s: FINDINGS\n' "$n" "$head" "$who"
             if [ -n "$threads" ]; then printf '%s\n' "$threads"
             else printf '   No open review thread carries them: read its newest comment on the pull request (gh pr view %s --comments).\n' "$n"; fi
-            printf '\n== result: FAIL\n   Fix a finding and take the fix through the review again, or reply to it and resolve it with\n   baseline answer <thread-id> <reply-file>. Then run baseline pr %s again, with --again if no commit changed.\n' "$n"
+            printf '\n== result: FAIL\n   Fix a finding and take the fix through the review again, or reply to it and resolve it with\n   %s answer <thread-id> <reply-file>. Then run %s pr %s again, with --again if no commit changed.\n' "$SELF" "$SELF" "$n"
             return 1
           fi
           ok=0; failures=$((failures + 1)) ;;
@@ -957,7 +961,7 @@ cmd_pr() {
     # What to run next depends on whether the review that --again asks for has been requested yet.
     # It is printed as the last line, in the spelling that runs with no prompt.
     # shellcheck disable=SC2088  # the literal tilde is that spelling
-    next="~/.claude/baseline/bin/baseline pr $n"
+    next="$SELF pr $n"
     [ "$again" -eq 0 ] || { [ -n "${head:-}" ] && [ "$(sed -n 1p "$note" 2>/dev/null)" = "$head" ]; } || next="$next --again"
     [ "$failures" -lt 3 ] || { printf 'baseline pr: FAIL. GitHub refused or could not be reached three times in a row (gh auth status; gh pr view %s).\n   When it can be, run the line below.\n%s\n' "$n" "$next"; return 2; }
     if [ $(( $(date +%s) - start )) -ge "$limit" ]; then
@@ -1063,7 +1067,7 @@ cmd_ready() {
 
   mode_line || bad=1
   project_line
-  if [ "$bad" -eq 0 ]; then echo "READY"; else echo "NOT READY: fix each FIX line above, then run baseline ready$(naming "$reviewers" "the command") again"; fi
+  if [ "$bad" -eq 0 ]; then echo "READY"; else echo "NOT READY: fix each FIX line above, then run $SELF ready$(naming "$reviewers" "the command") again"; fi
   return "$bad"
 }
 

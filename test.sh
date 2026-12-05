@@ -709,7 +709,7 @@ t "ready refuses an argument it does not know: exit 3" rc_is 3 ready --reviewer 
 # Gemini fails once in that review: what the review says to run must not stop on Codex.
 fresh; echo 7 > "$STUB/codex.rc"; rm -f "$PROVEN/codex"; echo "this is not json" > "$STUB/agy.reply"
 REVIEWERS="gemini" BASELINE_REVIEW_ATTEMPTS=1 t "that reviewer failing to answer: exit 2" rc_is 2 review --task "$T/task"
-t "the diagnosis it names is for that reviewer" has "$T/review.out" "baseline doctor --probe --reviewers 'gemini' names it"
+t "the diagnosis it names is for that reviewer" has "$T/review.out" "(~/.claude/baseline/bin/baseline doctor --probe --reviewers 'gemini' names it)"
 echo "$PASS" > "$STUB/agy.reply"
 t "which passes once it answers, with Codex still unable to" sh -c 'cd "$1" && PATH="$2" BASELINE_REVIEW_ATTEMPTS=1 "$3" doctor --probe --reviewers gemini > "$4" 2>&1' _ "$PROJ" "$BIN:$SYS" "$BASELINE" "$T/doctor.out"
 t "and reports Codex as a note"         has "$T/doctor.out" "note     reviewer codex: its command exited 7"
@@ -717,7 +717,7 @@ t "where doctor with no names fails on Codex: exit 1" rc_is 1 sh -c 'cd "$1" && 
 t "doctor refuses an argument it does not know: exit 3" rc_is 3 sh -c 'PATH="$1" "$2" doctor --prob' _ "$BIN:$SYS" "$BASELINE"
 jq '.permissions.defaultMode = "default"' "$S" > "$T/settings.tmp" && cat "$T/settings.tmp" > "$S"
 BASELINE_REVIEW_ATTEMPTS=1 t "a fault of another kind still stops it: exit 1" rc_is 1 ready --reviewers Gemini
-again=$(sed -n 's/^NOT READY: .*then run baseline ready\(.*\) again$/\1/p' "$T/ready.out")
+again=$(sed -n 's/^NOT READY: .*then run ~\/\.claude\/baseline\/bin\/baseline ready\(.*\) again$/\1/p' "$T/ready.out")
 jq '.permissions.defaultMode = "auto"' "$S" > "$T/settings.tmp" && cat "$T/settings.tmp" > "$S"
 t "the command it says to run again names that reviewer" test "$again" = " --reviewers 'gemini'"
 BASELINE_REVIEW_ATTEMPTS=1 t "and run as printed, it is ready" eval "ready $again"
@@ -831,7 +831,7 @@ BASELINE_REVIEW_ATTEMPTS=1 t "a first round in which one reviewer cannot answer:
 t "and it says how to have others review" has "$T/review.out" "To have others review, start over: --restart --task <file>"
 t "and to run it again without --restart" has "$T/review.out" "then run the same command again, without --restart if it had it"
 git -C "$RB" config baseline.reviewers "codex"
-t "the diagnosis it names is of the reviewers that round was sent to" has "$T/review.out" "baseline doctor --probe --reviewers 'codex,gemini' names it"
+t "the diagnosis it names is of the reviewers that round was sent to" has "$T/review.out" "(~/.claude/baseline/bin/baseline doctor --probe --reviewers 'codex,gemini' names it)"
 t "which, run as printed, finds the reviewer that failed, whatever the setting says now: exit 1" rc_is 1 doctor --probe --reviewers 'codex,gemini'
 t "as a fault"                          has "$T/doctor.out" "FIX      reviewer gemini: its command exited 7"
 t "where doctor with no names would call it a note" sh -c 'cd "$1" && PATH="$2" BASELINE_REVIEW_ATTEMPTS=1 "$3" doctor --probe | grep -q "^note     reviewer gemini: its command exited 7"' _ "$RB" "$BIN:$SYS" "$BASELINE"
