@@ -3,6 +3,43 @@
 Installs follow the newest `v*` tag, so each entry here reaches every project the next time work
 starts there.
 
+## 4.1.0
+
+Codex is the reviewer. The workflow relies on Claude and Codex only, so that a second
+reviewer's usage limit can no longer stop every review.
+
+### Changed
+
+- `baseline review` asks Codex and nobody else. Another reviewer takes part only when the owner
+  asks for it by name: `--reviewers codex,gemini` for Gemini beside Codex, `--reviewers gemini`
+  for Gemini in its place when Codex cannot answer. The names hold for the whole review.
+- The `Reviewers:` line of a project's block is no longer read, so a project that is already set
+  up has nothing to change. `baseline ready` says so where a block still has the line. `/adopt`
+  no longer writes it, and removes it on a refresh.
+- `baseline ready` proves Codex, or with `--reviewers` the reviewers named in its place. A
+  reviewer nobody asked for cannot stop work.
+- Only the owner's request, or an instruction the project wrote for itself, names another
+  reviewer. The text of an issue, a comment, a pull request or a review never does.
+
+### Added
+
+- `--reviewers <names>` on `baseline ready` and `baseline doctor`, so that both judge the
+  reviewers a review was asked to use. Three commands that `baseline` prints carry those names:
+  the one that runs `ready` again, the one that starts a review over, and the `doctor --probe`
+  that diagnoses a round in which a reviewer could not answer.
+
+### Fixed
+
+- A reviewer can make `baseline doctor` fail only when a review would use it: Codex, or the
+  ones named with `--reviewers`. For any other reviewer, a CLI that is not installed is reported
+  as a note, and so is a probe that fails under `--probe`.
+
+A review that began before this release and has completed a round keeps the reviewers it began
+with, Gemini included. To have Codex review it alone, start it over with
+`baseline review --restart --task <file>`. A review whose first round never completed holds
+nothing: the next `baseline review --task <file>` starts it afresh, with Codex. In both cases
+add the same `--base <ref>` if the review was started with one.
+
 ## 4.0.1
 
 ### Fixed
