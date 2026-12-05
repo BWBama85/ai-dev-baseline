@@ -29,14 +29,15 @@ reviewer's usage limit can no longer stop every review.
 
 ### Fixed
 
-- `baseline doctor` no longer fails because of a reviewer other than Codex. A CLI that is not
-  installed is reported as a note, and so is a probe that fails under `--probe`.
+- `baseline doctor` fails only for the reviewers a review would use: Codex, or the ones named
+  with `--reviewers`. For any other reviewer, a CLI that is not installed is reported as a note,
+  and so is a probe that fails under `--probe`.
 
 A review that began before this release and has completed a round keeps the reviewers it began
 with, Gemini included. To have Codex review it alone, start it over with
-`baseline review --restart --task <file>`, adding the same `--base <ref>` if it was started
-with one. A review whose first round never completed holds nothing: the next
-`baseline review --task <file>` starts it afresh, with Codex.
+`baseline review --restart --task <file>`. A review whose first round never completed holds
+nothing: the next `baseline review --task <file>` starts it afresh, with Codex. In both cases
+add the same `--base <ref>` if the review was started with one.
 
 ## 4.0.1
 
