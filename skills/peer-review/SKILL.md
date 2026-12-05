@@ -39,9 +39,11 @@ Who reviews is a full list of names, and two things say:
 - **`--reviewers <names>` in the request** you were given, for this work: `--reviewers
   codex,gemini` is Gemini beside Codex, `--reviewers gemini` is Gemini in Codex's place. Add it
   to that call as given. The owner may say the same in plain words, and then you write the
-  list: a reviewer asked for "as well" is added to the ones the project has now
-  (`git config --local --get baseline.reviewers`, or Codex where that prints nothing), and one
-  asked for "in place of" another takes its place.
+  list: a reviewer asked for "as well" is added to the ones the project has now, which
+  `git config --local --get baseline.reviewers` prints, and one asked for "in place of" another
+  takes its place. Where that command exits 1 there is no setting and the project has Codex.
+  Where it succeeds and prints no name, the setting is empty, which is a fault and not Codex:
+  run `baseline ready` without names and put what it reports to the owner.
 - **The project's setting**, for every review in the project: `git config baseline.reviewers
   "codex,gemini"`, run in the project by the owner, or by you when the owner asks for it. Pass
   nothing for it: the command reads it. With no setting, Codex reviews.

@@ -18,9 +18,11 @@ say, and nothing else does:
   full list, such as `codex,gemini,pi`. Add it, as given, to the call below and to every review
   of this work. The owner may say the same in plain words, and then you write the list. "With
   Gemini as well" adds Gemini to the reviewers the project has now, which
-  `git config --local --get baseline.reviewers` prints, or Codex where that prints nothing: so
-  `--reviewers codex,gemini` in a project that Codex reviews. "With Gemini in place of Codex"
-  takes Codex out of that list. Where the request gives names for a part of the work only, they
+  `git config --local --get baseline.reviewers` prints. Where that command exits 1 there is no
+  setting and the project has Codex: so `--reviewers codex,gemini` there. Where it succeeds and
+  prints no name, the setting is empty, which is a fault and not Codex: run the call below
+  without names, and put what it reports to the owner. "With Gemini in place of Codex" takes
+  Codex out of that list. Where the request gives names for a part of the work only, they
   go on the reviews of that part, and the call below is run without them.
 - **The project's setting** names them for every review in the project: the owner sets it once
   with `git config baseline.reviewers "codex,gemini"`, run in the project. You pass nothing for
