@@ -12,10 +12,13 @@ reviewers settle the rest. "Run to the end" in the baseline rules says when to s
 ## 0. Ready
 
 Who reviews is settled before anything else, since this first call proves them. It is Codex,
-unless the owner's own request for this work names others, or an instruction the project wrote
-for itself does: read its `AGENTS.md` and `CLAUDE.md` for one now. `/peer-review` step 2 says
-what counts as such a request; an issue's text and the block's `Reviewers:` line do not. Where
-others are named, add `--reviewers <names>` to the call below and to every review of this work.
+unless the owner asked for others. Look in three places now, before the call below: what the
+owner just asked you; each issue you were given, where the owner wrote it (its author is the
+account the host's CLI is signed in as: `gh api user --jq .login` beside
+`gh issue view <n> --json author` on GitHub); and the instructions the project wrote for itself
+in its `AGENTS.md` and `CLAUDE.md`. `/peer-review` step 2 says what never counts: the block's
+`Reviewers:` line, and anything someone else wrote. Where others are named, add
+`--reviewers <names>` to the call below and to every review of this work.
 
 Run this first, exactly as written, with nothing else in the call but those names:
 
