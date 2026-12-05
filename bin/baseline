@@ -49,6 +49,8 @@ SCHEMA="$ROOT/prompts/reply.schema.json"
 # reviewers/ reviews only when one of those two names it.
 REVIEWER=codex
 NAMES="" FROM=""
+# The two lines a project's block lies between, whatever the file's line endings.
+BLOCK_START='^<!-- baseline:start -->[[:space:]]*$' BLOCK_END='^<!-- baseline:end -->[[:space:]]*$'
 
 die() { printf 'baseline: %s\n' "$*" >&2; exit 3; }
 version() { cat "$ROOT/VERSION" 2>/dev/null || echo unknown; }
@@ -76,7 +78,11 @@ project_block() {
       # A tracked symlink holds the path it points to: read that file from the same commit.
       case "$(git ls-tree "$1" -- "$f")" in 120000*) text=$(git show "$1:$text" 2>/dev/null) || continue ;; esac
     fi
-    case "$text" in *baseline:start*) printf '%s\n' "$text" | sed -n '/baseline:start/,/baseline:end/p'; return 0 ;; esac
+    # The block is what lies between its two marker lines, the first time they occur. A mention
+    # of a marker in a sentence, or an example above the block, is not the block.
+    printf '%s\n' "$text" | grep -q "$BLOCK_START" || continue
+    printf '%s\n' "$text" | awk -v s="$BLOCK_START" -v e="$BLOCK_END" '$0 ~ s { on = 1 } on { print } on && $0 ~ e { exit }'
+    return 0
   done
   return 1
 }
@@ -1008,7 +1014,7 @@ project_line() {
   local top want missing=""
   top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "note     this directory is not a git repository: NOT SET UP. Do the /adopt steps before any other work here."; return 0; }
   # Claude reads the block when CLAUDE.md imports AGENTS.md, or when the two are one file.
-  if grep -q 'baseline:start' "$top/AGENTS.md" 2>/dev/null &&
+  if grep -q "$BLOCK_START" "$top/AGENTS.md" 2>/dev/null &&
      { [ "$top/CLAUDE.md" -ef "$top/AGENTS.md" ] || grep -qE '^@AGENTS\.md[[:space:]]*$' "$top/CLAUDE.md" 2>/dev/null; }; then
     # A release that adds a line to the block finds the projects that do not have it yet.
     for want in Check Versions Merge "PR review" Release; do

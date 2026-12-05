@@ -859,6 +859,21 @@ t "with the line gone, Codex reviews alone" review --restart --task "$T/task"
 t "by default"                          has "$T/review.out" "reviewers: codex (from the default)"
 t "and nobody else"                     not test -e "$STUB/agy.prompt"
 
+# Words about the block above it are not the block.
+RP="$T/revprose"; project "$RP"; PROJ=$RP; stubs
+{ printf 'The block below sits between baseline:start and baseline:end. A line in it could read:\n\n- Reviewed by: gemini\n- PR review: copilot\n\n'; git -C "$RP" show main:AGENTS.md; } > "$T/agents.tmp"
+git -C "$RP" update-ref refs/heads/main "$(git -C "$RP" commit-tree "$(git -C "$RP" mktree <<EOF2
+100644 blob $(git -C "$RP" hash-object -w "$T/agents.tmp")	AGENTS.md
+$(git -C "$RP" ls-tree main | grep -v 'AGENTS.md$')
+EOF2
+)" -p main -m "a sentence about the block, above it")"
+t "an example line above the block names nobody: the review is by Codex" review --task "$T/task"
+t "by default"                          has "$T/review.out" "reviewers: codex (from the default)"
+t "and the example's reviewer is not sent the change" not test -e "$STUB/agy.prompt"
+reviewed_by "$RP" "- Reviewed by: codex, gemini"; stubs
+t "while the line inside the block counts" review --task "$T/task"
+t "as the block's own"                  has "$T/review.out" "reviewers: codex gemini (from this project's block)"
+
 # A change cannot choose its own reviewers: the work branch adds the line, the default branch has none.
 RC="$T/revself"; project "$RC"; PROJ=$RC; stubs
 awk '{print} /^- Check:/{print "- Reviewed by: gemini"}' "$RC/AGENTS.md" > "$T/agents.tmp" && cat "$T/agents.tmp" > "$RC/AGENTS.md"
