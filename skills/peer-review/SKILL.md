@@ -68,15 +68,19 @@ round.
 
 - **Exit 0, `PASS`**: every reviewer passed this exact tree. Go to step 4.
 - **Exit 1, `FAIL`**: findings, each with an id such as `R1-codex-2`. Go to step 3.
-- **Exit 2, `FAIL`**: a reviewer could not answer even after three attempts, and nothing was
-  recorded. This is a fault to fix, not a result. Run the `~/.claude/baseline/bin/baseline
-  doctor --probe --reviewers <names>` command it printed: the names are this review's
-  reviewers, wherever they came from, so those are the ones checked, whatever the project's
-  setting says by now. Do what each `FIX` line names, and run the same review command again, leaving
-  `--restart` out if it had it: that asks the same reviewers. Only where the owner changes who
-  reviews do you start the review over, with `--restart --task <file>`. Only a
-  cause you cannot act on (signing in to an account, an exhausted quota) goes to the owner, with
-  the exact command.
+- **Exit 2, `FAIL`**: a reviewer could not be asked, or could not answer, and nothing was
+  recorded. This is a fault to fix, not a result. The output says which of two it was:
+  - **The round was not started**, because a reviewer is not proven. Each `FIX` line it printed
+    names what is wrong and what to run: do that.
+  - **A reviewer could not answer**, even after three attempts. Run the
+    `~/.claude/baseline/bin/baseline doctor --probe --reviewers <names>` command it printed: the
+    names are this review's reviewers, wherever they came from, so those are the ones checked,
+    whatever the project's setting says by now. Do what each `FIX` line names.
+
+  Then run the same review command again, leaving `--restart` out if it had it: that asks the
+  same reviewers. Only where the owner changes who reviews do you start the review over, with
+  `--restart --task <file>`. Only a cause you cannot act on (signing in to an account, an
+  exhausted quota) goes to the owner, with the exact command.
 
 ## 3. Handle the findings, and learn as you go
 
