@@ -14,7 +14,9 @@ machine and every project uses. README.md says what it does for a user.
   GitHub, or that the project has tests.
 - **Claude builds; the reviewers decide.** A reviewer is one executable in `reviewers/`. It is
   handed a prompt, must reply in `prompts/reply.schema.json`, and must be unable to write.
-  `baseline ready` proves both for real.
+  `baseline ready` proves both for real. Codex reviews. Any other reviewer takes part,
+  beside Codex or in its place, only when the owner asks for it by name, and nothing may add
+  one unasked.
 - **Runs to the end.** Nothing a skill tells Claude to do may need a permission prompt or an
   answer from the owner, short of the two cases in "Run to the end" in `rules/baseline.md`.
 - **One footprint per project:** the block `/adopt` writes into its AGENTS.md.
@@ -28,7 +30,7 @@ machine and every project uses. README.md says what it does for a user.
 | `rules/lessons.md` | Lessons that hold in every project; loaded by Claude and shown to reviewers |
 | `skills/<name>/SKILL.md` | `/plan`, `/implement`, `/peer-review`, `/adopt`, `/release` |
 | `prompts/review.md`, `prompts/reply.schema.json` | What a reviewer is told, and the shape of its reply |
-| `reviewers/<name>` | One adapter per reviewer: `codex`, `gemini` |
+| `reviewers/<name>` | One adapter per reviewer: `codex`, which reviews unless a review names others, and `gemini`, which reviews when asked for |
 | `bin/baseline` | `ready`, `review`, `approved`, `pr`, `answer`, `update`, `doctor` |
 | `hooks/session-start.sh` | Calls `baseline update`, throttled |
 | `bin/watch-releases`, `.github/workflows/watch.yml` | Once a day, lists new releases of the three CLIs in one issue |
@@ -38,8 +40,9 @@ machine and every project uses. README.md says what it does for a user.
 ## Adding a reviewer
 
 Add an executable `reviewers/<name>` that honours the contract in the header of
-`reviewers/codex`, its name in lower-case letters, digits and hyphens, name it in a project's `Reviewers:` line, and run `baseline doctor --probe`.
-The majority rule counts however many reviewers there are.
+`reviewers/codex`, its name in lower-case letters, digits and hyphens, and run `baseline doctor --probe`.
+It reviews when a review names it (`baseline review --reviewers`). The majority rule counts
+however many reviewers there are.
 
 ## Releasing
 
@@ -55,7 +58,6 @@ An issue titled `lesson: ...` is a lesson some project found that holds everywhe
 ## Baseline
 
 - Check: `./test.sh && shellcheck --severity=warning install.sh uninstall.sh bin/baseline bin/watch-releases hooks/session-start.sh reviewers/codex reviewers/gemini test.sh`
-- Reviewers: codex, gemini
 - Versions: latest stable
 - Merge: auto
 - PR review: codex

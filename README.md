@@ -1,7 +1,7 @@
 # ai-dev-baseline
 
-One development workflow for every project on your machine: **Claude builds, Codex and Gemini
-decide whether it passes, and what the review teaches is kept.** You start the work. It runs to
+One development workflow for every project on your machine: **Claude builds, Codex decides
+whether it passes, and what the review teaches is kept.** You start the work. It runs to
 the end without asking you anything.
 
 It is deliberately small: one page of rules, five skills, one script, two reviewer adapters and
@@ -11,22 +11,24 @@ one hook.
 
 ```
 you ──▶ Claude: ready ▶ understand ▶ build ▶ check ──▶ Codex ──┐
-                                 ▲                     Gemini ─┤
+                                 ▲                             │
                                  │                             ▼
                                  └── fix, or dispute ◀── findings ── PASS ▶ merge ▶ learn
 ```
 
-1. **Ready.** Before any work, the install moves to the newest release and each reviewer is
+1. **Ready.** Before any work, the install moves to the newest release and the reviewer is
    proven to answer and to be unable to write.
 2. **Claude** reads the task and the code, makes the smallest change that meets the goal, and
    runs the project's check once.
-3. **The reviewers** are the quality gate. Each reviews the change independently and read-only,
-   working from a copy of the tracked files, and replies in a fixed JSON shape: `PASS`, or a list
-   of findings.
+3. **Codex** is the quality gate. It reviews the change independently and read-only, working
+   from a copy of the tracked files, and replies in a fixed JSON shape: `PASS`, or a list of
+   findings. Another reviewer takes part only when you ask for it by name: Gemini can review
+   beside Codex, or in its place when Codex cannot answer (`--reviewers` on `baseline ready` and
+   `baseline review`).
 4. **Claude fixes or disputes.** A finding Claude agrees with is fixed. A finding Claude believes
-   is wrong is disputed, and then every reviewer rules on it, including the one who did not raise
-   it. It is dropped only when a majority of all agents says it is not an issue: two of three
-   today, six of ten with nine reviewers. Otherwise Claude fixes it.
+   is wrong is disputed, and then every reviewer rules on it, including one who did not raise it.
+   It is dropped only when a majority of all agents says it is not an issue: with Codex alone
+   that takes Codex's agreement, and with two reviewers, two of three. Otherwise Claude fixes it.
 5. **Until every reviewer passes.** There is no round limit and nothing ships with a finding
    open. Later rounds show the reviewers what changed since the last one. A pass is for one exact
    tree, and `baseline approved` confirms the commit being shipped is that tree.
@@ -75,9 +77,9 @@ your account can read.
 
 ## Install
 
-You need Claude Code, `git`, `jq`, and the reviewers' CLIs signed in: `codex`, and `agy` (the
-Antigravity CLI, which is how Gemini is reached). Works on macOS and Linux (WSL included), with
-any bash from 3.2.
+You need Claude Code, `git`, `jq`, and the `codex` CLI signed in. `agy` (the Antigravity CLI,
+which is how Gemini is reached) is needed only when you ask for Gemini. Works on macOS and Linux
+(WSL included), with any bash from 3.2.
 
 ```bash
 git clone https://github.com/BWBama85/ai-dev-baseline ~/Code/ai-dev-baseline
@@ -103,7 +105,6 @@ sees the project is not set up and runs `/adopt`, which adds one block to `AGENT
 ## Baseline
 
 - Check: `npm test`
-- Reviewers: codex, gemini
 - Versions: latest stable
 - Merge: auto
 - PR review: codex
@@ -123,8 +124,8 @@ used baseline v3 also has its v3 files removed in that change (`agents.toml`,
 `.ai-dev-baseline/`, `.claude/scripts/`), with the check command carried over.
 
 **Every project, every time work starts.** `/implement` begins with `baseline ready`. In a few
-seconds it fetches the newest release of the baseline and installs it, re-proves this project's
-reviewers if anything about one has changed or twelve hours have passed, and reports whether the
+seconds it fetches the newest release of the baseline and installs it, re-proves the
+reviewer if anything about it has changed or twelve hours have passed, and reports whether the
 project's setup is current. When a release adds a line to the block, this is where each project
 is found to lack it, and `/implement` refreshes the block before the task. Work in progress is not interrupted: the check happens when new work
 begins, and while a review is between rounds anywhere on the machine, a new release waits.

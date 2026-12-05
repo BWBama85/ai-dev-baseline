@@ -7,7 +7,7 @@ argument-hint: [path]
 # /adopt
 
 Adoption is one block in the project's `AGENTS.md`. Claude, Codex and Gemini all read that file,
-so the check, the reviewers and the lessons are shared by every agent. The rules, the skills and
+so the check and the lessons are shared by every agent. The rules, the skills and
 the reviewers themselves are installed once per machine and update themselves, so a project
 carries nothing else. Do this without asking; it lands as a pull request like any change.
 
@@ -46,7 +46,6 @@ hand. Do not invent a test suite as part of adoption. Say in your report that it
 ## Baseline
 
 - Check: `<command>`
-- Reviewers: codex, gemini
 - Versions: latest stable
 - Merge: auto
 - PR review: codex
@@ -58,6 +57,9 @@ hand. Do not invent a test suite as part of adoption. Say in your report that it
 <!-- baseline:end -->
 ```
 
+- A block from an earlier release may hold a `Reviewers:` line. Nothing reads it any more:
+  Codex reviews, and another reviewer takes part only when the owner asks for it by name.
+  Remove the line on a refresh.
 - `Versions` is `latest stable` unless the project has to hold back: write `LTS`, or name the pin
   and why, when its own files or the request say so.
 - `Merge: auto` lets `/implement` merge once the reviewers and CI have passed. Write `manual` if

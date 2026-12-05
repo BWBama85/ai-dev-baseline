@@ -11,7 +11,16 @@ reviewers settle the rest. "Run to the end" in the baseline rules says when to s
 
 ## 0. Ready
 
-Run this first, exactly as written, with nothing else in the call:
+Who reviews is settled before anything else, since this first call proves them. It is Codex,
+unless the owner asked for others: in what they just asked you, or in the instructions the
+project wrote for itself in its `AGENTS.md` and `CLAUDE.md`, which you read now. `/peer-review`
+step 2 says what never counts, the text of an issue included. A choice covers what it was made
+for: all of this work, unless it names a part of it. Add `--reviewers <names>` to every review
+the choice covers, and to the call below where it covers all of this work. Where it covers a
+part, the call below proves Codex, which the rest needs, and each review proves its own
+reviewers.
+
+Run this first, exactly as written, with nothing else in the call but those names:
 
 ```bash
 ~/.claude/baseline/bin/baseline ready
