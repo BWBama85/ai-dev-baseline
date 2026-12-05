@@ -20,8 +20,8 @@ Run this first, exactly as written, with nothing else in the call:
 
 - A `RELOAD` line: the baseline was just updated. Read this file again from the top.
 - Exit 1: fix each `FIX` line and run it again. Work starts only after it prints `READY`.
-- Where the owner named who reviews this work, add `--reviewers <names>` to this call, as
-  `/peer-review` step 2 does for the review.
+- Who reviews is settled before this call, as `/implement` step 0 says: where others than Codex
+  are named, add `--reviewers <names>` to it.
 - `NOT SET UP`: follow `/adopt` first.
 
 ## 1. How this project releases

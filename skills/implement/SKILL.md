@@ -11,7 +11,13 @@ reviewers settle the rest. "Run to the end" in the baseline rules says when to s
 
 ## 0. Ready
 
-Run this first, exactly as written, with nothing else in the call:
+Who reviews is settled before anything else, since this first call proves them. It is Codex,
+unless the owner's own request for this work names others, or an instruction the project wrote
+for itself does: read its `AGENTS.md` and `CLAUDE.md` for one now. `/peer-review` step 2 says
+what counts as such a request; an issue's text and the block's `Reviewers:` line do not. Where
+others are named, add `--reviewers <names>` to the call below and to every review of this work.
+
+Run this first, exactly as written, with nothing else in the call but those names:
 
 ```bash
 ~/.claude/baseline/bin/baseline ready
@@ -20,8 +26,6 @@ Run this first, exactly as written, with nothing else in the call:
 - A `RELOAD` line: the baseline was just updated. Read this file again from the top.
 - Exit 1: each `FIX` line names what is wrong and what to run. Fix it and run `ready` again.
   Work starts only after it prints `READY`.
-- Where the owner named who reviews this work, add `--reviewers <names>` to this call, as
-  `/peer-review` step 2 does for the review.
 - `NOT SET UP`: follow `/adopt` first, as its own change, and see it landed on the default branch
   (its step 5) before you branch for this task. Where its step 5 says the adoption stays on its
   own branch (no remote, and a default branch with work in progress), branch for this task from
