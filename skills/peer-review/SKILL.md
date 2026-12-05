@@ -43,7 +43,8 @@ Who reviews is a full list of names, and two things say:
   `git config --local --get baseline.reviewers` prints, and one asked for "in place of" another
   takes its place. Where that command exits 1 there is no setting and the project has Codex.
   Where it succeeds and prints no name, the setting is empty, which is a fault and not Codex:
-  run `baseline ready` without names and put what it reports to the owner.
+  run `~/.claude/baseline/bin/baseline ready` without names and put what it reports to the
+  owner.
 - **The project's setting**, for every review in the project: `git config baseline.reviewers
   "codex,gemini"`, run in the project by the owner, or by you when the owner asks for it. Pass
   nothing for it: the command reads it. With no setting, Codex reviews.
