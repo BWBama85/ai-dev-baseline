@@ -118,17 +118,19 @@ That block, plus an `@AGENTS.md` line in `CLAUDE.md`, is the whole footprint. `A
 file, state directory, per-project hook or CI is added, so adopting cannot break a project, and
 removing the block undoes it.
 
-**Who reviews.** Codex, unless one of two places names the reviewers. Each is a full list:
-`codex, gemini` is Gemini beside Codex, and `gemini` alone is Gemini in its place.
+**Who reviews.** Codex, unless one of two things names the reviewers. Each is a full list:
+`codex,gemini` is Gemini beside Codex, and `gemini` alone is Gemini in its place.
 
-| For | Where | Example |
+| For | How | Example |
 |---|---|---|
-| Every review in a project | a line in its block | `- Reviewed by: codex, gemini` |
+| Every review in a project | a setting, made once in the project | `git config baseline.reviewers "codex,gemini"` |
 | One piece of work | on the request that starts it | `/implement 123 --reviewers codex,gemini` |
 
-The request wins over the block for that work. The block's line counts as it is on the default
-branch, so a change cannot choose its own reviewers. Nothing else names a reviewer: not an
-issue, a comment or a pull request. `baseline ready` prints who reviews and which place said so.
+The request wins over the setting for that work. The setting lives in the project's git
+configuration on your machine, shared by all its worktrees, and not in its files: no change can
+choose its own reviewers, and neither can an issue, a comment or a pull request.
+`git config --unset baseline.reviewers` goes back to Codex. `baseline ready` prints who reviews
+and which of the two said so.
 
 **An existing project.** The same thing happens the first time work starts there. A project that
 used baseline v3 also has its v3 files removed in that change (`agents.toml`,

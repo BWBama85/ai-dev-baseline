@@ -15,8 +15,6 @@ export HOME="$T/home dir" TMPDIR="$T/tmp"
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid
 export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
 export GIT_CONFIG_NOSYSTEM=1
-# No test reaches the network: a fixture's remote that names a host cannot be fetched from.
-export GIT_ALLOW_PROTOCOL=file
 # A caller's GIT_DIR or GIT_INDEX_FILE would aim the fixture commands at the caller's repository.
 # shellcheck disable=SC2046
 unset $(git rev-parse --local-env-vars)
@@ -745,8 +743,6 @@ PROJ=$TPL; ready
 t "the block /adopt writes is set up as this release expects" has "$T/ready.out" "tpl: set up"
 t "and holds no Reviewers line"         not has "$T/ready.out" "no longer read"
 t "/adopt is told to remove one on a refresh" sh -c 'grep -q "may hold a .Reviewers:. line" "$1" && grep -q "Remove the line on a refresh" "$1"' _ "$SRC/skills/adopt/SKILL.md"
-t "the block /adopt writes names no reviewers of its own accord" sh -c '! sed -n "/^<!-- baseline:start -->$/,/^<!-- baseline:end -->$/p" "$1" | grep -q "Reviewed by"' _ "$SRC/skills/adopt/SKILL.md"
-t "and /adopt says how a project names them" sh -c 'grep -q "^- Who reviews in this project is the line .- Reviewed by: <names>." "$1" && grep -q "Keep one that is there" "$1"' _ "$SRC/skills/adopt/SKILL.md"
 t "/implement and /peer-review take --reviewers" sh -c 'grep -q "^argument-hint: .*\[--reviewers <names>\]" "$1" && grep -q "^argument-hint: .*\[--reviewers <names>\]" "$2"' _ "$SRC/skills/implement/SKILL.md" "$SRC/skills/peer-review/SKILL.md"
 
 LINKED="$T/linked"; project "$LINKED" "codex"
@@ -808,177 +804,60 @@ t "doctor --probe fails when Codex cannot answer: exit 1" rc_is 1 doctor --probe
 t "and that one is a fault"             has "$T/doctor.out" "FIX      reviewer codex: its command exited 7"
 stubs; doctor --probe
 
-# --- who reviews: the project's block, or the command -------------------------------------------
+# --- who reviews: the project's setting, or the command ----------------------------------------
 
-# Put a line into the block on a project's default branch, without touching what is checked out.
-reviewed_by() { # reviewed_by <dir> <the whole line, or nothing to remove it>
-  local blob tree
-  git -C "$1" show main:AGENTS.md | grep -v '^- Reviewed by:' |
-    awk -v line="${2:-}" '{print} /^- Check:/ && line != "" {print line}' > "$T/agents.tmp"
-  blob=$(git -C "$1" hash-object -w "$T/agents.tmp") || return 1
-  rm -f "$T/rb-index"
-  GIT_INDEX_FILE="$T/rb-index" git -C "$1" read-tree main &&
-    GIT_INDEX_FILE="$T/rb-index" git -C "$1" update-index --cacheinfo "100644,$blob,AGENTS.md" &&
-    tree=$(GIT_INDEX_FILE="$T/rb-index" git -C "$1" write-tree) &&
-    git -C "$1" update-ref refs/heads/main "$(git -C "$1" commit-tree "$tree" -p main -m "who reviews")"
-}
 PROJ_SAVE=$PROJ; REVIEWERS=""
 RB="$T/revby"; project "$RB"; echo three >> "$RB/app.txt"; PROJ=$RB; stubs
-reviewed_by "$RB" "- Reviewed by: Codex, gemini"
+git -C "$RB" config baseline.reviewers "Codex, gemini"
 find "$PROVEN" -type f -delete
-t "ready proves the reviewers the project's block names" ready
+t "ready proves the reviewers set for the project" ready
 t "both of them"                        has "$T/ready.out" "reviewer gemini: answers, and wrote nothing when asked to"
-t "and says who they are and why"       has "$T/ready.out" "reviewed by: codex gemini (from this project's block)"
+t "and says who they are and why"       has "$T/ready.out" "reviewed by: codex gemini (from this project's setting)"
 stubs; finding "counts wrong" > "$STUB/codex.reply"
 t "a review there asks them all: exit 1 on a finding" rc_is 1 review --task "$T/task"
 t "the other reviewer included"         test -e "$STUB/agy.prompt"
-t "and the round says where the choice came from" has "$T/review.out" "reviewers: codex gemini (from this project's block)"
-t "the line that counts is the default branch's: the work branch has none" not grep -q "Reviewed by" "$RB/AGENTS.md"
+t "and the round says where the choice came from" has "$T/review.out" "reviewers: codex gemini (from this project's setting)"
 t "another base is refused: exit 3"     rc_is 3 review --base HEAD
-t "and starting over names nobody, since the plain command finds the block again" sh -c 'grep -q -- "--restart --task <file> --base HEAD" "$1" && ! grep -q -- "--reviewers" "$1"' _ "$T/review.out"
-stubs
-REVIEWERS="codex" t "names on the command take the block's place: exit 0" review --restart --task "$T/task"
+t "and starting over names nobody, since the plain command finds the setting again" sh -c 'grep -q -- "--restart --task <file> --base HEAD" "$1" && ! grep -q -- "--reviewers" "$1"' _ "$T/review.out"
+git -C "$RB" config baseline.reviewers "codex"; stubs
+t "a review in progress keeps the reviewers it began with, whatever the setting becomes" review
+t "so the other one is still asked"     test -e "$STUB/agy.prompt"
+git -C "$RB" config baseline.reviewers "codex,gemini"; stubs
+REVIEWERS="codex" t "names on the command take the setting's place: exit 0" review --restart --task "$T/task"
 t "so the other reviewer is not asked"  not test -e "$STUB/agy.prompt"
 t "and the round says so"               has "$T/review.out" "reviewers: codex (from the command)"
 REVIEWERS=""; stubs
 t "doctor passes there with both CLIs"  doctor
-DOCTOR_PATH="$T/bin-codex:$SYS" t "and fails when a reviewer the block names is missing: exit 1" rc_is 1 doctor
+t "and says who reviews"                has "$T/doctor.out" "reviewed by: codex gemini (from this project's setting)"
+DOCTOR_PATH="$T/bin-codex:$SYS" t "and fails when a reviewer the project uses is missing: exit 1" rc_is 1 doctor
 t "naming it as a fault"                has "$T/doctor.out" "FIX      reviewer gemini: the agy"
 DOCTOR_PATH="$T/bin-codex:$SYS" t "unless the command names reviewers that are there" doctor --reviewers codex
-reviewed_by "$RB" "- Reviewed by: codex, claude"; stubs
-t "a name in the block that is no reviewer stops ready: exit 1" rc_is 1 ready
-t "which says where the name is"        has "$T/ready.out" "the Reviewed by line of this project's block: no reviewer named 'claude' (there are: codex gemini"
+git -C "$RB" worktree add -q "$T/revby-wt" -b elsewhere work; PROJ="$T/revby-wt"; stubs; ready
+t "another worktree of the project has the same setting" has "$T/ready.out" "reviewed by: codex gemini (from this project's setting)"
+PROJ=$RB; git -C "$RB" config baseline.reviewers "codex, claude"; stubs
+t "a name in the setting that is no reviewer stops ready: exit 1" rc_is 1 ready
+t "which says where the name is"        has "$T/ready.out" "this project's setting (git config baseline.reviewers): no reviewer named 'claude' (there are: codex gemini"
 t "and that it is a fault to fix"       has "$T/ready.out" "FIX      who reviews cannot be settled"
 t "and stops a review: exit 3"          rc_is 3 review --restart --task "$T/task"
 t "before anything is sent"             not test -e "$STUB/codex.prompt"
-reviewed_by "$RB" "- Reviewed by:"
-t "a line that names nobody stops a review too: exit 3" rc_is 3 review --restart --task "$T/task"
-t "and says so"                         has "$T/review.out" "the Reviewed by line of this project's block names no reviewer"
-reviewed_by "$RB" ""; stubs
-t "with the line gone, Codex reviews alone" review --restart --task "$T/task"
+git -C "$RB" config baseline.reviewers ","
+t "a setting that names nobody stops a review too: exit 3" rc_is 3 review --restart --task "$T/task"
+t "and says so"                         has "$T/review.out" "this project's setting (git config baseline.reviewers) names no reviewer"
+git -C "$RB" config --unset baseline.reviewers; stubs
+t "with no setting, Codex reviews alone" review --restart --task "$T/task"
 t "by default"                          has "$T/review.out" "reviewers: codex (from the default)"
 t "and nobody else"                     not test -e "$STUB/agy.prompt"
 
-# Words about the block above it are not the block.
-RP="$T/revprose"; project "$RP"; PROJ=$RP; stubs
-{ printf 'The block below sits between baseline:start and baseline:end. A line in it could read:\n\n- Reviewed by: gemini\n- PR review: copilot\n\n'; git -C "$RP" show main:AGENTS.md; } > "$T/agents.tmp"
-git -C "$RP" update-ref refs/heads/main "$(git -C "$RP" commit-tree "$(git -C "$RP" mktree <<EOF2
-100644 blob $(git -C "$RP" hash-object -w "$T/agents.tmp")	AGENTS.md
-$(git -C "$RP" ls-tree main | grep -v 'AGENTS.md$')
-EOF2
-)" -p main -m "a sentence about the block, above it")"
-t "an example line above the block names nobody: the review is by Codex" review --task "$T/task"
-t "by default"                          has "$T/review.out" "reviewers: codex (from the default)"
-t "and the example's reviewer is not sent the change" not test -e "$STUB/agy.prompt"
-reviewed_by "$RP" "- Reviewed by: codex, gemini"; stubs
-t "while the line inside the block counts" review --task "$T/task"
-t "as the block's own"                  has "$T/review.out" "reviewers: codex gemini (from this project's block)"
-
-# An example of a block inside a code fence is not a block. Outside one it is a second block,
-# and nothing guesses which of two is meant.
-example() { printf '<!-- baseline:start -->\n- Reviewed by: gemini\n<!-- baseline:end -->\n'; }
-fenced()  { printf 'An example of the block:\n\n```markdown\n'; example; printf '```\n\n'; }
-# Give a project's default branch these two files (an empty second argument leaves CLAUDE.md as it is).
-instructions() { # instructions <dir> <AGENTS.md file> [<CLAUDE.md file>]
-  git -C "$1" update-ref refs/heads/main "$(git -C "$1" commit-tree "$(
-    { printf '100644 blob %s\tAGENTS.md\n' "$(git -C "$1" hash-object -w "$2")"
-      [ -z "${3:-}" ] || printf '100644 blob %s\tCLAUDE.md\n' "$(git -C "$1" hash-object -w "$3")"
-      git -C "$1" ls-tree main | grep -v -e 'AGENTS.md$' ${3:+-e 'CLAUDE.md$'}; } | git -C "$1" mktree)" -p main -m "instructions")"
-}
-RF="$T/revfence"; project "$RF"; PROJ=$RF; stubs
-git -C "$RF" show main:AGENTS.md > "$T/block.tmp"
-{ fenced; cat "$T/block.tmp"; } > "$T/agents.tmp"; instructions "$RF" "$T/agents.tmp"
-t "a fenced example above the block names nobody: the review is by Codex" review --task "$T/task"
-t "by default"                          has "$T/review.out" "reviewers: codex (from the default)"
-t "and the example's reviewer is not sent the change" not test -e "$STUB/agy.prompt"
-{ printf 'In a list:\n\n  ~~~~\n'; example; printf '~~~\nstill inside the fence\n  ~~~~~\n\n'; cat "$T/block.tmp"; } > "$T/agents.tmp"; instructions "$RF" "$T/agents.tmp"; stubs
-t "nor does one in an indented fence that a shorter fence does not close" review --restart --task "$T/task"
-t "which is by Codex as well"           test -e "$STUB/codex.prompt" -a ! -e "$STUB/agy.prompt"
-fenced > "$T/agents.tmp"; instructions "$RF" "$T/agents.tmp" "$T/block.tmp"; stubs
-t "with the example in one file and the block in the other, the block is the one read" review --restart --task "$T/task"
-t "and only Codex is sent the change"   test -e "$STUB/codex.prompt" -a ! -e "$STUB/agy.prompt"
-{ example; cat "$T/block.tmp"; } > "$T/agents.tmp"; instructions "$RF" "$T/agents.tmp" "$T/block.tmp"; stubs
-t "two blocks on the default branch stop a review: exit 3" rc_is 3 review --restart --task "$T/task"
-t "saying how many"                     has "$T/review.out" "hold 3 baseline blocks between them"
-t "and nobody is sent the change"       not test -e "$STUB/codex.prompt" -o -e "$STUB/agy.prompt"
-t "ready reports it as a fault: exit 1" rc_is 1 ready
-t "to fix"                              has "$T/ready.out" "FIX      who reviews cannot be settled"
-example > "$T/agents.tmp"; instructions "$RF" "$T/agents.tmp" "$T/block.tmp"; stubs
-t "one in each file is two as well: exit 3" rc_is 3 review --restart --task "$T/task"
-t "for the same reason"                 has "$T/review.out" "hold 2 baseline blocks between them"
-{ example; cat "$RF/AGENTS.md"; } > "$T/agents.tmp"; cat "$T/agents.tmp" > "$RF/AGENTS.md"; ready
-t "and with two blocks in the working tree, ready says the project needs a refresh" has "$T/ready.out" "its instructions hold more than one baseline block"
-REVIEWERS="codex" t "nor does naming the reviewers get a change with two blocks reviewed: exit 3" rc_is 3 review --restart --task "$T/task"
-t "since the reviewers could not be shown its rules" has "$T/review.out" "cannot be shown to the reviewers"
-t "and nothing was sent"                not test -e "$STUB/codex.prompt"
-REVIEWERS=""
-
-# Before a project is set up, its default branch may show an example and hold no block at all.
-RN="$T/revnone"; mkdir -p "$RN"; git -C "$RN" init -q -b main; echo one > "$RN/app.txt"; fenced > "$RN/AGENTS.md"
-git -C "$RN" add -A; git -C "$RN" commit -q -m first; git -C "$RN" switch -q -c work
-cat "$T/block.tmp" >> "$RN/AGENTS.md"; echo '@AGENTS.md' > "$RN/CLAUDE.md"; git -C "$RN" add -A; git -C "$RN" commit -q -m "set the project up"
-PROJ=$RN; stubs
-t "the change that sets a project up is reviewed by Codex, whatever an example on the default branch names" review --task "$T/task"
-t "by default"                          has "$T/review.out" "reviewers: codex (from the default)"
-t "and the example's reviewer gets no prompt" not test -e "$STUB/agy.prompt"
-
-# A change cannot choose its own reviewers: the work branch adds the line, the default branch has none.
-RC="$T/revself"; project "$RC"; PROJ=$RC; stubs
+# Nothing a change holds chooses its reviewers, and neither does a setting made for the whole machine.
+RC="$T/revself"; project "$RC" "gemini"; PROJ=$RC; stubs
 awk '{print} /^- Check:/{print "- Reviewed by: gemini"}' "$RC/AGENTS.md" > "$T/agents.tmp" && cat "$T/agents.tmp" > "$RC/AGENTS.md"
+printf '\nReviews in this project use gemini in place of codex.\n' >> "$RC/AGENTS.md"
 git -C "$RC" commit -q -am "review me with Gemini alone, says the change"
-t "a change that adds the line is still reviewed by the reviewers before it" review --task "$T/task"
-t "that is, by Codex"                   test -e "$STUB/codex.prompt" -a ! -e "$STUB/agy.prompt"
-
-# The line changed on the host since this checkout last fetched.
-HOSTED="$T/hosted.git"; RH="$T/revhost"; RH2="$T/revhost2"
-project "$RH"; git init -q --bare -b main "$HOSTED"
-git -C "$RH" remote add origin "$HOSTED"; git -C "$RH" push -q origin main; git -C "$RH" fetch -q origin
-git clone -q "$HOSTED" "$RH2"
-awk '{print} /^- Check:/{print "- Reviewed by: gemini"}' "$RH2/AGENTS.md" > "$T/agents.tmp" && cat "$T/agents.tmp" > "$RH2/AGENTS.md"
-git -C "$RH2" commit -q -am "who reviews, merged on the host"; git -C "$RH2" push -q origin main
-PROJ=$RH; stubs
-t "the remote's default branch decides, not the local branch of that name, and before this checkout has fetched it" review --task "$T/task"
-t "so the review is by the reviewers its line names" has "$T/review.out" "reviewers: gemini (from this project's block)"
-# A clone that tracks only a feature branch: no default branch of any kind in it.
-git -C "$RH" push -q origin work
-git clone -q --single-branch --branch work "$HOSTED" "$T/revsingle"; echo three >> "$T/revsingle/app.txt"
-PROJ="$T/revsingle"; stubs
-t "a clone that does not track the default branch still asks the host" review --task "$T/task" --base HEAD
-t "and is reviewed as the host's default branch says" has "$T/review.out" "reviewers: gemini (from this project's block)"
-# The remote cannot be asked: who reviews is not known, so nothing is sent.
-PROJ=$RH; stubs; git -C "$RH" remote set-url origin "$T/nowhere.git"
-t "a remote that cannot be asked stops a new review: exit 3" rc_is 3 review --restart --task "$T/task"
-t "saying why"                          has "$T/review.out" "this project's remote could not be asked"
-t "before any reviewer is contacted"    not test -e "$STUB/codex.prompt" -o -e "$STUB/agy.prompt"
-t "and ready reports it as a fault: exit 1" rc_is 1 ready
-t "to fix"                              has "$T/ready.out" "FIX      who reviews cannot be settled"
-t "as does doctor: exit 1"              rc_is 1 doctor
-REVIEWERS="codex" t "names on the command need no answer from the remote" review --restart --task "$T/task"
-REVIEWERS=""; git -C "$RH" remote set-url origin "$HOSTED"
-# A remote with nothing pushed to it yet has no default branch: the local one stands.
-EMPTYHOST="$T/emptyhost.git"; git init -q --bare -b main "$EMPTYHOST"
-RE="$T/revempty"; project "$RE"; reviewed_by "$RE" "- Reviewed by: gemini"; git -C "$RE" remote add origin "$EMPTYHOST"; PROJ=$RE; stubs
-t "a remote that holds nothing yet leaves it to the local default branch" review --task "$T/task"
-t "whose line is used"                  has "$T/review.out" "reviewers: gemini (from this project's block)"
-
-# A tag named like the default branch, from before the line was there.
-RT="$T/revtag"; project "$RT"; git -C "$RT" tag main main; reviewed_by "$RT" "- Reviewed by: gemini"; PROJ=$RT; stubs
-t "a tag named like the default branch does not stand in for it" review --task "$T/task"
-t "the branch's line is the one used"   has "$T/review.out" "reviewers: gemini (from this project's block)"
-
-# A block with Windows line endings, reached through a tracked symlink, asked from a subdirectory.
-LK="$T/linkedby"; mkdir -p "$LK/docs" "$LK/sub"; git -C "$LK" init -q -b main
-printf '# Project\r\n\r\n<!-- baseline:start -->\r\n## Baseline\r\n\r\n- Check: `true`\r\n- Reviewed by: gemini\r\n- Versions: latest stable\r\n- Merge: auto\r\n- PR review: none\r\n- Release: none\r\n\r\n### Lessons\r\n<!-- baseline:end -->\r\n' > "$LK/docs/instructions.md"
-ln -s docs/instructions.md "$LK/AGENTS.md"; ln -s docs/instructions.md "$LK/CLAUDE.md"; echo one > "$LK/app.txt"; echo keep > "$LK/sub/keep"
-git -C "$LK" add -A; git -C "$LK" commit -q -m first; git -C "$LK" switch -q -c work; echo two >> "$LK/app.txt"; git -C "$LK" commit -q -am second
-PROJ="$LK/sub"; stubs; find "$PROVEN" -type f -delete
-t "ready in a subdirectory reads the block through its symlink" ready
-t "line endings and all"                has "$T/ready.out" "reviewed by: gemini (from this project's block)"
-t "and doctor agrees"                   doctor
-t "about the same reviewers"            has "$T/doctor.out" "reviewed by: gemini (from this project's block)"
-PROJ=$LK
-t "as does a review"                    review --task "$T/task"
-t "of the same project"                 has "$T/review.out" "reviewers: gemini (from this project's block)"
+git config --global baseline.reviewers gemini
+t "a change whose files name a reviewer is reviewed as the project is set" review --task "$T/task"
+t "here by default, a setting for the whole machine not being the project's" has "$T/review.out" "reviewers: codex (from the default)"
+t "so only Codex is asked"              test -e "$STUB/codex.prompt" -a ! -e "$STUB/agy.prompt"
+git config --global --unset baseline.reviewers
 PROJ=$PROJ_SAVE; stubs
 
 # --- the pull request's own reviewer -----------------------------------------------------------
@@ -1208,10 +1087,6 @@ project "$STK" "codex"
 git -C "$STK" switch -q -c layer2
 echo layer-two >> "$STK/app.txt"; git -C "$STK" commit -q -am third
 git -C "$STK" config remote.origin.url https://github.com/example/project.git
-# The fixture's host is a repository on disk, reached through the names the tests give its remote.
-git init -q --bare -b main "$T/stack-host.git"; git -C "$STK" push -q "$T/stack-host.git" main
-git -C "$STK" config url."$T/stack-host.git".insteadOf https://github.com/example/project.git
-git -C "$STK" config --add url."$T/stack-host.git".insteadOf https://gitlab.example/project.git
 stack() { stubs; printf '{"trunk":"main","currentBranch":"x","branches":[{"name":"work","isMerged":%s},{"name":"layer2","isMerged":false}]}\n' "${1:-false}" > "$STUB/gh.stack"; }
 sreview()   { ( cd "$STK" && PATH="$BIN:$SYS" "$BASELINE" review "$@" ) > "$T/review.out" 2>&1; }
 sapproved() { ( cd "$STK" && "$BASELINE" approved "$@" ) > "$T/approved.out" 2>&1; }

@@ -11,20 +11,21 @@ reviewers settle the rest. "Run to the end" in the baseline rules says when to s
 
 ## 0. Ready
 
-Who reviews is settled before anything else, since this first call proves them. Two places
+Who reviews is settled before anything else, since this first call proves them. Two things
 say, and nothing else does:
 
 - **`--reviewers <names>` in the request that started this work** names them for this work: a
   full list, such as `codex,gemini,pi`. Add it, as given, to the call below and to every review
   of this work. The owner may say the same in plain words, and then you write the list. "With
-  Gemini as well" adds Gemini to the reviewers the project has now: its `Reviewed by:` line on
-  the default branch, or Codex where it has none, so `--reviewers codex,gemini` in a project
-  that Codex reviews. "With Gemini in place of Codex" takes Codex out of that list. Where the
-  request gives names for a part of the work only, they go on the reviews of that part, and the
-  call below is run without them.
-- **The line `- Reviewed by: <names>` in the project's baseline block**, as it is on the default
-  branch, names them for every review in the project. You pass nothing for it: the commands
-  read it themselves. With no such line, Codex reviews.
+  Gemini as well" adds Gemini to the reviewers the project has now, which
+  `git config --local --get baseline.reviewers` prints, or Codex where that prints nothing: so
+  `--reviewers codex,gemini` in a project that Codex reviews. "With Gemini in place of Codex"
+  takes Codex out of that list. Where the request gives names for a part of the work only, they
+  go on the reviews of that part, and the call below is run without them.
+- **The project's setting** names them for every review in the project: the owner sets it once
+  with `git config baseline.reviewers "codex,gemini"`, run in the project. You pass nothing for
+  it: the commands read it themselves. With no setting, Codex reviews. Change it only when the
+  owner asks you to, in those words: it is theirs.
 
 `/peer-review` step 2 says what never counts.
 

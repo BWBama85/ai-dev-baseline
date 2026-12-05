@@ -59,11 +59,8 @@ hand. Do not invent a test suite as part of adoption. Say in your report that it
 
 - A block from an earlier release may hold a `Reviewers:` line. Nothing reads it any more.
   Remove the line on a refresh.
-- Who reviews in this project is the line `- Reviewed by: <names>`, a full list such as
-  `- Reviewed by: codex, gemini`. Write it only when the owner asks for reviewers beside Codex,
-  or in its place, in this project: without the line Codex reviews. Keep one that is there. It
-  counts once it is on the default branch, so the change that adds it is still reviewed by the
-  reviewers before it.
+- Who reviews is no part of the block. It is a setting the owner makes for the project on their
+  machine (`git config baseline.reviewers`), and Codex without one. Adoption leaves it alone.
 - `Versions` is `latest stable` unless the project has to hold back: write `LTS`, or name the pin
   and why, when its own files or the request say so.
 - `Merge: auto` lets `/implement` merge once the reviewers and CI have passed. Write `manual` if
@@ -82,9 +79,7 @@ hand. Do not invent a test suite as part of adoption. Say in your report that it
   it has version tags (`git tag --list 'v[0-9]*' '[0-9]*.[0-9]*'`) and no procedure of its own. Write `none`
   when a merge is how it ships.
 - Append the block to `AGENTS.md`, creating the file if needed. On a refresh, edit the existing
-  block in place and never add a second one. Where `baseline ready` reports more than one
-  block, keep the project's own. An example of a block belongs inside a code fence, where it
-  is not read. A block that sits in `CLAUDE.md` moves to
+  block in place and never add a second one. A block that sits in `CLAUDE.md` moves to
   `AGENTS.md` with its lessons.
 - `CLAUDE.md` must import it. Add the line `@AGENTS.md` to an existing `CLAUDE.md` that lacks it,
   or create `CLAUDE.md` holding only that line. Where `CLAUDE.md` and `AGENTS.md` are already one
