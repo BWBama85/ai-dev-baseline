@@ -22,7 +22,8 @@ clis() {
   printf '%s\t%s\t%s\n' \
     "Claude Code" anthropics/claude-code "the skills, hooks/session-start.sh and the settings entries in install.sh" \
     "Codex" openai/codex "the flags in reviewers/codex, and the review state \`baseline pr\` reads" \
-    "Antigravity" google-antigravity/antigravity-cli "the flags and deny rules in reviewers/gemini"
+    "Antigravity" google-antigravity/antigravity-cli "the flags and deny rules in reviewers/gemini" \
+    "Pi" earendil-works/pi "the flags and the list of tools in reviewers/pi"
 }
 
 command -v gh >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || { echo "watch-releases: needs gh and jq" >&2; exit 1; }

@@ -253,7 +253,21 @@ r="$STUB/agy.reply"; [ ! -f "$r.$n" ] || r="$r.$n"
 [ ! -f "$r" ] || printf '{"status":"SUCCESS","error":null,"structured_output":%s}\n' "$(cat "$r")"
 exit "$(cat "$STUB/agy.rc" 2>/dev/null || echo 0)"
 EOF
-chmod +x "$BIN/codex" "$BIN/agy"
+# pi takes its prompt on stdin, prints its reply, and is asked first whether it is signed in.
+cat > "$BIN/pi" <<'EOF2'
+#!/bin/bash
+[ "$1" != "--version" ] || { cat "$STUB/pi.version" 2>/dev/null || echo "pi-stub 1"; exit 0; }
+[ "$1 $2" != "auth check" ] || { printf '%s\n' "$*" > "$STUB/pi.auth-args"; exit "$(cat "$STUB/pi.auth" 2>/dev/null || echo 0)"; }
+printf '%s\n' "$@" > "$STUB/pi.args"
+n=$(( $(cat "$STUB/pi.n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$STUB/pi.n"
+cat > "$STUB/pi.prompt"
+pwd -P > "$STUB/pi.cwd"
+[ ! -f "$STUB/pi.writes" ] || echo hi > probe-written.txt
+r="$STUB/pi.reply"; [ ! -f "$r.$n" ] || r="$r.$n"
+[ ! -f "$r" ] || cat "$r"
+exit "$(cat "$STUB/pi.rc" 2>/dev/null || echo 0)"
+EOF2
+chmod +x "$BIN/codex" "$BIN/agy" "$BIN/pi"
 cp "$BIN/codex" "$T/bin-codex/codex"
 # The system tools without any real reviewer CLI, so "not installed" cannot find one and no test
 # can start a live review.
@@ -262,12 +276,12 @@ mkdir "$SYS"
 for d in /bin /usr/bin "$(dirname "$(command -v git)")" "$(dirname "$(command -v jq)")"; do
   ln -s "$d"/* "$SYS/" 2>/dev/null
 done
-rm -f "$SYS/codex" "$SYS/agy" "$SYS/gemini" "$SYS/gh"
+rm -f "$SYS/codex" "$SYS/agy" "$SYS/gemini" "$SYS/pi" "$SYS/gh"
 
 PASS='{"verdict":"PASS","findings":[],"rulings":[]}'
 finding() { printf '{"verdict":"FINDINGS","findings":[{"file":"app.txt","line":2,"problem":"%s","fix":"count properly"}],"rulings":[]}\n' "$1"; }
 ruling()  { printf '{"verdict":"PASS","findings":[],"rulings":[{"id":"%s","ruling":"%s","reason":"because"}]}\n' "$1" "$2"; }
-stubs()   { find "$STUB" -type f -delete; echo "$PASS" > "$STUB/codex.reply"; echo "$PASS" > "$STUB/agy.reply"; }
+stubs()   { find "$STUB" -type f -delete; echo "$PASS" > "$STUB/codex.reply"; echo "$PASS" > "$STUB/agy.reply"; echo "$PASS" > "$STUB/pi.reply"; }
 # A review names its reviewers only where a test sets REVIEWERS, as the owner would ask for them.
 REVIEWERS=""
 review()  { ( cd "$PROJ" && PATH="${REVIEW_PATH:-$BIN:$SYS}" "$BASELINE" review ${REVIEWERS:+--reviewers "$REVIEWERS"} "$@" ) > "$T/review.out" 2>&1; }
@@ -309,7 +323,7 @@ printf 'Make it count to three.\n\nAssumptions\n- none\n' > "$T/task"
 
 fresh
 t "a review asks Codex: exit 0"         review --task "$T/task"
-t "and nobody else, whatever the block's old Reviewers line says" not test -e "$STUB/agy.prompt"
+t "and nobody else, whatever the block's old Reviewers line says" not test -e "$STUB/agy.prompt" -o -e "$STUB/pi.n"
 t "the round names who reviewed"        has "$T/review.out" "reviewers: codex"
 t "and only Codex was proven for it"    test -s "$CLONE/.git/baseline-proven/codex" -a ! -e "$CLONE/.git/baseline-proven/gemini"
 
@@ -906,6 +920,49 @@ t "so only Codex is asked"              test -e "$STUB/codex.prompt" -a ! -e "$S
 git config --global --unset baseline.reviewers
 PROJ=$PROJ_SAVE; stubs
 
+# --- Pi as a reviewer ---------------------------------------------------------------------------
+
+PROJ_SAVE=$PROJ; RP="$T/revpi"; project "$RP"; echo three >> "$RP/app.txt"; PROJ=$RP; stubs
+REVIEWERS="codex,pi"
+t "a review that names Pi asks it: exit 0" review --task "$T/task"
+t "beside Codex"                        has "$T/review.out" "reviewers: codex pi (from the command)"
+t "Pi is started with its read tools and no others" sh -c 'grep -A1 -x -- "--tools" "$1" | tail -n 1 | grep -qx "read,grep,find,ls"' _ "$STUB/pi.args"
+for flag in --print --no-session --no-approve -ne --no-mcp -ns -np -nc; do
+  t "and with $flag"                    grep -qx -- "$flag" "$STUB/pi.args"
+done
+t "on the model the adapter names"      sh -c 'grep -A1 -x -- "--model" "$1" | tail -n 1 | grep -qx "openrouter/moonshotai/kimi-k3.1-pro"' _ "$STUB/pi.args"
+t "it is asked first whether it is signed in to that provider" has "$STUB/pi.auth-args" "auth check --provider openrouter"
+t "its prompt carries the task"         has "$STUB/pi.prompt" "Make it count to three."
+t "and the change"                      has "$STUB/pi.prompt" "+three"
+t "and the reply schema, which nothing else holds it to" has "$STUB/pi.prompt" '"additionalProperties": false'
+t "it starts in the copy of the tracked files" sh -c 'test "$(cat "$1")" = "$(cat "$2")"' _ "$STUB/pi.cwd" "$STUB/codex.viewpath"
+t "which is outside the project"        not has "$STUB/pi.cwd" "$RP"
+t "its reply is kept with the session"  test -s "$RP/.git/baseline-review.last/r1/pi/reply.json"
+t "a review proves Pi before it is sent anything" test -s "$PROVEN/pi"
+stubs; : > "$STUB/pi.writes"; rm -f "$PROVEN/pi"
+t "a Pi that can write is not sent the change: exit 2" rc_is 2 review --task "$T/task"
+t "and the fault is named"              has "$T/review.out" "reviewer pi: it wrote a file when asked to"
+stubs; rm -f "$PROVEN/pi"; echo 1 > "$STUB/pi.auth"
+BASELINE_REVIEW_ATTEMPTS=1 t "a Pi that is not signed in stops the review: exit 2" rc_is 2 review --task "$T/task"
+t "with a log that says so and how to sign in" has "$(sed -n 's/^FIX      reviewer pi:.* Log: //p' "$T/review.out")" "pi is not signed in to openrouter. Run: pi auth login openrouter"
+stubs; rm -f "$PROVEN/pi"
+REVIEW_PATH="$T/bin-codex:$SYS" t "a machine without Pi stops a review that names it: exit 2" rc_is 2 review --task "$T/task"
+t "saying its CLI is not installed"     has "$T/review.out" "reviewer pi: its CLI is not installed"
+stubs; review --task "$T/task"   # proven again, so that the next review asks Pi once
+stubs; printf '```json\n%s\n```\n' "$PASS" > "$STUB/pi.reply.1"
+t "a reply inside a code fence is asked for again" review --task "$T/task"
+t "it took two attempts"                test "$(cat "$STUB/pi.n")" = 2
+t "and the second prompt says why"      has "$STUB/pi.prompt" "could not be used: its reply is not JSON"
+REVIEWERS=""; git -C "$RP" config baseline.reviewers "codex,pi"; stubs
+t "a project set to be reviewed by Pi as well has it in every review" review --task "$T/task"
+t "from its setting"                    has "$T/review.out" "reviewers: codex pi (from this project's setting)"
+git -C "$RP" config --unset baseline.reviewers; stubs
+t "and a review that does not name Pi never runs it" review --task "$T/task"
+t "not even to ask whether it is signed in" not test -e "$STUB/pi.n" -o -e "$STUB/pi.auth-args"
+DOCTOR_PATH="$T/bin-codex:$SYS" t "doctor does not fail on a machine without Pi" doctor
+t "and says what Pi is and how to get it" has "$T/doctor.out" "note     reviewer pi, which reviews only where it is named: the pi CLI is not on PATH. Install it (npm install -g @earendil-works/pi-coding-agent)"
+PROJ=$PROJ_SAVE; stubs
+
 # --- the pull request's own reviewer -----------------------------------------------------------
 
 # A stub gh that answers from files in $STUB and applies the caller's --jq filter as gh does.
@@ -1254,7 +1311,7 @@ issue() {
     '{number: $n, state: $st, title: $t, body: $b, comments: (if $c == "" then [] else [{body: $c}] end)}' >> "$STUB/ghw.issues.raw"
   jq -s . "$STUB/ghw.issues.raw" > "$STUB/ghw.issues"
 }
-three() { stubs; rel claude-code v1 1; rel codex v8 2; rel antigravity-cli 3 3; }
+three() { stubs; rel claude-code v1 1; rel codex v8 2; rel antigravity-cli 3 3; rel pi v2 5; }
 watch() { ( PATH="$T/bin-watch:$SYS" "$SRC/bin/watch-releases" ) > "$T/watch.out" 2>&1; }
 
 three
@@ -1262,11 +1319,13 @@ t "with no issue yet: exit 0"           watch
 t "one is opened under the fixed title" has "$STUB/ghw.created" "--title Agent CLI releases to review"
 t "listing each CLI's newest release"   has "$STUB/ghw.created" "**Codex v8** (2026-01-02) https://example.invalid/v8"
 t "with what to look at"                has "$STUB/ghw.created" "the flags in reviewers/codex"
-t "all three of them"                   sh -c 'grep -c "^- \*\*" "$1" | grep -qx 3' _ "$STUB/ghw.created"
+t "all four of them"                    sh -c 'grep -c "^- \*\*" "$1" | grep -qx 4' _ "$STUB/ghw.created"
+t "Pi among them"                       has "$STUB/ghw.created" "**Pi v2** (2026-01-05) https://example.invalid/v2: look at the flags and the list of tools in reviewers/pi"
 three; rel codex v9 4
 issue 5 OPEN "Agent CLI releases to review, later" "- **Codex v9** x"
 issue 9 OPEN "Agent CLI releases to review" "- **Claude Code v1** x
-- **Codex v8** y" "- **Antigravity 3** z"
+- **Codex v8** y" "- **Antigravity 3** z
+- **Pi v2** p"
 t "with the issue open and one release it lacks: exit 0" watch
 t "no second issue is opened"           not test -e "$STUB/ghw.created"
 t "the release is added to the body of the issue with exactly that title" has "$STUB/ghw.edited" "issue edit 9"
@@ -1278,18 +1337,20 @@ t "the newest issues are asked for"     has "$STUB/ghw.calls" "sort:created-desc
 three
 issue 9 CLOSED "Agent CLI releases to review" "- **Claude Code v1** x
 - **Codex v8** y
-- **Antigravity 3** z"
+- **Antigravity 3** z
+- **Pi v2** p"
 t "releases listed in an issue the owner has closed: exit 0" watch
 t "are not reported again"              sh -c '! test -e "$1/ghw.created" && ! test -e "$1/ghw.edited"' _ "$STUB"
 three; rel codex v9 4
 issue 9 CLOSED "Agent CLI releases to review" "- **Claude Code v1** x
 - **Codex v8** y
-- **Antigravity 3** z"
+- **Antigravity 3** z
+- **Pi v2** p"
 t "a release after that: exit 0"        watch
 t "opens a new issue"                   has "$STUB/ghw.created" "**Codex v9**"
 t "with that release alone"             not has "$STUB/ghw.created" "Claude Code"
 three
-jq -n '[{title: "Agent CLI releases to review", body: "- **Claude Code v1** x\n- **Codex v8** y\n- **Antigravity 3** z", comments: []}]' > "$STUB/ghw.older"
+jq -n '[{title: "Agent CLI releases to review", body: "- **Claude Code v1** x\n- **Codex v8** y\n- **Antigravity 3** z\n- **Pi v2** p", comments: []}]' > "$STUB/ghw.older"
 t "releases listed only in an issue older than the newest thirty: exit 0" watch
 t "are found by name and not reported again" sh -c '! test -e "$1/ghw.created" && ! test -e "$1/ghw.edited"' _ "$STUB"
 three; rm "$STUB/ghw.rel.antigravity-cli"
