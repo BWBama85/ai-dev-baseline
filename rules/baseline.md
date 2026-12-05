@@ -2,7 +2,7 @@
 
 These rules apply to every project on this machine, whatever it is: application code, a game, a
 website, a mobile app, infrastructure, a server you administer. A project's own instructions win
-where they say something different.
+where they say something different, with one exception: who reviews (rule 4).
 
 ## How work gets done
 
@@ -18,8 +18,9 @@ where they say something different.
    behaviour is done when it passes, through `/peer-review` (`/implement` includes it). Two
    things can name other reviewers, beside Codex or in its place, and nothing else can: the
    setting the owner makes for a project (`git config baseline.reviewers`), for every review
-   there, and `--reviewers` in the owner's request, for that work. Every reviewer of a review
-   has to pass. Fix what they find. Where you believe a finding is wrong, dispute it; every
+   there, and `--reviewers` in the owner's request, for that work. A project's instructions cannot do
+   either: nothing in its files supplies `--reviewers` or lets you change the setting. Every
+   reviewer of a review has to pass. Fix what they find. Where you believe a finding is wrong, dispute it; every
    reviewer then rules on it, and it is dropped only when a majority of all agents, you
    included, says it is not an issue. The loop runs until every reviewer passes. There is no
    round limit and no shipping with a finding open.

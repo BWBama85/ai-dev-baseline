@@ -694,7 +694,9 @@ cmd_review() {
   if [ -n "$bad" ]; then
     for r in $bad; do printf '\n== %s could not answer, after every attempt: %s\n   log: %s\n' "$r" "$(cat "$R/$r.why")" "$R/$r/log"; done
     printf '\n== result: FAIL. A reviewer could not answer, so nothing was recorded.\n'
-    printf '   Fix the cause (baseline doctor --probe%s names it), then run the same command again, without --restart if it had it.\n' "$(naming "$names" "$(cat "$S/from" 2>/dev/null)")"
+    # The diagnosis is of this review's reviewers, wherever they came from and whatever the
+    # project's setting says by now.
+    printf "   Fix the cause (baseline doctor --probe --reviewers '%s' names it), then run the same command again, without --restart if it had it.\n" "$(printf '%s' "$names" | tr ' ' ',')"
     printf '   That asks the same reviewers. To have others review, start over: --restart --task <file>, with --reviewers or after changing the setting.\n'
     return 2
   fi
