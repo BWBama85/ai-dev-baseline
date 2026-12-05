@@ -451,7 +451,7 @@ approval_of() {
 }
 
 cmd_review() {
-  local base="" parent="" task="" disputes="" reviewers="" restart=0 kept kept_from S R A round names r cand snap prev now must voters branch d bad tofix left_out pid mark why
+  local base="" parent="" task="" disputes="" reviewers="" restart=0 S R A round names r cand snap prev now must voters branch d bad tofix left_out pid mark why
   while [ $# -gt 0 ]; do
     case "$1" in
       --base)     [ $# -ge 2 ] || die "--base needs a ref";      base=$2;     shift 2 ;;
@@ -490,18 +490,11 @@ cmd_review() {
   branch=$(git symbolic-ref --quiet HEAD 2>/dev/null) && branch=${branch#refs/heads/} || branch="(detached)"
   if [ -d "$S" ] && { [ "$restart" -eq 1 ] || [ "$(cat "$S/branch" 2>/dev/null)" != "$branch" ]; }; then rm -rf "$S"; fi
 
-  # A session whose first round never completed holds nothing: it starts over from the arguments.
-  # Except for who reviews, once that round has reached the reviewers: the same task asked again
-  # is asked of the same reviewers, whatever the project's setting has become since. Only
-  # --restart starts over with others.
-  kept="" kept_from=""
-  if [ -d "$S" ] && [ "$(cat "$S/round" 2>/dev/null)" = 0 ]; then
-    if [ -e "$S/sent" ] && [ -n "$task" ] && cmp -s "$task" "$S/task.md"; then
-      kept=$(cat "$S/reviewers" 2>/dev/null) || kept=""
-      kept_from=$(cat "$S/from" 2>/dev/null) || kept_from=""
-    fi
-    rm -rf "$S"
-  fi
+  # A session whose first round never reached the reviewers holds nothing: it starts over from
+  # the arguments. Once a round has been sent to them the review is in progress, even if that
+  # round failed: it keeps its reviewers and its base like any other, and only --restart or
+  # another task starts over.
+  if [ -d "$S" ] && [ "$(cat "$S/round" 2>/dev/null)" = 0 ] && [ ! -e "$S/sent" ]; then rm -rf "$S"; fi
   # A different task is a different review: its base, its reviewers and what was settled do not carry over.
   if [ -n "$task" ] && [ -d "$S" ] && ! cmp -s "$task" "$S/task.md"; then rm -rf "$S"; fi
 
@@ -556,14 +549,7 @@ cmd_review() {
       [ -n "$base" ] || die "cannot tell what this change is based on: no main or master branch here. Pass --base <ref>."
     fi
     # Who reviews is settled as the review starts, and kept for all of it.
-    if [ -n "$kept" ]; then
-      [ -z "$reviewers" ] || [ "$reviewers" = "$kept" ] ||
-        die "the first round of this review was sent to: $kept. To have '$reviewers' review, start over with --restart --task <file>$([ -n "$parent" ] || printf ' --base %s' "$base") --reviewers '$(printf '%s' "$reviewers" | tr ' ' ',')'"
-      NAMES=$(reviewers_named "$kept" "the first round of this review") || exit 3
-      FROM=$kept_from
-    else
-      choose_reviewers "$reviewers" || exit 3
-    fi
+    choose_reviewers "$reviewers" || exit 3
     names=$NAMES
     mkdir -p "$S" || die "cannot create $S"
     printf '%s\n' "$branch" > "$S/branch"; printf '%s\n' "$base" > "$S/base"; echo 0 > "$S/round"; echo '[]' > "$S/ledger.json"
@@ -592,7 +578,7 @@ cmd_review() {
   # A submodule moving to another commit is part of the change, whatever diff.ignoreSubmodules says.
   git diff --ignore-submodules=none "$base" "$snap" -- > "$R/change.patch" || die "could not build the patch for this change"
   if [ ! -s "$R/change.patch" ]; then
-    rm -rf "$R"; [ "$round" -gt 1 ] || rm -rf "$S"
+    rm -rf "$R"; [ "$round" -gt 1 ] || [ -e "$S/sent" ] || rm -rf "$S"
     die "nothing to review: no tracked difference from $(git rev-parse --short "$base"). Pass --base <ref> for another base; git add new files."
   fi
   names=$(cat "$S/reviewers" 2>/dev/null) || names=""
@@ -680,7 +666,7 @@ cmd_review() {
     printf 'baseline review: round %s was not started\n\n' "$round"
     grep '^FIX' "$R/proof.out"
     printf '\n== result: FAIL. A reviewer is not proven, so nothing was sent to it and nothing was recorded.\n'
-    printf '   Fix the cause, then run the same command again.\n'
+    printf '   Fix the cause, then run the same command again, without --restart if it had it.\n'
     return 2
   fi
 
@@ -708,8 +694,8 @@ cmd_review() {
   if [ -n "$bad" ]; then
     for r in $bad; do printf '\n== %s could not answer, after every attempt: %s\n   log: %s\n' "$r" "$(cat "$R/$r.why")" "$R/$r/log"; done
     printf '\n== result: FAIL. A reviewer could not answer, so nothing was recorded.\n'
-    printf '   Fix the cause (baseline doctor --probe%s names it), then run the same command again.\n' "$(naming "$names" "$(cat "$S/from" 2>/dev/null)")"
-    printf '   It will ask the same reviewers. To have others review, start over: --restart --task <file>, with --reviewers or after changing the setting.\n'
+    printf '   Fix the cause (baseline doctor --probe%s names it), then run the same command again, without --restart if it had it.\n' "$(naming "$names" "$(cat "$S/from" 2>/dev/null)")"
+    printf '   That asks the same reviewers. To have others review, start over: --restart --task <file>, with --reviewers or after changing the setting.\n'
     return 2
   fi
 

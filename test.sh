@@ -829,6 +829,7 @@ t "so the other one is still asked"     test -e "$STUB/agy.prompt"
 git -C "$RB" config baseline.reviewers "codex,gemini"; stubs; echo 7 > "$STUB/agy.rc"
 BASELINE_REVIEW_ATTEMPTS=1 t "a first round in which one reviewer cannot answer: exit 2" rc_is 2 review --restart --task "$T/task"
 t "and it says how to have others review" has "$T/review.out" "To have others review, start over: --restart --task <file>"
+t "and to run it again without --restart" has "$T/review.out" "then run the same command again, without --restart if it had it"
 git -C "$RB" config baseline.reviewers "codex"; stubs
 t "the same command again still asks every reviewer that round was sent to, whatever the setting says now" review --task "$T/task"
 t "the one that failed included"        test -e "$STUB/agy.prompt"
@@ -836,7 +837,16 @@ t "and says they are the project's"     has "$T/review.out" "reviewers: codex ge
 git -C "$RB" config baseline.reviewers "codex,gemini"; stubs; echo 7 > "$STUB/agy.rc"
 BASELINE_REVIEW_ATTEMPTS=1 review --restart --task "$T/task"; stubs
 REVIEWERS="codex" t "naming others on that retry is refused: exit 3" rc_is 3 review --task "$T/task"
-t "with how to start over"              has "$T/review.out" "the first round of this review was sent to: codex gemini. To have 'codex' review, start over with --restart --task <file> --base $(git -C "$RB" rev-parse main) --reviewers 'codex'"
+t "with how to start over"              has "$T/review.out" "the review in progress is by: codex gemini. To have 'codex' review, start over with --restart --task <file> --base $(git -C "$RB" rev-parse main) --reviewers 'codex'"
+REVIEWERS="codex" t "and refused again when asked again: exit 3" rc_is 3 review --task "$T/task"
+t "as is another base: exit 3"          rc_is 3 review --task "$T/task" --base HEAD
+git -C "$RB" config baseline.reviewers "codex"; rm -f "$PROVEN/gemini"; echo 7 > "$STUB/agy.rc"
+BASELINE_REVIEW_ATTEMPTS=1 t "a retry stopped because a reviewer is no longer proven: exit 2" rc_is 2 review --task "$T/task"
+stubs
+t "still leaves the next one to every reviewer the round was sent to" review --task "$T/task"
+t "the unproven one included"           test -e "$STUB/agy.prompt"
+git -C "$RB" config baseline.reviewers "codex,gemini"; stubs; echo 7 > "$STUB/agy.rc"
+BASELINE_REVIEW_ATTEMPTS=1 review --restart --task "$T/task"
 git -C "$RB" config baseline.reviewers "codex"; stubs
 t "starting over on purpose takes the setting as it is now" review --restart --task "$T/task"
 t "so only Codex is asked"              not test -e "$STUB/agy.prompt"
