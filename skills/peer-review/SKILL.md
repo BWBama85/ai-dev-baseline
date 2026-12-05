@@ -69,7 +69,9 @@ round.
 - **Exit 2, `FAIL`**: a reviewer could not answer even after three attempts, and nothing was
   recorded. This is a fault to fix, not a result. Run `~/.claude/baseline/bin/baseline doctor
   --probe`, with the same `--reviewers <names>` where this review has them, so that only its own
-  reviewers count. Do what each `FIX` line names, and run the same review command again. Only a
+  reviewers count. Do what each `FIX` line names, and run the same review command again: it asks the same
+  reviewers. Where the owner changes who reviews instead, start the review over with
+  `--restart --task <file>`. Only a
   cause you cannot act on (signing in to an account, an exhausted quota) goes to the owner, with
   the exact command.
 

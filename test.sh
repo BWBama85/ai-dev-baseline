@@ -825,6 +825,29 @@ t "and starting over names nobody, since the plain command finds the setting aga
 git -C "$RB" config baseline.reviewers "codex"; stubs
 t "a review in progress keeps the reviewers it began with, whatever the setting becomes" review
 t "so the other one is still asked"     test -e "$STUB/agy.prompt"
+# A first round that reached the reviewers and failed: asked again, it is asked of the same ones.
+git -C "$RB" config baseline.reviewers "codex,gemini"; stubs; echo 7 > "$STUB/agy.rc"
+BASELINE_REVIEW_ATTEMPTS=1 t "a first round in which one reviewer cannot answer: exit 2" rc_is 2 review --restart --task "$T/task"
+t "and it says how to have others review" has "$T/review.out" "To have others review, start over: --restart --task <file>"
+git -C "$RB" config baseline.reviewers "codex"; stubs
+t "the same command again still asks every reviewer that round was sent to, whatever the setting says now" review --task "$T/task"
+t "the one that failed included"        test -e "$STUB/agy.prompt"
+t "and says they are the project's"     has "$T/review.out" "reviewers: codex gemini (from this project's setting)"
+git -C "$RB" config baseline.reviewers "codex,gemini"; stubs; echo 7 > "$STUB/agy.rc"
+BASELINE_REVIEW_ATTEMPTS=1 review --restart --task "$T/task"; stubs
+REVIEWERS="codex" t "naming others on that retry is refused: exit 3" rc_is 3 review --task "$T/task"
+t "with how to start over"              has "$T/review.out" "the first round of this review was sent to: codex gemini. To have 'codex' review, start over with --restart --task <file> --base $(git -C "$RB" rev-parse main) --reviewers 'codex'"
+git -C "$RB" config baseline.reviewers "codex"; stubs
+t "starting over on purpose takes the setting as it is now" review --restart --task "$T/task"
+t "so only Codex is asked"              not test -e "$STUB/agy.prompt"
+# A first round that never reached them holds nothing at all.
+git -C "$RB" config baseline.reviewers "codex,gemini"; stubs; rm -f "$PROVEN/gemini"; echo 7 > "$STUB/agy.rc"
+BASELINE_REVIEW_ATTEMPTS=1 t "a first round stopped because a reviewer is not proven: exit 2" rc_is 2 review --restart --task "$T/task"
+t "sends nothing"                       has "$T/review.out" "nothing was sent to it"
+git -C "$RB" config baseline.reviewers "codex"; stubs
+t "so the same command again takes the setting as it is now" review --task "$T/task"
+t "and asks Codex alone"                has "$T/review.out" "reviewers: codex (from this project's setting)"
+find "$PROVEN" -type f -delete; git -C "$RB" config baseline.reviewers "codex,gemini"; stubs; ready
 git -C "$RB" config baseline.reviewers "codex,gemini"; stubs
 REVIEWERS="codex" t "names on the command take the setting's place: exit 0" review --restart --task "$T/task"
 t "so the other reviewer is not asked"  not test -e "$STUB/agy.prompt"
