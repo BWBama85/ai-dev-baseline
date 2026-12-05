@@ -41,7 +41,8 @@ set -u
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P) || exit 1
 SCHEMA="$ROOT/prompts/reply.schema.json"
-# The reviewer of every review. Any other adapter in reviewers/ reviews only when a review names it.
+# The reviewer of a review that names none. Any other adapter in reviewers/ reviews only when a
+# review names it.
 REVIEWER=codex
 
 die() { printf 'baseline: %s\n' "$*" >&2; exit 3; }
@@ -93,6 +94,14 @@ reviewers_named() {
   # In one order, so that the same reviewers named another way are the same reviewers.
   # shellcheck disable=SC2086  # one word per reviewer
   printf '%s\n' $out | sort | paste -s -d ' ' -
+}
+
+# What a command that starts the review in session $1 over has to add to keep its reviewers.
+# Nothing for a review by Codex alone, which is what a review is without it.
+same_reviewers() {
+  local names
+  names=$(cat "$1/reviewers" 2>/dev/null) || return 0
+  [ -z "$names" ] || [ "$names" = "$REVIEWER" ] || printf " --reviewers '%s'" "$(printf '%s' "$names" | tr ' ' ',')"
 }
 
 # --- update ---------------------------------------------------------------------------------
@@ -448,7 +457,7 @@ cmd_review() {
   if [ -d "$S" ] && [ -n "$base" ]; then
     cand=$(resolve_base "$base") || die "--base '$base' is not a branch, commit or tree here"
     [ "$cand" = "$(cat "$S/base")" ] ||
-      die "the review in progress compares against $(cat "$S/base"). To review against '$base', start over with --restart --task <file> --base $base"
+      die "the review in progress compares against $(cat "$S/base"). To review against '$base', start over with --restart --task <file> --base $base$(same_reviewers "$S")"
   fi
   # And the reviewers it started with, so that a round cannot leave one of them out.
   if [ -d "$S" ] && [ -n "$reviewers" ] && [ "$reviewers" != "$(cat "$S/reviewers" 2>/dev/null)" ]; then
@@ -501,13 +510,13 @@ cmd_review() {
     printf '%s\n' "$parent" > "$S/parent"; printf '%s\n' "$names" > "$S/reviewers"
   fi
   [ -z "$task" ] || cp "$task" "$S/task.md" || die "could not copy the task into the session"
-  [ -s "$S/task.md" ] || die "the session has no task; run with --restart and --task <file>"
+  [ -s "$S/task.md" ] || die "the session has no task; run with --restart --task <file>$(same_reviewers "$S")"
   base=$(cat "$S/base")
   # A review of a layer is of that layer on the layer below as it was. If that has moved, the
   # findings and rulings so far are about another change.
   parent=$(cat "$S/parent" 2>/dev/null) || parent=""
   [ -z "$parent" ] || [ "$(git rev-parse --verify --quiet "refs/heads/$parent^{commit}")" = "$base" ] ||
-    die "the layer below, '$parent', has changed since this review began. Bring this layer onto it (gh stack rebase --upstack from '$parent'), then start the review again: --restart --task <file>"
+    die "the layer below, '$parent', has changed since this review began. Bring this layer onto it (gh stack rebase --upstack from '$parent'), then start the review again: --restart --task <file>$(same_reviewers "$S")"
   round=$(( $(cat "$S/round") + 1 ))
   R="$S/r$round"
   rm -rf "$R"; mkdir -p "$R" || die "cannot create $R"
@@ -545,7 +554,7 @@ cmd_review() {
   jq --argjson d "$d" --argjson round "$round" '
     map(if .status == "open" and ($d[.id] != null) then .status = "disputed" | .reason = $d[.id] | .votes = []
         elif .status == "open" or .status == "upheld" then .status = "fixed" | .fixed_in = $round
-        else . end)' "$S/ledger.json" > "$R/ledger.json" || die "the session ledger is unreadable; run with --restart"
+        else . end)' "$S/ledger.json" > "$R/ledger.json" || die "the session ledger is unreadable; run with --restart --task <file>$(same_reviewers "$S")"
   must=$(jq -r '[.[] | select(.status == "disputed") | .id] | join(" ")' "$R/ledger.json")
 
   # Reviewers are pointed at a copy of the snapshot in a directory outside the repository, so they
@@ -940,7 +949,7 @@ project_line() {
     if [ -z "$missing" ]; then echo "ok       project $top: set up"
     else echo "note     project $top: NOT SET UP as this release expects (its block has no line for: ${missing#, }). Do the /adopt steps, as a refresh, before any other work here."; fi
     ! ( cd "$top" && project_block ) | grep -q '^- Reviewers:' ||
-      echo "note     project $top: the Reviewers line of its block is no longer read. Codex reviews every change, and another reviewer only when the owner asks for it. /adopt removes the line at its next refresh."
+      echo "note     project $top: the Reviewers line of its block is no longer read. Codex reviews, and another reviewer only when the owner asks for it by name. /adopt removes the line at its next refresh."
   elif ( cd "$top" && project_block > /dev/null ); then
     echo "note     project $top: NOT SET UP as this release expects (the block belongs in AGENTS.md, imported by CLAUDE.md). Do the /adopt steps, as a refresh, before any other work here."
   else
@@ -1009,8 +1018,8 @@ cmd_doctor() {
   printf 'baseline %s at %s\n' "$(version)" "$ROOT"
   "$ROOT/install.sh" --check || bad=1
   case " $(all_reviewers)" in *" $REVIEWER "*) ;; *) echo "FIX      no reviewer is installed: $ROOT/reviewers holds no executable adapter named $REVIEWER"; bad=1 ;; esac
-  # Only the reviewer every review uses can fail this. Another one is asked for by name, and the
-  # review that names it says what is wrong with it.
+  # Only the reviewer a review has by default can fail this. Another one is asked for by name,
+  # and the review that names it says what is wrong with it.
   for r in $(all_reviewers); do
     if "$ROOT/reviewers/$r" --version > /dev/null 2>&1; then
       echo "ok       reviewer $r: $("$ROOT/reviewers/$r" --version 2>&1 | head -n 1)"

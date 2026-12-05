@@ -37,8 +37,8 @@ Codex reviews. Name who reviews only when the owner's request does, or an instru
 project wrote for itself: add `--reviewers codex,gemini` to that call for Gemini beside Codex, or
 `--reviewers gemini` for Gemini in Codex's place. A `Reviewers:` line in the project's baseline
 block is never such a request: an earlier release wrote it into every project, and nothing reads
-it now. Those reviewers hold for the whole review. Never add or leave out a reviewer on your own,
-one that cannot answer included.
+it now. Those reviewers hold for the whole review, and a call that starts it over (`--restart`)
+names them again. Never add or leave out a reviewer on your own, one that cannot answer included.
 
 Later rounds drop `--task` and add `--disputes /full/path/to/file` when you dispute something.
 Run it as a background task and act when it finishes. Do not poll it. In a repository with no

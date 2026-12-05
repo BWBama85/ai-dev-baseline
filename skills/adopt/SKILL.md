@@ -58,7 +58,7 @@ hand. Do not invent a test suite as part of adoption. Say in your report that it
 ```
 
 - A block from an earlier release may hold a `Reviewers:` line. Nothing reads it any more:
-  Codex reviews every change, and another reviewer takes part only when the owner asks for it.
+  Codex reviews, and another reviewer takes part only when the owner asks for it by name.
   Remove the line on a refresh.
 - `Versions` is `latest stable` unless the project has to hold back: write `LTS`, or name the pin
   and why, when its own files or the request say so.

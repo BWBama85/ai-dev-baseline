@@ -368,6 +368,7 @@ t "a finding: exit 1"                   rc_is 1 review --task "$T/task"
 t "it is given an id"                   has "$T/review.out" "R1-codex-1  app.txt:2"
 t "and listed to fix"                   has "$T/review.out" "to fix: R1-codex-1"
 t "another base in the middle of a review is refused: exit 3" rc_is 3 review --base HEAD
+t "and starting over with it keeps the reviewers asked for" has "$T/review.out" "--restart --task <file> --base HEAD --reviewers 'codex,gemini'"
 echo "R9-nobody-1: no such finding" > "$T/disputes"
 t "an unknown id cannot be disputed: exit 3" rc_is 3 review --disputes "$T/disputes"
 stubs; echo four >> "$PROJ/app.txt"
@@ -566,6 +567,8 @@ SOLO="$T/solo"; project "$SOLO"; echo three >> "$SOLO/app.txt"; PROJ=$SOLO; stub
 REVIEWERS="codex, codex"
 finding "counts wrong" > "$STUB/codex.reply"
 t "a review that names one reviewer: exit 1 on its finding" rc_is 1 review --task "$T/task"
+t "another base is refused there too: exit 3" rc_is 3 review --base HEAD
+t "and starting over a review by Codex alone names nobody" sh -c 'grep -q -- "--restart --task <file> --base HEAD" "$1" && ! grep -q -- "--reviewers" "$1"' _ "$T/review.out"
 t "and the other reviewer is not started" not test -e "$STUB/agy.prompt"
 echo "R1-codex-1: the task asks for exactly this" > "$T/disputes"
 ruling R1-codex-1 NOT_AN_ISSUE > "$STUB/codex.reply"
@@ -1055,7 +1058,7 @@ stack
 t "a layer that is not on top of the one below is refused: exit 3" rc_is 3 sreview --task "$T/task"
 t "with the command that fixes it"       has "$T/review.out" "gh stack rebase --upstack"
 git -C "$STK" rebase -q work
-stack; finding "counts wrong" > "$STUB/codex.reply"; sreview --task "$T/task"
+stack; finding "counts wrong" > "$STUB/codex.reply"; sreview --task "$T/task" --reviewers codex,gemini
 t "a layer's review cannot change reviewers between rounds either: exit 3" rc_is 3 sreview --reviewers gemini
 t "and starting over leaves its base to the stack" sh -c 'grep -q -- "--restart --task <file> --reviewers" "$1" && ! grep -q -- "--base" "$1"' _ "$T/review.out"
 git -C "$STK" switch -q work; git -C "$STK" commit -q --allow-empty -m "and moved again, in the middle of a review"
@@ -1063,6 +1066,7 @@ git -C "$STK" switch -q layer2
 stack
 t "a review whose layer below moves between rounds cannot go on: exit 3" rc_is 3 sreview
 t "and it says to start again on the new one" has "$T/review.out" "has changed since this review began"
+t "with the reviewers it was asked for" has "$T/review.out" "--restart --task <file> --reviewers 'codex,gemini'"
 find "$STK/.git" -maxdepth 1 -name 'baseline-review' -exec rm -rf {} +
 stack true
 t "once the layer below has merged, the next one is reviewed against the default branch" sreview --task "$T/task"
