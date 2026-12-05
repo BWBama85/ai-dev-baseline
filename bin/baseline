@@ -101,36 +101,44 @@ reviewers_named() {
   printf '%s\n' $out | sort | paste -s -d ' ' -
 }
 
-# The default branch of the project in the current directory, as a full ref name, or nothing
-# when none can be found: the remote's, or with no remote the local one. Full names, since a tag
-# may be called `main` too.
-default_branch_ref() {
-  local ref cand
-  ref=$(git symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null) || ref=""
-  for cand in refs/remotes/origin/main refs/remotes/origin/master refs/heads/main refs/heads/master \
-              "refs/heads/$(git config --get init.defaultBranch 2>/dev/null)"; do
-    [ -n "$ref" ] || [ "$cand" = refs/heads/ ] || ! git rev-parse --verify --quiet "$cand^{commit}" > /dev/null || ref=$cand
+# The commit whose block says who reviews in this project: the tip of its default branch. With a
+# remote, that is what the host holds now, asked each time: the line may have changed there since
+# this checkout last fetched, and a clone need not track the default branch at all. With no
+# remote, or one that holds nothing yet, it is the local default branch, by its full name, since
+# a tag may be called `main` too. Prints nothing when there is no default branch to read. Fails
+# when the remote cannot be asked: who reviews is then not known.
+default_branch_commit() {
+  local out sha cand
+  if git config --get remote.origin.url > /dev/null 2>&1; then
+    out=$(GIT_TERMINAL_PROMPT=0 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=15 ls-remote origin HEAD 2>/dev/null) || return 1
+    sha=$(printf '%s\n' "$out" | awk '$2 == "HEAD" { print $1; exit }')
+    if [ -n "$sha" ]; then
+      git cat-file -e "$sha^{commit}" 2>/dev/null ||
+        GIT_TERMINAL_PROMPT=0 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=15 fetch --quiet origin HEAD 2>/dev/null || return 1
+      git cat-file -e "$sha^{commit}" 2>/dev/null || return 1
+      printf '%s\n' "$sha"
+      return 0
+    fi
+  fi
+  for cand in refs/heads/main refs/heads/master "refs/heads/$(git config --get init.defaultBranch 2>/dev/null)"; do
+    [ "$cand" = refs/heads/ ] || ! git rev-parse --verify --quiet "$cand^{commit}" || return 0
   done
-  printf '%s\n' "$ref"
 }
 
 # The `Reviewed by:` line of this project's block as it is on the default branch, or nothing when
 # there is no such line, block or repository. The default branch decides, so that a change cannot
-# choose or drop its own reviewers. The remote's is fetched first: the line may have been changed
-# on the host since this checkout last looked. Where that fails, the line as last fetched stands,
-# and that is said.
+# choose or drop its own reviewers. Fails, saying why, when the remote that holds it cannot be
+# asked: a review must not go to reviewers the owner may have taken out since.
 project_reviewed_by() {
-  local top ref
+  local top commit
   top=$(git rev-parse --show-toplevel 2>/dev/null) || return 0
-  ref=$(default_branch_ref)
-  [ -n "$ref" ] || return 0
-  case "$ref" in refs/remotes/origin/*)
-    GIT_TERMINAL_PROMPT=0 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=15 \
-        fetch --quiet origin "${ref#refs/remotes/origin/}" 2>/dev/null ||
-      echo "baseline: could not fetch origin, so who reviews is read from its default branch as last fetched" >&2 ;;
-  esac
+  commit=$(default_branch_commit) || {
+    echo "baseline: this project's remote could not be asked (git ls-remote origin HEAD), so who reviews it is not known. Fix the connection or sign in, then run this again." >&2
+    return 1
+  }
+  [ -n "$commit" ] || return 0
   # From the top of the repository, where the block's files are, and whatever its line endings.
-  ( cd "$top" && project_block "$ref" ) | tr -d '\r' | grep -m 1 '^- Reviewed by:' || true
+  ( cd "$top" && project_block "$commit" ) | tr -d '\r' | grep -m 1 '^- Reviewed by:' || true
 }
 
 # Decide who reviews, into NAMES, and where that came from, into FROM: the names given on the
@@ -138,7 +146,7 @@ project_reviewed_by() {
 choose_reviewers() {
   local line
   if [ -n "$1" ]; then NAMES=$1; FROM="the command"; return 0; fi
-  line=$(project_reviewed_by)
+  line=$(project_reviewed_by) || return 3
   if [ -n "$line" ]; then
     NAMES=$(reviewers_named "${line#- Reviewed by:}" "the Reviewed by line of this project's block") || return 3
     FROM="this project's block"
@@ -1054,7 +1062,7 @@ cmd_ready() {
   if choose_reviewers "$reviewers"; then
     echo "ok       reviewed by: $NAMES (from $FROM)"
     ensure_proven $NAMES || bad=1
-  else echo "FIX      no usable reviewer: see the line above"; bad=1; fi
+  else echo "FIX      who reviews cannot be settled: see the line above"; bad=1; fi
 
   # A run should not learn at its last step that it cannot reach the pull request's reviewer.
   if who=$(project_pr_reviewer); then
@@ -1091,7 +1099,7 @@ cmd_doctor() {
   # they were for the review. Any other is reported, and the review that names it says what is
   # wrong.
   if choose_reviewers "$need"; then need=$NAMES; echo "ok       reviewed by: $NAMES (from $FROM)"
-  else echo "FIX      no usable reviewer: see the line above"; need=""; bad=1; fi
+  else echo "FIX      who reviews cannot be settled: see the line above"; need=""; bad=1; fi
   for r in $(all_reviewers); do
     if "$ROOT/reviewers/$r" --version > /dev/null 2>&1; then
       echo "ok       reviewer $r: $("$ROOT/reviewers/$r" --version 2>&1 | head -n 1)"

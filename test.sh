@@ -848,7 +848,7 @@ DOCTOR_PATH="$T/bin-codex:$SYS" t "unless the command names reviewers that are t
 reviewed_by "$RB" "- Reviewed by: codex, claude"; stubs
 t "a name in the block that is no reviewer stops ready: exit 1" rc_is 1 ready
 t "which says where the name is"        has "$T/ready.out" "the Reviewed by line of this project's block: no reviewer named 'claude' (there are: codex gemini"
-t "and that it is a fault to fix"       has "$T/ready.out" "FIX      no usable reviewer"
+t "and that it is a fault to fix"       has "$T/ready.out" "FIX      who reviews cannot be settled"
 t "and stops a review: exit 3"          rc_is 3 review --restart --task "$T/task"
 t "before anything is sent"             not test -e "$STUB/codex.prompt"
 reviewed_by "$RB" "- Reviewed by:"
@@ -865,11 +865,6 @@ awk '{print} /^- Check:/{print "- Reviewed by: gemini"}' "$RC/AGENTS.md" > "$T/a
 git -C "$RC" commit -q -am "review me with Gemini alone, says the change"
 t "a change that adds the line is still reviewed by the reviewers before it" review --task "$T/task"
 t "that is, by Codex"                   test -e "$STUB/codex.prompt" -a ! -e "$STUB/agy.prompt"
-# With a remote, its default branch decides, not a local branch of the same name.
-git -C "$RC" update-ref refs/remotes/origin/main work; stubs
-t "the remote's default branch decides where there is one" review --task "$T/task" --base main
-t "so its line is the one used"         has "$T/review.out" "reviewers: gemini (from this project's block)"
-t "and says that the remote could not be reached, since this one has none" has "$T/review.out" "could not fetch origin, so who reviews is read from its default branch as last fetched"
 
 # The line changed on the host since this checkout last fetched.
 HOSTED="$T/hosted.git"; RH="$T/revhost"; RH2="$T/revhost2"
@@ -879,8 +874,29 @@ git clone -q "$HOSTED" "$RH2"
 awk '{print} /^- Check:/{print "- Reviewed by: gemini"}' "$RH2/AGENTS.md" > "$T/agents.tmp" && cat "$T/agents.tmp" > "$RH2/AGENTS.md"
 git -C "$RH2" commit -q -am "who reviews, merged on the host"; git -C "$RH2" push -q origin main
 PROJ=$RH; stubs
-t "a line merged on the host counts before this checkout has fetched it" review --task "$T/task"
-t "so the review is by the reviewers it names" has "$T/review.out" "reviewers: gemini (from this project's block)"
+t "the remote's default branch decides, not the local branch of that name, and before this checkout has fetched it" review --task "$T/task"
+t "so the review is by the reviewers its line names" has "$T/review.out" "reviewers: gemini (from this project's block)"
+# A clone that tracks only a feature branch: no default branch of any kind in it.
+git -C "$RH" push -q origin work
+git clone -q --single-branch --branch work "$HOSTED" "$T/revsingle"; echo three >> "$T/revsingle/app.txt"
+PROJ="$T/revsingle"; stubs
+t "a clone that does not track the default branch still asks the host" review --task "$T/task" --base HEAD
+t "and is reviewed as the host's default branch says" has "$T/review.out" "reviewers: gemini (from this project's block)"
+# The remote cannot be asked: who reviews is not known, so nothing is sent.
+PROJ=$RH; stubs; git -C "$RH" remote set-url origin "$T/nowhere.git"
+t "a remote that cannot be asked stops a new review: exit 3" rc_is 3 review --restart --task "$T/task"
+t "saying why"                          has "$T/review.out" "this project's remote could not be asked"
+t "before any reviewer is contacted"    not test -e "$STUB/codex.prompt" -o -e "$STUB/agy.prompt"
+t "and ready reports it as a fault: exit 1" rc_is 1 ready
+t "to fix"                              has "$T/ready.out" "FIX      who reviews cannot be settled"
+t "as does doctor: exit 1"              rc_is 1 doctor
+REVIEWERS="codex" t "names on the command need no answer from the remote" review --restart --task "$T/task"
+REVIEWERS=""; git -C "$RH" remote set-url origin "$HOSTED"
+# A remote with nothing pushed to it yet has no default branch: the local one stands.
+EMPTYHOST="$T/emptyhost.git"; git init -q --bare -b main "$EMPTYHOST"
+RE="$T/revempty"; project "$RE"; reviewed_by "$RE" "- Reviewed by: gemini"; git -C "$RE" remote add origin "$EMPTYHOST"; PROJ=$RE; stubs
+t "a remote that holds nothing yet leaves it to the local default branch" review --task "$T/task"
+t "whose line is used"                  has "$T/review.out" "reviewers: gemini (from this project's block)"
 
 # A tag named like the default branch, from before the line was there.
 RT="$T/revtag"; project "$RT"; git -C "$RT" tag main main; reviewed_by "$RT" "- Reviewed by: gemini"; PROJ=$RT; stubs
@@ -1129,6 +1145,10 @@ project "$STK" "codex"
 git -C "$STK" switch -q -c layer2
 echo layer-two >> "$STK/app.txt"; git -C "$STK" commit -q -am third
 git -C "$STK" config remote.origin.url https://github.com/example/project.git
+# The fixture's host is a repository on disk, reached through the names the tests give its remote.
+git init -q --bare -b main "$T/stack-host.git"; git -C "$STK" push -q "$T/stack-host.git" main
+git -C "$STK" config url."$T/stack-host.git".insteadOf https://github.com/example/project.git
+git -C "$STK" config --add url."$T/stack-host.git".insteadOf https://gitlab.example/project.git
 stack() { stubs; printf '{"trunk":"main","currentBranch":"x","branches":[{"name":"work","isMerged":%s},{"name":"layer2","isMerged":false}]}\n' "${1:-false}" > "$STUB/gh.stack"; }
 sreview()   { ( cd "$STK" && PATH="$BIN:$SYS" "$BASELINE" review "$@" ) > "$T/review.out" 2>&1; }
 sapproved() { ( cd "$STK" && "$BASELINE" approved "$@" ) > "$T/approved.out" 2>&1; }
