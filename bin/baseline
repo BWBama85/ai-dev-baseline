@@ -101,18 +101,36 @@ reviewers_named() {
   printf '%s\n' $out | sort | paste -s -d ' ' -
 }
 
+# The default branch of the project in the current directory, as a full ref name, or nothing
+# when none can be found: the remote's, or with no remote the local one. Full names, since a tag
+# may be called `main` too.
+default_branch_ref() {
+  local ref cand
+  ref=$(git symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null) || ref=""
+  for cand in refs/remotes/origin/main refs/remotes/origin/master refs/heads/main refs/heads/master \
+              "refs/heads/$(git config --get init.defaultBranch 2>/dev/null)"; do
+    [ -n "$ref" ] || [ "$cand" = refs/heads/ ] || ! git rev-parse --verify --quiet "$cand^{commit}" > /dev/null || ref=$cand
+  done
+  printf '%s\n' "$ref"
+}
+
 # The `Reviewed by:` line of this project's block as it is on the default branch, or nothing when
 # there is no such line, block or repository. The default branch decides, so that a change cannot
-# choose or drop its own reviewers: the remote's, or with no remote the local one.
+# choose or drop its own reviewers. The remote's is fetched first: the line may have been changed
+# on the host since this checkout last looked. Where that fails, the line as last fetched stands,
+# and that is said.
 project_reviewed_by() {
-  local ref cand
-  git rev-parse --show-toplevel > /dev/null 2>&1 || return 0
-  ref=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null) || ref=""
-  for cand in origin/main origin/master main master "$(git config --get init.defaultBranch 2>/dev/null)"; do
-    [ -n "$ref" ] || [ -z "$cand" ] || ! git rev-parse --verify --quiet "$cand^{commit}" > /dev/null || ref=$cand
-  done
+  local top ref
+  top=$(git rev-parse --show-toplevel 2>/dev/null) || return 0
+  ref=$(default_branch_ref)
   [ -n "$ref" ] || return 0
-  project_block "$ref" | grep -m 1 '^- Reviewed by:' || true
+  case "$ref" in refs/remotes/origin/*)
+    GIT_TERMINAL_PROMPT=0 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=15 \
+        fetch --quiet origin "${ref#refs/remotes/origin/}" 2>/dev/null ||
+      echo "baseline: could not fetch origin, so who reviews is read from its default branch as last fetched" >&2 ;;
+  esac
+  # From the top of the repository, where the block's files are, and whatever its line endings.
+  ( cd "$top" && project_block "$ref" ) | tr -d '\r' | grep -m 1 '^- Reviewed by:' || true
 }
 
 # Decide who reviews, into NAMES, and where that came from, into FROM: the names given on the

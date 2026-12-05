@@ -38,7 +38,9 @@ Who reviews is a full list of names, and two places say:
 
 - **`--reviewers <names>` in the request** you were given, for this work: `--reviewers
   codex,gemini` is Gemini beside Codex, `--reviewers gemini` is Gemini in Codex's place. Add it
-  to that call as given. The owner may say the same in plain words; write that as the option.
+  to that call as given. The owner may say the same in plain words, and then you write the
+  list: a reviewer asked for "as well" is added to the ones the project has now (its
+  `Reviewed by:` line, or Codex), and one asked for "in place of" another takes its place.
 - **The line `- Reviewed by: <names>` in the project's baseline block**, as it is on the default
   branch, for every review in the project. Pass nothing for it: the command reads it. With no
   such line, Codex reviews.

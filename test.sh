@@ -15,6 +15,8 @@ export HOME="$T/home dir" TMPDIR="$T/tmp"
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid
 export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
 export GIT_CONFIG_NOSYSTEM=1
+# No test reaches the network: a fixture's remote that names a host cannot be fetched from.
+export GIT_ALLOW_PROTOCOL=file
 # A caller's GIT_DIR or GIT_INDEX_FILE would aim the fixture commands at the caller's repository.
 # shellcheck disable=SC2046
 unset $(git rev-parse --local-env-vars)
@@ -867,6 +869,37 @@ t "that is, by Codex"                   test -e "$STUB/codex.prompt" -a ! -e "$S
 git -C "$RC" update-ref refs/remotes/origin/main work; stubs
 t "the remote's default branch decides where there is one" review --task "$T/task" --base main
 t "so its line is the one used"         has "$T/review.out" "reviewers: gemini (from this project's block)"
+t "and says that the remote could not be reached, since this one has none" has "$T/review.out" "could not fetch origin, so who reviews is read from its default branch as last fetched"
+
+# The line changed on the host since this checkout last fetched.
+HOSTED="$T/hosted.git"; RH="$T/revhost"; RH2="$T/revhost2"
+project "$RH"; git init -q --bare -b main "$HOSTED"
+git -C "$RH" remote add origin "$HOSTED"; git -C "$RH" push -q origin main; git -C "$RH" fetch -q origin
+git clone -q "$HOSTED" "$RH2"
+awk '{print} /^- Check:/{print "- Reviewed by: gemini"}' "$RH2/AGENTS.md" > "$T/agents.tmp" && cat "$T/agents.tmp" > "$RH2/AGENTS.md"
+git -C "$RH2" commit -q -am "who reviews, merged on the host"; git -C "$RH2" push -q origin main
+PROJ=$RH; stubs
+t "a line merged on the host counts before this checkout has fetched it" review --task "$T/task"
+t "so the review is by the reviewers it names" has "$T/review.out" "reviewers: gemini (from this project's block)"
+
+# A tag named like the default branch, from before the line was there.
+RT="$T/revtag"; project "$RT"; git -C "$RT" tag main main; reviewed_by "$RT" "- Reviewed by: gemini"; PROJ=$RT; stubs
+t "a tag named like the default branch does not stand in for it" review --task "$T/task"
+t "the branch's line is the one used"   has "$T/review.out" "reviewers: gemini (from this project's block)"
+
+# A block with Windows line endings, reached through a tracked symlink, asked from a subdirectory.
+LK="$T/linkedby"; mkdir -p "$LK/docs" "$LK/sub"; git -C "$LK" init -q -b main
+printf '# Project\r\n\r\n<!-- baseline:start -->\r\n## Baseline\r\n\r\n- Check: `true`\r\n- Reviewed by: gemini\r\n- Versions: latest stable\r\n- Merge: auto\r\n- PR review: none\r\n- Release: none\r\n\r\n### Lessons\r\n<!-- baseline:end -->\r\n' > "$LK/docs/instructions.md"
+ln -s docs/instructions.md "$LK/AGENTS.md"; ln -s docs/instructions.md "$LK/CLAUDE.md"; echo one > "$LK/app.txt"; echo keep > "$LK/sub/keep"
+git -C "$LK" add -A; git -C "$LK" commit -q -m first; git -C "$LK" switch -q -c work; echo two >> "$LK/app.txt"; git -C "$LK" commit -q -am second
+PROJ="$LK/sub"; stubs; find "$PROVEN" -type f -delete
+t "ready in a subdirectory reads the block through its symlink" ready
+t "line endings and all"                has "$T/ready.out" "reviewed by: gemini (from this project's block)"
+t "and doctor agrees"                   doctor
+t "about the same reviewers"            has "$T/doctor.out" "reviewed by: gemini (from this project's block)"
+PROJ=$LK
+t "as does a review"                    review --task "$T/task"
+t "of the same project"                 has "$T/review.out" "reviewers: gemini (from this project's block)"
 PROJ=$PROJ_SAVE; stubs
 
 # --- the pull request's own reviewer -----------------------------------------------------------
