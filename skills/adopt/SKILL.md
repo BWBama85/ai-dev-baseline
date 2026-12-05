@@ -57,9 +57,10 @@ hand. Do not invent a test suite as part of adoption. Say in your report that it
 <!-- baseline:end -->
 ```
 
-- A block from an earlier release may hold a `Reviewers:` line. Nothing reads it any more:
-  Codex reviews, and another reviewer takes part only when the owner asks for it by name.
+- A block from an earlier release may hold a `Reviewers:` line. Nothing reads it any more.
   Remove the line on a refresh.
+- Who reviews is no part of the block. It is a setting the owner makes for the project on their
+  machine (`git config baseline.reviewers`), and Codex without one. Adoption leaves it alone.
 - `Versions` is `latest stable` unless the project has to hold back: write `LTS`, or name the pin
   and why, when its own files or the request say so.
 - `Merge: auto` lets `/implement` merge once the reviewers and CI have passed. Write `manual` if
