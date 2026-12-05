@@ -14,9 +14,9 @@ Who reviews is chosen in a structured way, and Pi can be one of the reviewers.
   `codex,gemini` is Gemini beside Codex, `gemini` alone is Gemini in its place. It is the
   repository's own git configuration, shared by its worktrees; a setting made for the whole
   machine is not read, and a fresh clone starts without it. With no setting, Codex reviews.
-- **`--reviewers <names>` on `/implement` and `/peer-review`,** for one piece of work. It takes
-  the place of the project's setting for that work, as it already did on `baseline review`,
-  `ready` and `doctor`.
+- **`--reviewers <names>` on `/implement` and `/peer-review`,** for one piece of work.
+  `baseline review`, `ready` and `doctor` already took the option. A list given this way now
+  takes the place of the project's setting for that work.
 - **Pi as a reviewer,** named `pi`: the `pi` CLI on Kimi K3.1 Pro through OpenRouter, billed per
   token on your OpenRouter key. It reviews only where it is named, and needs the CLI installed
   and signed in to OpenRouter only then. It is started with its four read tools and nothing
@@ -28,13 +28,16 @@ Who reviews is chosen in a structured way, and Pi can be one of the reviewers.
 
 - `baseline review`, `ready` and `doctor` print who reviews and where that came from: the
   command, the project's setting, or the default.
-- Nothing in a project's files names a reviewer. 4.1.0 let "an instruction the project wrote for
-  itself" name one; a project that relied on that sets `baseline.reviewers` instead. This is the
-  one rule a project's own instructions do not win over.
+- Nothing in a project's files names the reviewers that `baseline review` asks. 4.1.0 let "an
+  instruction the project wrote for itself" name one; a project that relied on that sets
+  `baseline.reviewers` instead. This is the one rule a project's own instructions do not win
+  over. The reviewer of a project's pull requests is not part of this: the `PR review:` line of
+  its block still names it.
 - `baseline ready` proves, and `baseline doctor` judges, the reviewers a review started there
   would use: Codex, or the project's setting, or the ones named with `--reviewers`.
-- A setting that names something that is not a reviewer, or names nobody, is a fault:
-  `baseline ready` reports it, and a review stops before anything is sent.
+- A setting that names something that is not a reviewer, or names nobody, is a fault wherever
+  the setting is what decides: `baseline ready` reports it, and a review stops before anything
+  is sent. A command that names its reviewers with `--reviewers` does not read the setting.
 - A first round that reached the reviewers and failed is a review in progress. Asked again, it
   keeps its reviewers and its base; `--restart` starts it over. Before, it started over from its
   arguments. A first round that never reached them still holds nothing.
