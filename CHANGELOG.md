@@ -23,16 +23,20 @@ reviewer's usage limit can no longer stop every review.
 ### Added
 
 - `--reviewers <names>` on `baseline ready` and `baseline doctor`, so that both judge the
-  reviewers a review was asked to use. Every command `baseline` tells its caller to run next
-  keeps those names.
+  reviewers a review was asked to use. Three commands that `baseline` prints carry those names:
+  the one that runs `ready` again, the one that starts a review over, and the `doctor --probe`
+  that diagnoses a round in which a reviewer could not answer.
 
 ### Fixed
 
-- `baseline doctor` no longer fails because a reviewer other than Codex is missing or cannot
-  answer. It reports that as a note.
+- `baseline doctor` no longer fails because of a reviewer other than Codex. A CLI that is not
+  installed is reported as a note, and so is a probe that fails under `--probe`.
 
-A review that was started before this release and is waiting on Gemini keeps its reviewers.
-Start it over with `baseline review --restart --task <file>`.
+A review that began before this release and has completed a round keeps the reviewers it began
+with, Gemini included. To have Codex review it alone, start it over with
+`baseline review --restart --task <file>`, adding the same `--base <ref>` if it was started
+with one. A review whose first round never completed holds nothing: the next
+`baseline review --task <file>` starts it afresh, with Codex.
 
 ## 4.0.1
 
