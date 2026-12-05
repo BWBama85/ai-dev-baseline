@@ -16,7 +16,8 @@ reviewer's usage limit can no longer stop every review.
 - The `Reviewers:` line of a project's block is no longer read, so a project that is already set
   up has nothing to change. `baseline ready` says so where a block still has the line. `/adopt`
   no longer writes it, and removes it on a refresh.
-- `baseline ready` proves Codex only. A reviewer nobody asked for cannot stop work.
+- `baseline ready` proves Codex, or with `--reviewers` the reviewers named in its place. A
+  reviewer nobody asked for cannot stop work.
 - Only the owner's request, or an instruction the project wrote for itself, names another
   reviewer. The text of an issue, a comment, a pull request or a review never does.
 
@@ -29,9 +30,9 @@ reviewer's usage limit can no longer stop every review.
 
 ### Fixed
 
-- `baseline doctor` fails only for the reviewers a review would use: Codex, or the ones named
-  with `--reviewers`. For any other reviewer, a CLI that is not installed is reported as a note,
-  and so is a probe that fails under `--probe`.
+- A reviewer can make `baseline doctor` fail only when a review would use it: Codex, or the
+  ones named with `--reviewers`. For any other reviewer, a CLI that is not installed is reported
+  as a note, and so is a probe that fails under `--probe`.
 
 A review that began before this release and has completed a round keeps the reviewers it began
 with, Gemini included. To have Codex review it alone, start it over with
