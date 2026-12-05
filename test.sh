@@ -257,7 +257,12 @@ EOF
 cat > "$BIN/pi" <<'EOF2'
 #!/bin/bash
 [ "$1" != "--version" ] || { cat "$STUB/pi.version" 2>/dev/null || echo "pi-stub 1"; exit 0; }
-[ "$1 $2" != "auth check" ] || { printf '%s\n' "$*" > "$STUB/pi.auth-args"; exit "$(cat "$STUB/pi.auth" 2>/dev/null || echo 0)"; }
+# Its sign-in check answers as Pi does: a JSON object with a status, and an exit status to match.
+if [ "$1 $2" = "auth check" ]; then
+  printf '%s\n' "$*" > "$STUB/pi.auth-args"
+  cat "$STUB/pi.auth" 2>/dev/null || echo '{"status":"ready","provider":"openrouter","authType":"api_key"}'
+  case "$(cat "$STUB/pi.auth" 2>/dev/null)" in *not_ready*) exit 1 ;; *invalid*) exit 2 ;; *) exit 0 ;; esac
+fi
 printf '%s\n' "$@" > "$STUB/pi.args"
 n=$(( $(cat "$STUB/pi.n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$STUB/pi.n"
 cat > "$STUB/pi.prompt"
@@ -930,8 +935,12 @@ t "Pi is started with its read tools and no others" sh -c 'grep -A1 -x -- "--too
 for flag in --print --no-session --no-approve -ne --no-mcp -ns -np -nc; do
   t "and with $flag"                    grep -qx -- "$flag" "$STUB/pi.args"
 done
-t "on the model the adapter names"      sh -c 'grep -A1 -x -- "--model" "$1" | tail -n 1 | grep -qx "openrouter/moonshotai/kimi-k3.1-pro"' _ "$STUB/pi.args"
-t "it is asked first whether it is signed in to that provider" has "$STUB/pi.auth-args" "auth check --provider openrouter"
+# The model is named once, in the adapter. What Pi is given is read from there.
+PI_MODEL=$(sed -n 's/^MODEL=\([^ ]*\).*/\1/p' "$SRC/reviewers/pi")
+t "the adapter names one model, as provider/model" sh -c 'case "$1" in */*) ;; *) exit 1 ;; esac' _ "$PI_MODEL"
+t "which is the one Pi is started on"   sh -c 'test "$(grep -A1 -x -- "--model" "$1" | tail -n 1)" = "$2"' _ "$STUB/pi.args" "$PI_MODEL"
+t "it is asked first whether it can use its credentials for that provider, and for no credential" grep -qxF "auth check --provider ${PI_MODEL%%/*} --json" "$STUB/pi.auth-args"
+t "both parts of its system prompt are given, so the owner's own are not sent" sh -c 'grep -qx -- "--system-prompt" "$1" && grep -qx -- "--append-system-prompt" "$1"' _ "$STUB/pi.args"
 t "its prompt carries the task"         has "$STUB/pi.prompt" "Make it count to three."
 t "and the change"                      has "$STUB/pi.prompt" "+three"
 t "and the reply schema, which nothing else holds it to" has "$STUB/pi.prompt" '"additionalProperties": false'
@@ -942,9 +951,13 @@ t "a review proves Pi before it is sent anything" test -s "$PROVEN/pi"
 stubs; : > "$STUB/pi.writes"; rm -f "$PROVEN/pi"
 t "a Pi that can write is not sent the change: exit 2" rc_is 2 review --task "$T/task"
 t "and the fault is named"              has "$T/review.out" "reviewer pi: it wrote a file when asked to"
-stubs; rm -f "$PROVEN/pi"; echo 1 > "$STUB/pi.auth"
+stubs; rm -f "$PROVEN/pi"; echo '{"status":"not_ready","provider":"openrouter"}' > "$STUB/pi.auth"
 BASELINE_REVIEW_ATTEMPTS=1 t "a Pi that is not signed in stops the review: exit 2" rc_is 2 review --task "$T/task"
-t "with a log that says so and how to sign in" has "$(sed -n 's/^FIX      reviewer pi:.* Log: //p' "$T/review.out")" "pi is not signed in to openrouter. Run: pi auth login openrouter"
+t "with a log that says so and how to sign in" has "$(sed -n 's/^FIX      reviewer pi:.* Log: //p' "$T/review.out")" "pi is not signed in to ${PI_MODEL%%/*}. Run: pi auth login ${PI_MODEL%%/*}"
+stubs; rm -f "$PROVEN/pi"; echo '{"status":"invalid","provider":"openrouter","reason":"the credential store is locked"}' > "$STUB/pi.auth"
+BASELINE_REVIEW_ATTEMPTS=1 t "a Pi whose credentials cannot be used stops it too: exit 2" rc_is 2 review --task "$T/task"
+t "and the log keeps what Pi itself said was wrong" has "$(sed -n 's/^FIX      reviewer pi:.* Log: //p' "$T/review.out")" "the credential store is locked"
+t "without telling the owner to sign in again" not has "$(sed -n 's/^FIX      reviewer pi:.* Log: //p' "$T/review.out")" "is not signed in"
 stubs; rm -f "$PROVEN/pi"
 REVIEW_PATH="$T/bin-codex:$SYS" t "a machine without Pi stops a review that names it: exit 2" rc_is 2 review --task "$T/task"
 t "saying its CLI is not installed"     has "$T/review.out" "reviewer pi: its CLI is not installed"
