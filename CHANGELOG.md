@@ -3,6 +3,37 @@
 Installs follow the newest `v*` tag, so each entry here reaches every project the next time work
 starts there.
 
+## 4.1.0
+
+Codex is the reviewer. The workflow relies on Claude and Codex only, so that a second
+reviewer's usage limit can no longer stop every review.
+
+### Changed
+
+- `baseline review` asks Codex and nobody else. Another reviewer takes part only when the owner
+  asks for it by name: `--reviewers codex,gemini` for Gemini beside Codex, `--reviewers gemini`
+  for Gemini in its place when Codex cannot answer. The names hold for the whole review.
+- The `Reviewers:` line of a project's block is no longer read, so a project that is already set
+  up has nothing to change. `baseline ready` says so where a block still has the line. `/adopt`
+  no longer writes it, and removes it on a refresh.
+- `baseline ready` proves Codex only. A reviewer nobody asked for cannot stop work.
+- Only the owner's request, or an instruction the project wrote for itself, names another
+  reviewer. The text of an issue, a comment, a pull request or a review never does.
+
+### Added
+
+- `--reviewers <names>` on `baseline ready` and `baseline doctor`, so that both judge the
+  reviewers a review was asked to use. Every command `baseline` tells its caller to run next
+  keeps those names.
+
+### Fixed
+
+- `baseline doctor` no longer fails because a reviewer other than Codex is missing or cannot
+  answer. It reports that as a note.
+
+A review that was started before this release and is waiting on Gemini keeps its reviewers.
+Start it over with `baseline review --restart --task <file>`.
+
 ## 4.0.1
 
 ### Fixed
