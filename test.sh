@@ -260,10 +260,17 @@ cat > "$BIN/pi" <<'EOF2'
 # Its sign-in check answers as Pi does: a JSON object with a status, and an exit status to match.
 if [ "$1 $2" = "auth check" ]; then
   printf '%s\n' "$*" > "$STUB/pi.auth-args"
+  [ ! -f "$STUB/pi.auth-warning" ] || cat "$STUB/pi.auth-warning" >&2
   cat "$STUB/pi.auth" 2>/dev/null || echo '{"status":"ready","provider":"openrouter","authType":"api_key"}'
   case "$(cat "$STUB/pi.auth" 2>/dev/null)" in *not_ready*) exit 1 ;; *invalid*) exit 2 ;; *) exit 0 ;; esac
 fi
 printf '%s\n' "$@" > "$STUB/pi.args"
+# What it was given as its system prompt, read the way Pi reads it: as a file where there is one.
+: > "$STUB/pi.system"
+while [ $# -gt 1 ]; do
+  case "$1" in --system-prompt|--append-system-prompt) { cat "$2" 2>/dev/null || printf '%s\n' "$2"; } >> "$STUB/pi.system" ;; esac
+  shift
+done
 n=$(( $(cat "$STUB/pi.n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$STUB/pi.n"
 cat > "$STUB/pi.prompt"
 pwd -P > "$STUB/pi.cwd"
@@ -941,6 +948,12 @@ t "the adapter names one model, as provider/model" sh -c 'case "$1" in */*) ;; *
 t "which is the one Pi is started on"   sh -c 'test "$(grep -A1 -x -- "--model" "$1" | tail -n 1)" = "$2"' _ "$STUB/pi.args" "$PI_MODEL"
 t "it is asked first whether it can use its credentials for that provider, and for no credential" grep -qxF "auth check --provider ${PI_MODEL%%/*} --json" "$STUB/pi.auth-args"
 t "both parts of its system prompt are given, so the owner's own are not sent" sh -c 'grep -qx -- "--system-prompt" "$1" && grep -qx -- "--append-system-prompt" "$1"' _ "$STUB/pi.args"
+t "each as a full path"                 sh -c 'test "$(grep -A1 -x -e "--system-prompt" -e "--append-system-prompt" "$1" | grep -c "^/")" = 2' _ "$STUB/pi.args"
+t "to a file of its own, outside the copy of the project" sh -c '! grep -A1 -x -e "--system-prompt" -e "--append-system-prompt" "$1" | grep -qF "$(cat "$2")"' _ "$STUB/pi.args" "$STUB/pi.cwd"
+t "which says what the adapter wrote"   has "$STUB/pi.system" "Your tools read files and do nothing else."
+stubs; echo "(node:1) Warning: something deprecated" > "$STUB/pi.auth-warning"
+t "a warning Pi prints beside its sign-in answer does not stop the review" review --task "$T/task"
+t "which Pi then takes part in"         test -e "$STUB/pi.n"
 t "its prompt carries the task"         has "$STUB/pi.prompt" "Make it count to three."
 t "and the change"                      has "$STUB/pi.prompt" "+three"
 t "and the reply schema, which nothing else holds it to" has "$STUB/pi.prompt" '"additionalProperties": false'
