@@ -3,6 +3,14 @@
 Installs follow the newest `v*` tag, so each entry here reaches every project the next time work
 starts there.
 
+## 4.1.1
+
+### Added
+
+- A shared lesson, loaded in every project and shown to every reviewer: when a third review
+  round raises the same kind of finding, stop patching, and simplify or remove the part the
+  findings keep landing on. Reviews still have no round limit.
+
 ## 4.1.0
 
 Codex is the reviewer. The workflow relies on Claude and Codex only, so that a second
