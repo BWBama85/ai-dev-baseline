@@ -442,7 +442,7 @@ t "and is in the reviewers' copy"       has "$STUB/codex.view" "tracked.txt"
 fresh; finding "counts wrong" > "$STUB/agy.reply"; review --task "$T/task"
 stubs
 REVIEWERS="codex" t "a later round that names other reviewers is refused: exit 3" rc_is 3 review
-t "and it says how to start over"       has "$T/review.out" "start over with --restart --task <file> --reviewers 'codex'"
+t "and it says how to start over, from the same base" has "$T/review.out" "start over with --restart --task <file> --base $(git -C "$PROJ" rev-parse main) --reviewers 'codex'"
 t "and nobody was asked"                not test -e "$STUB/codex.prompt"
 REVIEWERS="" review
 t "a later round that names nobody keeps the reviewers the review started with" test -e "$STUB/agy.prompt"
@@ -576,7 +576,12 @@ REVIEWERS="codex, claude" t "a reviewer that does not exist is refused: exit 3" 
 t "and the ones there are, are named"   has "$T/review.out" "no reviewer named 'claude' (there are: codex gemini"
 REVIEWERS="../../bin/codex" t "a reviewer name that is a path is refused: exit 3" rc_is 3 review --task "$T/task"
 REVIEWERS="," t "names that name nobody are refused: exit 3" rc_is 3 review --task "$T/task"
-t "and nothing was started"             not test -e "$STUB/codex.prompt"
+t "and so is an empty name: exit 3"     rc_is 3 review --reviewers "" --task "$T/task"
+: > "$BAD/gemini"
+REVIEWERS="g*" t "a pattern is not a name, whatever file here it matches: exit 3" rc_is 3 review --task "$T/task"
+t "and it is named as it was written"   has "$T/review.out" "no reviewer named 'g*'"
+rm -f "$BAD/gemini"
+t "and nothing was started"             not test -e "$STUB/codex.prompt" -o -e "$STUB/agy.prompt"
 t "nor was a review left behind"        not test -e "$BAD/.git/baseline-review"
 REVIEWERS=""
 
@@ -643,7 +648,8 @@ fresh
 
 # --- ready and doctor -------------------------------------------------------------------------
 
-ready() { ( cd "$PROJ" && PATH="$BIN:$SYS" "$BASELINE" ready ) > "$T/ready.out" 2>&1; }
+# shellcheck disable=SC2120  # its arguments arrive through t
+ready() { ( cd "$PROJ" && PATH="$BIN:$SYS" "$BASELINE" ready "$@" ) > "$T/ready.out" 2>&1; }
 asked() { test -e "$STUB/codex.prompt"; }
 git -C "$PROJ" switch -q work; stubs
 find "$PROVEN" -type f -delete   # the reviews above proved the reviewers already
@@ -683,6 +689,19 @@ t "with a log that is still there"      test -s "$(sed -n 's/^FIX      reviewer 
 stubs; echo 7 > "$STUB/agy.rc"; rm -f "$PROVEN/gemini"
 BASELINE_REVIEW_ATTEMPTS=1 t "a reviewer nobody asked for that cannot answer does not stop work: exit 0" ready
 t "since it was not asked"              not test -e "$STUB/agy.n"
+# Codex cannot answer, and the owner asks for Gemini in its place.
+fresh; echo 7 > "$STUB/codex.rc"; rm -f "$PROVEN/codex" "$PROVEN/gemini"
+BASELINE_REVIEW_ATTEMPTS=1 t "with Codex unable to answer, ready fails: exit 1" rc_is 1 ready
+BASELINE_REVIEW_ATTEMPTS=1 t "but is ready for the reviewer asked for in its place" ready --reviewers gemini
+t "which it proved"                     has "$T/ready.out" "reviewer gemini: answers, and wrote nothing when asked to"
+t "without asking Codex"                not has "$T/ready.out" "reviewer codex"
+rm -f "$PROVEN/gemini" "$STUB/codex.prompt"
+REVIEWERS="gemini" BASELINE_REVIEW_ATTEMPTS=1 t "and a review by that reviewer alone passes: exit 0" review --task "$T/task"
+t "having proven it"                    test -s "$PROVEN/gemini"
+t "with Codex never asked"              not test -e "$STUB/codex.prompt"
+t "and the round says who reviewed"     has "$T/review.out" "reviewers: gemini"
+t "ready refuses an argument it does not know: exit 3" rc_is 3 ready --reviewer gemini
+fresh; git -C "$PROJ" switch -q work
 stubs; PROJ=$TRUNK
 t "ready in a project with no block still passes" ready
 t "and says the project is not set up"  has "$T/ready.out" "NOT SET UP"
@@ -1037,6 +1056,8 @@ t "a layer that is not on top of the one below is refused: exit 3" rc_is 3 srevi
 t "with the command that fixes it"       has "$T/review.out" "gh stack rebase --upstack"
 git -C "$STK" rebase -q work
 stack; finding "counts wrong" > "$STUB/codex.reply"; sreview --task "$T/task"
+t "a layer's review cannot change reviewers between rounds either: exit 3" rc_is 3 sreview --reviewers gemini
+t "and starting over leaves its base to the stack" sh -c 'grep -q -- "--restart --task <file> --reviewers" "$1" && ! grep -q -- "--base" "$1"' _ "$T/review.out"
 git -C "$STK" switch -q work; git -C "$STK" commit -q --allow-empty -m "and moved again, in the middle of a review"
 git -C "$STK" switch -q layer2
 stack

@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # baseline: the one command the skills and the session hook call.
 #
-#   baseline ready
+#   baseline ready [--reviewers <names>]
 #       Run before new work. Moves the install to the newest release, proves the reviewer with a
-#       real question, and says whether the project is set up.
+#       real question, and says whether the project is set up. With --reviewers it proves the
+#       reviewers named, in place of Codex.
 #       Exit 0 ready · 1 something it names must be fixed first.
 #   baseline review [--task <file>] [--disputes <file>] [--base <ref>] [--reviewers <names>] [--restart]
 #       One round of review over everything that differs from the base: commits, staged and
@@ -81,10 +82,13 @@ reviewers_named() {
   all=" $(all_reviewers)"
   [ "$all" != " " ] || die "no reviewer is installed: $ROOT/reviewers holds no executable adapter"
   names=$(printf '%s\n' "$1" | tr 'A-Z,' 'a-z ')
+  # A name is taken as it was written: `g*` is not a reviewer, whatever files are here.
+  set -f
   for r in $names; do
-    case "$all" in *" $r "*) ;; *) die "no reviewer named '$r' (there are: $(all_reviewers))" ;; esac
+    case "$all" in *" $r "*) ;; *) die "no reviewer named '$r' (there are: ${all# })" ;; esac
     case " $out " in *" $r "*) ;; *) out="$out $r" ;; esac
   done
+  set +f
   [ -n "$out" ] || die "--reviewers names no reviewer"
   # In one order, so that the same reviewers named another way are the same reviewers.
   # shellcheck disable=SC2086  # one word per reviewer
@@ -402,7 +406,7 @@ cmd_review() {
       --base)     [ $# -ge 2 ] || die "--base needs a ref";      base=$2;     shift 2 ;;
       --task)     [ $# -ge 2 ] || die "--task needs a file";     task=$2;     shift 2 ;;
       --disputes) [ $# -ge 2 ] || die "--disputes needs a file"; disputes=$2; shift 2 ;;
-      --reviewers) [ $# -ge 2 ] || die "--reviewers needs the names"; reviewers=$2; shift 2 ;;
+      --reviewers) [ $# -ge 2 ] || die "--reviewers needs the names"; reviewers=$(reviewers_named "$2") || exit 3; shift 2 ;;
       --restart)  restart=1; shift ;;
       *) die "review: unknown argument '$1'" ;;
     esac
@@ -412,7 +416,6 @@ cmd_review() {
   [ -z "$disputes" ] || { [ -f "$disputes" ] && [ -r "$disputes" ]; } || die "cannot read the disputes file $disputes"
   [ -z "$task" ]     || task=$(abspath "$task")
   [ -z "$disputes" ] || disputes=$(abspath "$disputes")
-  [ -z "$reviewers" ] || reviewers=$(reviewers_named "$reviewers") || exit 3
   TIMEOUT=${BASELINE_REVIEW_TIMEOUT:-900}
   case "$TIMEOUT" in ''|*[!0-9]*) die "BASELINE_REVIEW_TIMEOUT must be a number of seconds" ;; esac
 
@@ -449,7 +452,10 @@ cmd_review() {
   fi
   # And the reviewers it started with, so that a round cannot leave one of them out.
   if [ -d "$S" ] && [ -n "$reviewers" ] && [ "$reviewers" != "$(cat "$S/reviewers" 2>/dev/null)" ]; then
-    die "the review in progress is by: $(cat "$S/reviewers" 2>/dev/null). To have '$reviewers' review, start over with --restart --task <file> --reviewers '$reviewers'"
+    # Starting over keeps what the review compares against. A layer of a stack finds its own base.
+    cand="--base $(cat "$S/base") "
+    [ -z "$(cat "$S/parent" 2>/dev/null)" ] || cand=""
+    die "the review in progress is by: $(cat "$S/reviewers" 2>/dev/null). To have '$reviewers' review, start over with --restart --task <file> $cand--reviewers '$reviewers'"
   fi
   if [ ! -d "$S" ]; then
     [ -z "$disputes" ] || die "there is no review in progress to dispute"
@@ -958,7 +964,13 @@ mode_line() {
 }
 
 cmd_ready() {
-  local out rc=0 bad=0 names who
+  local out rc=0 bad=0 names who reviewers=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --reviewers) [ $# -ge 2 ] || die "--reviewers needs the names"; reviewers=$(reviewers_named "$2") || exit 3; shift 2 ;;
+      *) die "ready: unknown argument '$1'" ;;
+    esac
+  done
   out=$(cmd_update 2>&1) || rc=$?
   printf '%s\n' "$out"
   case "$out" in *"updated to"*)
@@ -967,8 +979,9 @@ cmd_ready() {
   [ "$rc" -ne 4 ] || { echo "FIX      the newest release could not be fetched or installed (above). Work does not start on an install that may be stale."; bad=1; }
   "$ROOT/install.sh" --check > /dev/null 2>&1 || { echo "FIX      the install is incomplete. Run: $ROOT/install.sh"; bad=1; }
 
-  # Codex is proven here. A reviewer the owner asks for by name is proven by the review it joins.
-  if names=$(reviewers_named "$REVIEWER"); then ensure_proven "$names" || bad=1
+  # Codex is proven here, or the reviewers the owner asked for in its place.
+  # shellcheck disable=SC2086  # one word per reviewer
+  if names=$(reviewers_named "${reviewers:-$REVIEWER}"); then ensure_proven $names || bad=1
   else echo "FIX      no usable reviewer: see the line above"; bad=1; fi
 
   # A run should not learn at its last step that it cannot reach the pull request's reviewer.
@@ -1019,7 +1032,7 @@ main() {
   local cmd=${1:-help}
   [ $# -eq 0 ] || shift
   case "$cmd" in
-    ready)   cmd_ready ;;
+    ready)   cmd_ready "$@" ;;
     review)  cmd_review "$@" ;;
     approved) cmd_approved "$@" ;;
     pr)      cmd_pr "$@" ;;
@@ -1027,7 +1040,7 @@ main() {
     update)  cmd_update ;;
     doctor)  cmd_doctor "$@" ;;
     version|--version) version ;;
-    help|-h|--help) sed -n '2,35p' "$ROOT/bin/baseline" | sed 's/^# \{0,1\}//' ;;
+    help|-h|--help) sed -n '2,36p' "$ROOT/bin/baseline" | sed 's/^# \{0,1\}//' ;;
     *) die "unknown command '$cmd' (try: baseline help)" ;;
   esac
 }

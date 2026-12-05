@@ -20,6 +20,8 @@ Run this first, exactly as written, with nothing else in the call:
 - A `RELOAD` line: the baseline was just updated. Read this file again from the top.
 - Exit 1: each `FIX` line names what is wrong and what to run. Fix it and run `ready` again.
   Work starts only after it prints `READY`.
+- Where the owner named who reviews this work, add `--reviewers <names>` to this call, as
+  `/peer-review` step 2 does for the review.
 - `NOT SET UP`: follow `/adopt` first, as its own change, and see it landed on the default branch
   (its step 5) before you branch for this task. Where its step 5 says the adoption stays on its
   own branch (no remote, and a default branch with work in progress), branch for this task from

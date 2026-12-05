@@ -23,7 +23,8 @@ you ──▶ Claude: ready ▶ understand ▶ build ▶ check ──▶ Codex �
 3. **Codex** is the quality gate. It reviews the change independently and read-only, working
    from a copy of the tracked files, and replies in a fixed JSON shape: `PASS`, or a list of
    findings. Another reviewer takes part only when you ask for it by name: Gemini can review
-   beside Codex, or in its place when Codex cannot answer (`baseline review --reviewers`).
+   beside Codex, or in its place when Codex cannot answer (`--reviewers` on `baseline ready` and
+   `baseline review`).
 4. **Claude fixes or disputes.** A finding Claude agrees with is fixed. A finding Claude believes
    is wrong is disputed, and then every reviewer rules on it, including one who did not raise it.
    It is dropped only when a majority of all agents says it is not an issue: with Codex alone

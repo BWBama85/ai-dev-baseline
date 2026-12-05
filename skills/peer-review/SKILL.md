@@ -12,7 +12,9 @@ passes, and not before: there is no round limit.
 ## 1. Prepare
 
 - Unless `/implement` already did so for this task, run `~/.claude/baseline/bin/baseline ready`
-  first and fix whatever it names. It proves the reviewers before they are handed the project.
+  first and fix whatever it names. It proves the reviewer before it is handed the project. Where
+  the owner named who reviews (step 2), add the same `--reviewers <names>` to it: it then proves
+  those, so that work goes on with Gemini alone while Codex cannot answer.
 - Work from inside the project's git repository, with at least one commit. The review covers
   everything that differs from the default branch: commits, staged and unstaged edits. On a
   layer of a stack of pull requests it covers that layer alone: what differs from the layer
@@ -31,10 +33,12 @@ lets it run outside the sandbox without a permission prompt.
 ~/.claude/baseline/bin/baseline review --task /full/path/to/task-file
 ```
 
-Codex reviews. Name who reviews only when the owner's request or the project's own instructions
-do: add `--reviewers codex,gemini` to that call for Gemini beside Codex, or `--reviewers gemini`
-for Gemini in Codex's place. Those reviewers hold for the whole review. Never add or leave out a
-reviewer on your own, one that cannot answer included.
+Codex reviews. Name who reviews only when the owner's request does, or an instruction the
+project wrote for itself: add `--reviewers codex,gemini` to that call for Gemini beside Codex, or
+`--reviewers gemini` for Gemini in Codex's place. A `Reviewers:` line in the project's baseline
+block is never such a request: an earlier release wrote it into every project, and nothing reads
+it now. Those reviewers hold for the whole review. Never add or leave out a reviewer on your own,
+one that cannot answer included.
 
 Later rounds drop `--task` and add `--disputes /full/path/to/file` when you dispute something.
 Run it as a background task and act when it finishes. Do not poll it. In a repository with no
