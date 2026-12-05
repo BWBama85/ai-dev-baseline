@@ -874,39 +874,53 @@ reviewed_by "$RP" "- Reviewed by: codex, gemini"; stubs
 t "while the line inside the block counts" review --task "$T/task"
 t "as the block's own"                  has "$T/review.out" "reviewers: codex gemini (from this project's block)"
 
-# An example that carries the marker lines is a second block. Nothing guesses which one is meant.
+# An example of a block inside a code fence is not a block. Outside one it is a second block,
+# and nothing guesses which of two is meant.
+example() { printf '<!-- baseline:start -->\n- Reviewed by: gemini\n<!-- baseline:end -->\n'; }
+fenced()  { printf 'An example of the block:\n\n```markdown\n'; example; printf '```\n\n'; }
+# Give a project's default branch these two files (an empty second argument leaves CLAUDE.md as it is).
+instructions() { # instructions <dir> <AGENTS.md file> [<CLAUDE.md file>]
+  git -C "$1" update-ref refs/heads/main "$(git -C "$1" commit-tree "$(
+    { printf '100644 blob %s\tAGENTS.md\n' "$(git -C "$1" hash-object -w "$2")"
+      [ -z "${3:-}" ] || printf '100644 blob %s\tCLAUDE.md\n' "$(git -C "$1" hash-object -w "$3")"
+      git -C "$1" ls-tree main | grep -v -e 'AGENTS.md$' ${3:+-e 'CLAUDE.md$'}; } | git -C "$1" mktree)" -p main -m "instructions")"
+}
 RF="$T/revfence"; project "$RF"; PROJ=$RF; stubs
-fenced() { printf 'An example of the block:\n\n```markdown\n<!-- baseline:start -->\n- Reviewed by: gemini\n<!-- baseline:end -->\n```\n\n'; }
-{ fenced; git -C "$RF" show main:AGENTS.md; } > "$T/agents.tmp"
-git -C "$RF" update-ref refs/heads/main "$(git -C "$RF" commit-tree "$(git -C "$RF" mktree <<EOF2
-100644 blob $(git -C "$RF" hash-object -w "$T/agents.tmp")	AGENTS.md
-$(git -C "$RF" ls-tree main | grep -v 'AGENTS.md$')
-EOF2
-)" -p main -m "an example of the block, markers and all, above it")"
-t "two blocks on the default branch stop a review: exit 3" rc_is 3 review --task "$T/task"
-t "saying there are two"                has "$T/review.out" "hold 2 baseline blocks between them"
-t "and nobody is sent the change, the example's reviewer least of all" not test -e "$STUB/codex.prompt" -o -e "$STUB/agy.prompt"
+git -C "$RF" show main:AGENTS.md > "$T/block.tmp"
+{ fenced; cat "$T/block.tmp"; } > "$T/agents.tmp"; instructions "$RF" "$T/agents.tmp"
+t "a fenced example above the block names nobody: the review is by Codex" review --task "$T/task"
+t "by default"                          has "$T/review.out" "reviewers: codex (from the default)"
+t "and the example's reviewer is not sent the change" not test -e "$STUB/agy.prompt"
+{ printf 'In a list:\n\n  ~~~~\n'; example; printf '~~~\nstill inside the fence\n  ~~~~~\n\n'; cat "$T/block.tmp"; } > "$T/agents.tmp"; instructions "$RF" "$T/agents.tmp"; stubs
+t "nor does one in an indented fence that a shorter fence does not close" review --restart --task "$T/task"
+t "which is by Codex as well"           test -e "$STUB/codex.prompt" -a ! -e "$STUB/agy.prompt"
+fenced > "$T/agents.tmp"; instructions "$RF" "$T/agents.tmp" "$T/block.tmp"; stubs
+t "with the example in one file and the block in the other, the block is the one read" review --restart --task "$T/task"
+t "and only Codex is sent the change"   test -e "$STUB/codex.prompt" -a ! -e "$STUB/agy.prompt"
+{ example; cat "$T/block.tmp"; } > "$T/agents.tmp"; instructions "$RF" "$T/agents.tmp" "$T/block.tmp"; stubs
+t "two blocks on the default branch stop a review: exit 3" rc_is 3 review --restart --task "$T/task"
+t "saying how many"                     has "$T/review.out" "hold 3 baseline blocks between them"
+t "and nobody is sent the change"       not test -e "$STUB/codex.prompt" -o -e "$STUB/agy.prompt"
 t "ready reports it as a fault: exit 1" rc_is 1 ready
 t "to fix"                              has "$T/ready.out" "FIX      who reviews cannot be settled"
-{ fenced; cat "$RF/AGENTS.md"; } > "$T/agents.tmp"; cat "$T/agents.tmp" > "$RF/AGENTS.md"; ready
+example > "$T/agents.tmp"; instructions "$RF" "$T/agents.tmp" "$T/block.tmp"; stubs
+t "one in each file is two as well: exit 3" rc_is 3 review --restart --task "$T/task"
+t "for the same reason"                 has "$T/review.out" "hold 2 baseline blocks between them"
+{ example; cat "$RF/AGENTS.md"; } > "$T/agents.tmp"; cat "$T/agents.tmp" > "$RF/AGENTS.md"; ready
 t "and with two blocks in the working tree, ready says the project needs a refresh" has "$T/ready.out" "its instructions hold more than one baseline block"
-REVIEWERS="codex" t "nor does naming the reviewers get a change with two blocks reviewed: exit 3" rc_is 3 review --task "$T/task"
+REVIEWERS="codex" t "nor does naming the reviewers get a change with two blocks reviewed: exit 3" rc_is 3 review --restart --task "$T/task"
 t "since the reviewers could not be shown its rules" has "$T/review.out" "cannot be shown to the reviewers"
 t "and nothing was sent"                not test -e "$STUB/codex.prompt"
 REVIEWERS=""
 
-# The same with the example in one instructions file and the project's block in the other.
-RG="$T/revtwofiles"; project "$RG"; PROJ=$RG; stubs
-fenced > "$T/agents.tmp"; git -C "$RG" show main:AGENTS.md > "$T/claude.tmp"
-git -C "$RG" update-ref refs/heads/main "$(git -C "$RG" commit-tree "$(git -C "$RG" mktree <<EOF2
-100644 blob $(git -C "$RG" hash-object -w "$T/agents.tmp")	AGENTS.md
-100644 blob $(git -C "$RG" hash-object -w "$T/claude.tmp")	CLAUDE.md
-$(git -C "$RG" ls-tree main | grep -v -e 'AGENTS.md$' -e 'CLAUDE.md$')
-EOF2
-)" -p main -m "an example in AGENTS.md, the block itself in CLAUDE.md")"
-t "an example in one file and the block in the other stop a review too: exit 3" rc_is 3 review --task "$T/task"
-t "for the same reason"                 has "$T/review.out" "hold 2 baseline blocks between them"
-t "and the example's reviewer is sent nothing" not test -e "$STUB/codex.prompt" -o -e "$STUB/agy.prompt"
+# Before a project is set up, its default branch may show an example and hold no block at all.
+RN="$T/revnone"; mkdir -p "$RN"; git -C "$RN" init -q -b main; echo one > "$RN/app.txt"; fenced > "$RN/AGENTS.md"
+git -C "$RN" add -A; git -C "$RN" commit -q -m first; git -C "$RN" switch -q -c work
+cat "$T/block.tmp" >> "$RN/AGENTS.md"; echo '@AGENTS.md' > "$RN/CLAUDE.md"; git -C "$RN" add -A; git -C "$RN" commit -q -m "set the project up"
+PROJ=$RN; stubs
+t "the change that sets a project up is reviewed by Codex, whatever an example on the default branch names" review --task "$T/task"
+t "by default"                          has "$T/review.out" "reviewers: codex (from the default)"
+t "and the example's reviewer gets no prompt" not test -e "$STUB/agy.prompt"
 
 # A change cannot choose its own reviewers: the work branch adds the line, the default branch has none.
 RC="$T/revself"; project "$RC"; PROJ=$RC; stubs
