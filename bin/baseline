@@ -68,29 +68,36 @@ all_reviewers() {
 }
 
 # The baseline block of the project in the current directory. With a commit as $1 it is read from
-# that commit, so a review uses only what is tracked. Returns 1 when there is none, and 2, saying
-# so, when the file holds more than one: nothing here guesses which of two blocks is meant.
+# that commit, so a review uses only what is tracked. The block is what lies between its two
+# marker lines, in AGENTS.md or CLAUDE.md. A mention of a marker in a sentence is not one. An
+# example that carries the marker lines is one, and nothing here guesses which of two blocks is
+# the project's: returns 1 when the two files hold none, and 2, saying so, when they hold more
+# than one between them.
 project_block() {
-  local f text n
+  local f text n path first="" found="" total=0
   for f in AGENTS.md CLAUDE.md; do
-    if [ -z "${1:-}" ]; then text=$(cat "$f" 2>/dev/null) || continue
+    if [ -z "${1:-}" ]; then
+      text=$(cat "$f" 2>/dev/null) || continue
+      # Two names for one file are one file.
+      [ "$f" != CLAUDE.md ] || [ ! CLAUDE.md -ef AGENTS.md ] || continue
     else
       text=$(git show "$1:$f" 2>/dev/null) || continue
+      path=$f
       # A tracked symlink holds the path it points to: read that file from the same commit.
-      case "$(git ls-tree "$1" -- "$f")" in 120000*) text=$(git show "$1:$text" 2>/dev/null) || continue ;; esac
+      case "$(git ls-tree "$1" -- "$f")" in 120000*) path=${text#./}; text=$(git show "$1:$path" 2>/dev/null) || continue ;; esac
+      [ "$path" != "$first" ] || continue
+      [ -n "$first" ] || first=$path
     fi
-    # The block is what lies between its two marker lines. A mention of a marker in a sentence
-    # is not one. An example that carries the marker lines is a second block, and is refused.
     n=$(printf '%s\n' "$text" | grep -c "$BLOCK_START") || true
     [ "${n:-0}" -gt 0 ] || continue
-    [ "$n" -eq 1 ] || {
-      echo "baseline: $f holds $n baseline blocks (the line <!-- baseline:start --> occurs $n times), and which one is the project's cannot be told. Keep one: an example of a block must not carry its marker lines." >&2
-      return 2
-    }
-    printf '%s\n' "$text" | awk -v s="$BLOCK_START" -v e="$BLOCK_END" '$0 ~ s { on = 1 } on { print } on && $0 ~ e { exit }'
-    return 0
+    total=$((total + n)); found=$text
   done
-  return 1
+  [ "$total" -gt 0 ] || return 1
+  [ "$total" -eq 1 ] || {
+    echo "baseline: this project's AGENTS.md and CLAUDE.md hold $total baseline blocks between them (lines that read <!-- baseline:start -->), and which one is the project's cannot be told. Keep one: an example of a block must not carry its marker lines." >&2
+    return 2
+  }
+  printf '%s\n' "$found" | awk -v s="$BLOCK_START" -v e="$BLOCK_END" '$0 ~ s { on = 1 } on { print } on && $0 ~ e { exit }'
 }
 
 # The reviewers "$1" names, with commas or spaces between them: each one an installed adapter,

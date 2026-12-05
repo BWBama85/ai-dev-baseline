@@ -884,7 +884,7 @@ $(git -C "$RF" ls-tree main | grep -v 'AGENTS.md$')
 EOF2
 )" -p main -m "an example of the block, markers and all, above it")"
 t "two blocks on the default branch stop a review: exit 3" rc_is 3 review --task "$T/task"
-t "saying there are two"                has "$T/review.out" "AGENTS.md holds 2 baseline blocks"
+t "saying there are two"                has "$T/review.out" "hold 2 baseline blocks between them"
 t "and nobody is sent the change, the example's reviewer least of all" not test -e "$STUB/codex.prompt" -o -e "$STUB/agy.prompt"
 t "ready reports it as a fault: exit 1" rc_is 1 ready
 t "to fix"                              has "$T/ready.out" "FIX      who reviews cannot be settled"
@@ -894,6 +894,19 @@ REVIEWERS="codex" t "nor does naming the reviewers get a change with two blocks 
 t "since the reviewers could not be shown its rules" has "$T/review.out" "cannot be shown to the reviewers"
 t "and nothing was sent"                not test -e "$STUB/codex.prompt"
 REVIEWERS=""
+
+# The same with the example in one instructions file and the project's block in the other.
+RG="$T/revtwofiles"; project "$RG"; PROJ=$RG; stubs
+fenced > "$T/agents.tmp"; git -C "$RG" show main:AGENTS.md > "$T/claude.tmp"
+git -C "$RG" update-ref refs/heads/main "$(git -C "$RG" commit-tree "$(git -C "$RG" mktree <<EOF2
+100644 blob $(git -C "$RG" hash-object -w "$T/agents.tmp")	AGENTS.md
+100644 blob $(git -C "$RG" hash-object -w "$T/claude.tmp")	CLAUDE.md
+$(git -C "$RG" ls-tree main | grep -v -e 'AGENTS.md$' -e 'CLAUDE.md$')
+EOF2
+)" -p main -m "an example in AGENTS.md, the block itself in CLAUDE.md")"
+t "an example in one file and the block in the other stop a review too: exit 3" rc_is 3 review --task "$T/task"
+t "for the same reason"                 has "$T/review.out" "hold 2 baseline blocks between them"
+t "and the example's reviewer is sent nothing" not test -e "$STUB/codex.prompt" -o -e "$STUB/agy.prompt"
 
 # A change cannot choose its own reviewers: the work branch adds the line, the default branch has none.
 RC="$T/revself"; project "$RC"; PROJ=$RC; stubs
