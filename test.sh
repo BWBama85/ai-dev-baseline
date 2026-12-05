@@ -704,6 +704,13 @@ t "having proven it"                    test -s "$PROVEN/gemini"
 t "with Codex never asked"              not test -e "$STUB/codex.prompt"
 t "and the round says who reviewed"     has "$T/review.out" "reviewers: gemini"
 t "ready refuses an argument it does not know: exit 3" rc_is 3 ready --reviewer gemini
+jq '.permissions.defaultMode = "default"' "$S" > "$T/settings.tmp" && cat "$T/settings.tmp" > "$S"
+BASELINE_REVIEW_ATTEMPTS=1 t "a fault of another kind still stops it: exit 1" rc_is 1 ready --reviewers Gemini
+again=$(sed -n 's/^NOT READY: .*then run baseline ready\(.*\) again$/\1/p' "$T/ready.out")
+jq '.permissions.defaultMode = "auto"' "$S" > "$T/settings.tmp" && cat "$T/settings.tmp" > "$S"
+t "the command it says to run again names that reviewer" test "$again" = " --reviewers 'gemini'"
+BASELINE_REVIEW_ATTEMPTS=1 t "and run as printed, it is ready" eval "ready $again"
+t "with Codex still not asked"          sh -c 'grep -q "reviewer gemini" "$1" && ! grep -q "reviewer codex" "$1"' _ "$T/ready.out"
 fresh; git -C "$PROJ" switch -q work
 stubs; PROJ=$TRUNK
 t "ready in a project with no block still passes" ready

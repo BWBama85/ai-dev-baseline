@@ -96,12 +96,10 @@ reviewers_named() {
   printf '%s\n' $out | sort | paste -s -d ' ' -
 }
 
-# What a command that starts the review in session $1 over has to add to keep its reviewers.
-# Nothing for a review by Codex alone, which is what a review is without it.
-same_reviewers() {
-  local names
-  names=$(cat "$1/reviewers" 2>/dev/null) || return 0
-  [ -z "$names" ] || [ "$names" = "$REVIEWER" ] || printf " --reviewers '%s'" "$(printf '%s' "$names" | tr ' ' ',')"
+# What a command has to add to have the reviewers $1 again: every command this script tells its
+# caller to run next carries it. Nothing for Codex alone, which is what a command gets without it.
+naming() {
+  [ -z "$1" ] || [ "$1" = "$REVIEWER" ] || printf " --reviewers '%s'" "$(printf '%s' "$1" | tr ' ' ',')"
 }
 
 # --- update ---------------------------------------------------------------------------------
@@ -457,7 +455,7 @@ cmd_review() {
   if [ -d "$S" ] && [ -n "$base" ]; then
     cand=$(resolve_base "$base") || die "--base '$base' is not a branch, commit or tree here"
     [ "$cand" = "$(cat "$S/base")" ] ||
-      die "the review in progress compares against $(cat "$S/base"). To review against '$base', start over with --restart --task <file> --base $base$(same_reviewers "$S")"
+      die "the review in progress compares against $(cat "$S/base"). To review against '$base', start over with --restart --task <file> --base $base$(naming "$(cat "$S/reviewers" 2>/dev/null)")"
   fi
   # And the reviewers it started with, so that a round cannot leave one of them out.
   if [ -d "$S" ] && [ -n "$reviewers" ] && [ "$reviewers" != "$(cat "$S/reviewers" 2>/dev/null)" ]; then
@@ -510,13 +508,13 @@ cmd_review() {
     printf '%s\n' "$parent" > "$S/parent"; printf '%s\n' "$names" > "$S/reviewers"
   fi
   [ -z "$task" ] || cp "$task" "$S/task.md" || die "could not copy the task into the session"
-  [ -s "$S/task.md" ] || die "the session has no task; run with --restart --task <file>$(same_reviewers "$S")"
+  [ -s "$S/task.md" ] || die "the session has no task; run with --restart --task <file>$(naming "$(cat "$S/reviewers" 2>/dev/null)")"
   base=$(cat "$S/base")
   # A review of a layer is of that layer on the layer below as it was. If that has moved, the
   # findings and rulings so far are about another change.
   parent=$(cat "$S/parent" 2>/dev/null) || parent=""
   [ -z "$parent" ] || [ "$(git rev-parse --verify --quiet "refs/heads/$parent^{commit}")" = "$base" ] ||
-    die "the layer below, '$parent', has changed since this review began. Bring this layer onto it (gh stack rebase --upstack from '$parent'), then start the review again: --restart --task <file>$(same_reviewers "$S")"
+    die "the layer below, '$parent', has changed since this review began. Bring this layer onto it (gh stack rebase --upstack from '$parent'), then start the review again: --restart --task <file>$(naming "$(cat "$S/reviewers" 2>/dev/null)")"
   round=$(( $(cat "$S/round") + 1 ))
   R="$S/r$round"
   rm -rf "$R"; mkdir -p "$R" || die "cannot create $R"
@@ -554,7 +552,7 @@ cmd_review() {
   jq --argjson d "$d" --argjson round "$round" '
     map(if .status == "open" and ($d[.id] != null) then .status = "disputed" | .reason = $d[.id] | .votes = []
         elif .status == "open" or .status == "upheld" then .status = "fixed" | .fixed_in = $round
-        else . end)' "$S/ledger.json" > "$R/ledger.json" || die "the session ledger is unreadable; run with --restart --task <file>$(same_reviewers "$S")"
+        else . end)' "$S/ledger.json" > "$R/ledger.json" || die "the session ledger is unreadable; run with --restart --task <file>$(naming "$(cat "$S/reviewers" 2>/dev/null)")"
   must=$(jq -r '[.[] | select(.status == "disputed") | .id] | join(" ")' "$R/ledger.json")
 
   # Reviewers are pointed at a copy of the snapshot in a directory outside the repository, so they
@@ -1009,7 +1007,7 @@ cmd_ready() {
 
   mode_line || bad=1
   project_line
-  if [ "$bad" -eq 0 ]; then echo "READY"; else echo "NOT READY: fix each FIX line above, then run baseline ready again"; fi
+  if [ "$bad" -eq 0 ]; then echo "READY"; else echo "NOT READY: fix each FIX line above, then run baseline ready$(naming "$reviewers") again"; fi
   return "$bad"
 }
 
