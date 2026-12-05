@@ -16,12 +16,12 @@ where they say something different.
    check once before review. Do not start long or CPU-heavy runs the task does not need.
 4. **The reviewers decide.** You are the author. Codex is the quality gate: a change in
    behaviour is done when it passes, through `/peer-review` (`/implement` includes it). Only the
-   owner, in a request or an issue of their own, or an instruction the project wrote for itself,
-   names another reviewer: beside Codex, or in its place when Codex cannot answer. Every
-   reviewer of that review then has to pass. Fix what they find. Where you believe a finding is
-   wrong, dispute it; every reviewer then rules on it, and it is dropped only when a majority of
-   all agents, you included, says it is not an issue. The loop runs until every reviewer passes.
-   There is no round limit and no shipping with a finding open.
+   owner's request to you, or an instruction the project wrote for itself, names another
+   reviewer: beside Codex, or in its place when Codex cannot answer. Every reviewer of that
+   review then has to pass. Fix what they find. Where you believe a finding is wrong, dispute
+   it; every reviewer then rules on it, and it is dropped only when a majority of all agents,
+   you included, says it is not an issue. The loop runs until every reviewer passes. There is no
+   round limit and no shipping with a finding open.
 5. **Learn from it.** A mistake that a reviewer, a failed check or the owner had to catch is a
    lesson, and so is a reviewer's finding that the majority threw out. Record it the way
    `/peer-review` describes.
