@@ -123,6 +123,11 @@ t "a second install changes nothing" cmp -s "$S" "$T/settings.after-first"
 t "--check passes"              "$CLONE/install.sh" --check
 t "doctor reports the install"  sh -c '"$1" doctor | grep -q "ok       no-prompt entries"' _ "$BASELINE"
 t "an unknown option is refused" rc_is 2 "$CLONE/install.sh" --unistall
+t "an unknown command names help in the full spelling" sh -c '"$1" helpp 2>&1 | grep -qF "(try: ~/.claude/baseline/bin/baseline help)"' _ "$BASELINE"
+# baseline is not on PATH, so a command its messages give to run is spelled in full ($SELF). The
+# header comments are the usage text; a commit message (-m) is not addressed to the caller.
+BARE='(^|[^/[:alnum:]_.-])baseline (ready|review|approved|pr|answer|update|doctor|help|version)([^:[:alnum:]_-]|$)'
+t "no message names a bare baseline command" sh -c 'test -s "$1" && ! { grep -v "^[[:space:]]*#" "$1" | grep -vF " -m \"" | grep -qE "$2"; }' _ "$SRC/bin/baseline" "$BARE"
 
 # --- a path the install wants but does not own ------------------------------------------------
 
