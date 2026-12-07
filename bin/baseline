@@ -1122,7 +1122,7 @@ main() {
     doctor)  cmd_doctor "$@" ;;
     version|--version) version ;;
     help|-h|--help) sed -n '2,40p' "$ROOT/bin/baseline" | sed 's/^# \{0,1\}//' ;;
-    *) die "unknown command '$cmd' (try: baseline help)" ;;
+    *) die "unknown command '$cmd' (try: $SELF help)" ;;
   esac
 }
 
