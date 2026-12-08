@@ -428,24 +428,26 @@ snapshot() {
 # .gitattributes of the reviewed tree, and a lockfile of a well-known name. Each file left out is
 # added to the file $3 as one line: its path, its lines added and removed, and why. One that $2 no
 # longer has is laid out at its path under the directory $4, made when the first one is, from where
-# a reviewer can read what was deleted. Git runs in this repository with all its settings.
+# a reviewer can read what was deleted. What is left out is decided on the copy of the reviewed
+# tree, so an untracked .gitattributes decides nothing. The patch is rendered in this repository
+# with all its settings, the reviewed tree's .gitattributes read through attr.tree (git 2.42).
 patch_of() {
-  local from=$1 to=$2 list=$3 old=$4 rec p q name why i=0 adds=() dels=() paths=() gen=() stat=() kept=()
-  : > "$list" || return 1
-  git -c attr.tree="$to" diff --ignore-submodules=none --numstat --no-renames -z "$from" "$to" -- > "$list.num" &&
-    git diff --ignore-submodules=none --name-status --no-renames -z "$from" "$to" -- > "$list.stat" ||
-    { rm -f "$list.num" "$list.stat"; return 1; }
+  local from=$1 to=$2 list=$3 old=$4 rec p q name why fp i=0 adds=() dels=() paths=() gen=() raw=()
+  : > "$list" && : > "$list.info" || return 1
+  vgit diff --ignore-submodules=none --numstat --no-renames -z "$from" "$to" -- > "$list.num" &&
+    vgit diff --ignore-submodules=none --raw --no-abbrev --no-renames -z "$from" "$to" -- > "$list.raw" ||
+    { rm -f "$list.num" "$list.raw"; return 1; }
   while IFS= read -r -d '' rec; do
     adds+=("${rec%%$'\t'*}"); rec=${rec#*$'\t'}
     dels+=("${rec%%$'\t'*}"); paths+=("${rec#*$'\t'}")
   done < "$list.num"
-  # The same paths in the same order, each with its status: D where $2 no longer has it.
-  while IFS= read -r -d '' rec && IFS= read -r -d '' p; do stat+=("$rec"); done < "$list.stat"
-  rm -f "$list.num" "$list.stat"
-  [ "${#stat[@]}" -eq "${#paths[@]}" ] || return 1
+  # The same paths in the same order, each as ":<old mode> <new mode> <old id> <new id> <status>".
+  while IFS= read -r -d '' rec && IFS= read -r -d '' p; do raw+=("$rec"); done < "$list.raw"
+  rm -f "$list.num" "$list.raw"
+  [ "${#raw[@]}" -eq "${#paths[@]}" ] || return 1
   if [ "${#paths[@]}" -gt 0 ]; then
-    # Asked of the copy of the reviewed tree alone, so that only its tracked .gitattributes mark a
-    # file generated: not an untracked one, this repository's info/attributes or the owner's file.
+    # Asked of the copy in a repository that holds nothing else, so that only the reviewed tree's
+    # .gitattributes mark a file generated: not this repository's info/attributes or the owner's.
     printf '%s\0' "${paths[@]}" | GIT_DIR="$W/_attr" GIT_ATTR_NOSYSTEM=1 git -c core.attributesFile=/dev/null \
       --work-tree="$VIEW" check-attr -z --stdin linguist-generated > "$list.attr" || { rm -f "$list.attr"; return 1; }
     # Three fields per path, in the order the paths were given: the path, the attribute, its value.
@@ -459,33 +461,62 @@ patch_of() {
     case "${gen[$i]}" in set|true) why=generated ;; esac
     case "$name" in
       package-lock.json|pnpm-lock.yaml|yarn.lock|composer.lock|Cargo.lock|Gemfile.lock|poetry.lock|uv.lock|go.sum) why=lockfile ;;
-      .gitattributes) why=attributes ;;
+      .gitattributes) why="" ;;
     esac
-    case "$why" in
-      "") kept+=(":(literal)$p") ;;
-      attributes) ;;
-      *)
-        if [ "${adds[$i]}" = - ]; then rec="binary, $why"; else rec="+${adds[$i]} -${dels[$i]}, $why"; fi
-        [ "$rec" != "binary, binary" ] || rec=binary
-        if [ "${stat[$i]}" = D ]; then
-          rec="$rec, deleted"
-          case "$p" in */*) q=${p%/*} ;; *) q=. ;; esac
-          { [ -d "$old" ] || mkdir "$old"; } && mkdir -p "$old/$q" && git cat-file blob "$from:$p" > "$old/$p" 2>/dev/null ||
-            { rm -f "$old/$p"; rec="$rec, not laid out"; }
-        fi
-        printf '%s  (%s)\n' "$p" "$rec" >> "$list" || return 1 ;;
-    esac
+    if [ -n "$why" ]; then
+      # The file as $2 has it (its new mode and id: mode 0 where it was deleted), for the index below.
+      rec=${raw[$i]#* }; q=${rec#* * }
+      printf '%s %s\t%s\0' "${rec%% *}" "${q%% *}" "$p" >> "$list.info" || return 1
+      if [ "${adds[$i]}" = - ]; then rec="binary, $why"; else rec="+${adds[$i]} -${dels[$i]}, $why"; fi
+      [ "$rec" != "binary, binary" ] || rec=binary
+      if [ "${raw[$i]##* }" = D ]; then
+        rec="$rec, deleted"
+        case "$p" in */*) q=${p%/*} ;; *) q=. ;; esac
+        { [ -d "$old" ] || mkdir "$old"; } && mkdir -p "$old/$q" && git cat-file blob "$from:$p" > "$old/$p" 2>/dev/null ||
+          { rm -f "$old/$p"; rec="$rec, not laid out"; }
+      fi
+      printf '%s  (%s)\n' "$p" "$rec" >> "$list" || return 1
+    fi
     i=$((i + 1))
   done
-  # The patch is of the files kept, named one by one, as many to a git command as a command line
-  # holds. A rename is found between two of them; one with a side left out shows the other alone.
-  # The .gitattributes files come last, as they are written (text, no converter, no rename
-  # detection), so that no mark comes into force unseen.
-  if [ "${#kept[@]}" -gt 0 ]; then
-    printf '%s\0' "${kept[@]}" | xargs -0 git -c attr.tree="$to" diff --ignore-submodules=none "$from" "$to" -- || return 1
+  # The patch compares $2 with $1 as it would be with every file left out already as $2 has it, so
+  # those show no change, in one diff with the project's own settings. That tree must differ from
+  # $1 in the files left out and nothing else: git puts a file where a directory was by dropping
+  # the directory. Where it does, the whole change is sent.
+  fp=$from
+  if [ -s "$list.info" ]; then
+    rm -f "$list.idx"
+    if GIT_INDEX_FILE="$list.idx" git read-tree "$from" && GIT_INDEX_FILE="$list.idx" git update-index -z --index-info < "$list.info" &&
+       rec=$(GIT_INDEX_FILE="$list.idx" git write-tree) &&
+       [ "$(git diff --ignore-submodules=none --name-only --no-renames -z "$from" "$rec" -- | tr -cd '\000' | wc -c)" -eq "$(tr -cd '\000' < "$list.info" | wc -c)" ]
+    then fp=$rec
+    else : > "$list"; fi 2>/dev/null
+    rm -f "$list.idx"
   fi
-  git -c attr.tree="$to" diff --text --no-textconv --no-renames "$from" "$to" -- ':(glob)**/.gitattributes'
+  rm -f "$list.info"
+  # A lockfile inside a submodule that the project shows as a diff is left out too, by its name.
+  git -c attr.tree="$to" diff --ignore-submodules=none "$fp" "$to" -- . ':(exclude,glob)**/.gitattributes' > "$list.patch" || { rm -f "$list.patch"; return 1; }
+  awk -v out="$list" '
+    function flush() { if (lock) printf "%s  (+%d -%d, lockfile)\n", path, a, d >> out; else printf "%s", buf
+                       buf = ""; lock = 0; a = 0; d = 0 }
+    /^diff --git / || /^Submodule / { flush(); head = /^diff --git / }
+    head && /^(---|\+\+\+) / { p = substr($0, 5)
+      if (p != "/dev/null") { gsub(/^"|"$/, "", p); sub(/^[ab]\//, "", p); path = p; n = p; sub(/.*\//, "", n)
+        if (n ~ /^(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|composer\.lock|Cargo\.lock|Gemfile\.lock|poetry\.lock|uv\.lock|go\.sum)$/) lock = 1 } }
+    head && /^@@/ { head = 0 }
+    !head && /^\+/ { a++ }
+    !head && /^-/ { d++ }
+    { buf = buf $0 "\n" }
+    END { flush() }' "$list.patch" || { rm -f "$list.patch"; return 1; }
+  rm -f "$list.patch"
+  # The .gitattributes files come last, as they are written (text, no converter or external tool,
+  # no rename detection), so that no mark comes into force unseen.
+  git diff --no-ext-diff --text --no-textconv --no-renames "$from" "$to" -- ':(glob)**/.gitattributes'
 }
+
+# Git in this repository, reading attributes from the copy of the reviewed tree and its index. It
+# runs from inside the copy: from elsewhere, git reads them from where it runs.
+vgit() { ( cd "$VIEW" && GIT_DIR="$GD" GIT_INDEX_FILE="$W/_index" git --work-tree="$VIEW" "$@" ); }
 
 # The object id a --base argument names: a branch of that name first, then any commit, then a tree.
 resolve_base() {
@@ -523,7 +554,7 @@ approval_of() {
 }
 
 cmd_review() {
-  local base="" parent="" task="" disputes="" reviewers="" restart=0 retask=0 OLD OLDD S R A round names r cand snap prev now must voters branch d bad tofix left_out pid mark why
+  local base="" parent="" task="" disputes="" reviewers="" restart=0 retask=0 OLD OLDD GD S R A round names r cand snap prev now must voters branch d bad tofix left_out pid mark why
   while [ $# -gt 0 ]; do
     case "$1" in
       --base)     [ $# -ge 2 ] || die "--base needs a ref";      base=$2;     shift 2 ;;
@@ -658,6 +689,7 @@ cmd_review() {
   mkdir "$VIEW" && GIT_INDEX_FILE="$W/_index" git read-tree "$snap" &&
     GIT_INDEX_FILE="$W/_index" git checkout-index -a -f --prefix="$VIEW/" ||
     die "could not lay out a copy of the tracked files"
+  GD=$(git rev-parse --absolute-git-dir) || die "cannot find the git directory"
   # A repository of nothing but attributes, which patch_of asks about the copy.
   git init -q --bare --template= "$W/_attr" || die "could not set up a repository for the copy"
   # A submodule moving to another commit is part of the change, whatever diff.ignoreSubmodules says.

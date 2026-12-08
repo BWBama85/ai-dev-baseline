@@ -710,7 +710,7 @@ mkdir -p "$PROJ/snap" "$PROJ/src" "$PROJ/old"; printf 'row-%s\n' 1 2 3 4 5 6 7 8
 printf '.gitattributes diff=strip\n' > "$PROJ/src/.gitattributes"
 git -C "$PROJ" add snap src old; git -C "$PROJ" commit -q -m "a generated table, rules and a lockfile"
 git -C "$PROJ" mv snap/table.txt src/table.txt; echo handwritten-row >> "$PROJ/src/table.txt"
-printf '# comment-marker\n' >> "$PROJ/src/.gitattributes"; git -C "$PROJ" config diff.strip.textconv "grep -v '^#'"
+printf '# comment-marker\n' >> "$PROJ/src/.gitattributes"; git -C "$PROJ" config diff.strip.textconv "grep -v '^#'"; git -C "$PROJ" config diff.strip.command "echo SUMMARY"
 mkdir -p "$PROJ/src/sub"; printf '# only-comment\n' > "$PROJ/src/sub/.gitattributes"; git -C "$PROJ" add src/sub
 git -C "$PROJ" mv old new; ln -s new "$PROJ/old"; echo lock-two > "$PROJ/new/yarn.lock"; git -C "$PROJ" add -A src new old
 t "a generated file moved to a handwritten path and edited: exit 0" review --task "$T/task" --base HEAD
@@ -718,8 +718,9 @@ t "the edit is sent"                    has "$STUB/codex.prompt" "+handwritten-r
 t "a .gitattributes line its converter would drop is sent" has "$STUB/codex.prompt" "+# comment-marker"
 t "and one made only of what the converter drops, which makes it fail" has "$STUB/codex.prompt" "+# only-comment"
 t "a lockfile whose directory became a symlink is named as deleted" has "$STUB/codex.prompt" "- old/yarn.lock  (+0 -1, lockfile, deleted)"
+t "and none of its lines is sent"       not has "$STUB/codex.prompt" "lock-one"
 t "and what it held is laid out"        has "$STUB/codex.deleted" "lock-one"
-git -C "$PROJ" config --unset diff.strip.textconv
+git -C "$PROJ" config --unset diff.strip.textconv; git -C "$PROJ" config --unset diff.strip.command
 
 fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
 printf '[diff]\n\trenames = false\n' > "$T/renames.cfg"; git -C "$PROJ" config "includeIf.gitdir:$PROJ/.git.path" "$T/renames.cfg"
@@ -748,6 +749,12 @@ t "a lockfile moved and edited: exit 0" review --task "$T/task" --base HEAD
 t "sends no line of it"                 not has "$STUB/codex.prompt" "dep-5-bumped"
 t "and names both its paths"            sh -c 'grep -qF -- "- web/yarn.lock  (+0 -10, lockfile, deleted)" "$1" && grep -qF -- "- app/yarn.lock  (+10 -0, lockfile)" "$1"' _ "$STUB/codex.prompt"
 
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
+mkdir -p "$PROJ/x"; echo x-content > "$PROJ/x/a.txt"; git -C "$PROJ" add x; git -C "$PROJ" commit -q -m "a directory"
+git -C "$PROJ" rm -q -r x; printf 'bin\0\1' > "$PROJ/x"; git -C "$PROJ" add x
+t "a binary file where a directory was: exit 0" review --task "$T/task" --base HEAD
+t "still sends the files deleted from that directory" has "$STUB/codex.prompt" "-x-content"
+
 # 3,000 paths of about 760 bytes: more than the 2 MB a Linux command line holds, and macOS's 1 MB.
 fresh; long=$(printf '%0250d' 0); deep="gen/$long/$long/$long"; mkdir -p "$PROJ/$deep"
 printf '* linguist-generated\n' > "$PROJ/gen/.gitattributes"
@@ -757,7 +764,7 @@ t "a change with more generated paths than one command line holds: exit 0" revie
 t "still sends the handwritten change"  has "$STUB/codex.prompt" "+three"
 t "and names the generated files"       has "$STUB/codex.prompt" "- $deep/f-2999  (+1 -0, generated)"
 
-fresh; mkdir -p "$PROJ/sub"; printf '*.txt linguist-generated\n' > "$PROJ/sub/.gitattributes"
+fresh; mkdir -p "$PROJ/sub"; printf '*.txt linguist-generated -diff\n' > "$PROJ/sub/.gitattributes"
 echo sub-source > "$PROJ/sub/s.txt"; git -C "$PROJ" add sub/s.txt
 t "an untracked .gitattributes: exit 0" review --task "$T/task"
 t "marks nothing: the tracked file under it is sent" has "$STUB/codex.prompt" "+sub-source"
@@ -899,7 +906,7 @@ echo v1 > "$SUBREPO/lib.txt"; git -C "$SUBREPO" add -A; git -C "$SUBREPO" commit
 WITHSUB="$T/withsub"; project "$WITHSUB" "codex"; git -C "$WITHSUB" switch -q main
 git -C "$WITHSUB" -c protocol.file.allow=always submodule --quiet add "$SUBREPO" dep
 git -C "$WITHSUB" commit -q -m "add the dependency"; git -C "$WITHSUB" switch -q -c bump
-echo v2 > "$SUBREPO/lib.txt"; git -C "$SUBREPO" commit -q -am two; NEWDEP=$(git -C "$SUBREPO" rev-parse HEAD)
+echo v2 > "$SUBREPO/lib.txt"; echo lock-in-sub > "$SUBREPO/package-lock.json"; git -C "$SUBREPO" add -A; git -C "$SUBREPO" commit -q -m two; NEWDEP=$(git -C "$SUBREPO" rev-parse HEAD)
 git -C "$WITHSUB/dep" -c protocol.file.allow=always pull -q origin main
 git -C "$WITHSUB" add dep; echo three >> "$WITHSUB/app.txt"; git -C "$WITHSUB" commit -q -am "bump the dependency"
 git -C "$WITHSUB" config diff.ignoreSubmodules all
@@ -909,6 +916,8 @@ t "even when git is configured to ignore submodules in diffs" has "$STUB/codex.p
 git -C "$WITHSUB" config diff.submodule diff; stubs
 t "a submodule shown as a diff, as the project asks: exit 0" review --task "$T/task"
 t "has the lines changed inside it sent" has "$STUB/codex.prompt" "+v2"
+t "but not a lockfile's"                not has "$STUB/codex.prompt" "lock-in-sub"
+t "which is named"                      has "$STUB/codex.prompt" "- dep/package-lock.json  (+1 -0, lockfile)"
 git -C "$WITHSUB" config diff.submodule log; mkdir -p "$WITHSUB/d"; echo lock-d > "$WITHSUB/d/yarn.lock"; git -C "$WITHSUB" add d; stubs
 t "a submodule shown as a log, right after a file left out: exit 0" review --task "$T/task"
 t "keeps its summary"                   has "$STUB/codex.prompt" "> two"
