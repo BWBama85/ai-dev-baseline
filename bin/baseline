@@ -559,6 +559,9 @@ cmd_review() {
     printf '%s\n' "$branch" > "$S/branch"; printf '%s\n' "$base" > "$S/base"; echo 0 > "$S/round"; echo '[]' > "$S/ledger.json"
     printf '%s\n' "$parent" > "$S/parent"; printf '%s\n' "$names" > "$S/reviewers"; printf '%s\n' "$FROM" > "$S/from"
   fi
+  # A session recorded before task.seen was kept answered on the task it holds.
+  [ -e "$S/task.seen" ] || [ "$(cat "$S/round" 2>/dev/null)" = 0 ] || cp "$S/task.md" "$S/task.seen" ||
+    die "could not keep the task of the last round"
   [ -z "$task" ] || cp "$task" "$S/task.md" || die "could not copy the task into the session"
   [ -s "$S/task.md" ] || die "the session has no task; run with --restart --task <file>$(naming "$(cat "$S/reviewers" 2>/dev/null)" "$(cat "$S/from" 2>/dev/null)")"
   base=$(cat "$S/base")

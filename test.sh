@@ -959,6 +959,15 @@ t "and shows no change, since the task has not changed since" not has "$STUB/cod
 t "nor tells the author it did"         not has "$T/review.out" "The task changed"
 
 fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"; stubs
+rm -f "$PROJ/.git/baseline-review/task.seen"
+t "a review recorded by a release that kept no copy of the task goes on" review --task "$T/task2"
+t "and still shows the change to its task" taskchange "$STUB/codex.prompt" "-Make it count to three."
+
+t "/peer-review says to pass a changed task again" grep -qF 'add it to the task file and pass `--task` again' "$SRC/skills/peer-review/SKILL.md"
+t "and that the review carries on, showing the reviewers the change" grep -qF 'the review carries on as the next' "$SRC/skills/peer-review/SKILL.md"
+t "/implement says the same"            grep -qF 'given the file with `--task`, carries on and shows the reviewers what changed' "$SRC/skills/implement/SKILL.md"
+
+fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"; stubs
 t "--restart starts the review over"    review --restart --task "$T/task2"
 t "as round 1"                          has "$T/review.out" "PASS (round 1, every reviewer)"
 t "with nothing from the review before it" not has "$STUB/codex.prompt" "R1-codex-1"
