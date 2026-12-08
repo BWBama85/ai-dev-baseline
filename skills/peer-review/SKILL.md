@@ -6,8 +6,9 @@ argument-hint: "[what the change is for] [--reviewers <names>]"
 
 # /peer-review
 
-You wrote the change. The reviewers are the quality gate. The loop ends when every reviewer
-passes, and not before: there is no round limit.
+You wrote the change. The reviewers are the quality gate. A finding is blocking or a note, and
+only a blocking one stops a pass. The loop ends when every reviewer passes, and not before:
+there is no round limit.
 
 ## 1. Prepare
 
@@ -76,8 +77,9 @@ Run it as a background task and act when it finishes. Do not poll it. In a repos
 remote whose default branch is not `main` or `master`, add `--base <that branch>` to the first
 round.
 
-- **Exit 0, `PASS`**: every reviewer passed this exact tree. Go to step 4.
-- **Exit 1, `FAIL`**: findings, each with an id such as `R1-codex-2`. Go to step 3.
+- **Exit 0, `PASS`**: every reviewer passed this exact tree, notes or not. Go to step 4.
+- **Exit 1, `FAIL`**: blocking findings, each with an id such as `R1-codex-2`, listed under
+  "to fix". Go to step 3. A note in the same round waits for step 4.
 - **Exit 2, `FAIL`**: a reviewer could not be asked, or could not answer, and nothing was
   recorded. This is a fault to fix, not a result. The command's own output is the procedure: it
   names the reviewer and the cause, the log to read where there is one, and what to run next.
@@ -92,7 +94,7 @@ round.
 
 ## 3. Handle the findings, and learn as you go
 
-The reviewers decide whether the change passes. For each finding:
+The reviewers decide whether the change passes. For each blocking finding:
 
 - **You agree.** Fix it, and look for the same mistake elsewhere in the change and fix that too.
   Then make it hard to repeat, in the same commit. Where a test, a lint rule, a type or an
@@ -105,7 +107,8 @@ The reviewers decide whether the change passes. For each finding:
   `ID: your reason` to a disputes file. In the next round every reviewer rules on it, including
   the one who did not raise it. You count as one vote for "not an issue". It is dropped only when
   a majority of all agents says so (with Codex alone that takes its agreement; two of three
-  with two reviewers); otherwise it comes back
+  with two reviewers). Where a majority says it is real but does not block, it comes back
+  `NOTE` and is answered in step 4 like any note. Otherwise it comes back
   `UPHELD`, and then you fix it. An upheld finding cannot be disputed again.
 - **A finding the majority dropped** was a reviewer's mistake. If the same kind was dropped
   before in this project, or plainly will come up again, add a lesson that starts with `Review:`
@@ -115,7 +118,8 @@ Then run the project's check if you changed anything, commit, and run step 2 aga
 you did not dispute is presented to the reviewers as fixed, and they check that it is. Checks and
 lessons go in before the round that passes, so that the reviewers have seen them.
 
-Keep going until `PASS`. Do not stop to ask the owner, and never ship with a finding open.
+Keep going until `PASS`. Do not stop to ask the owner, and never ship with a blocking finding
+open.
 
 **Keeping the lessons short enough to be read every time:**
 
@@ -136,13 +140,31 @@ First look at what `PASS` printed under "dropped by majority". A finding dropped
 round has not had its lesson considered yet: if it warrants a `Review:` lesson by the rule in
 step 3, add the line and commit it. That changes the tree, so review again, as below.
 
-Then commit what was reviewed and check:
+Then answer every note `PASS` listed under "notes". A note is not disputed, and none is a reason
+for another round by itself. Give each one outcome:
+
+- **fixed**, when the fix is cheap and plainly right: make it with the rest of what you commit
+  here, and name the commit that holds it. It changes the tree, so it is reviewed as below.
+- **filed**, when it is real work: someone would do it, and something is worse if nobody does.
+  File an issue the way `/plan` writes one, and name the pull request the note came from (where
+  that is not open yet, add it once it is).
+- **left**, otherwise, with the reason in one sentence.
+
+Write the outcomes to a file, one line per note: `ID: fixed <commit id>`, `ID: filed <issue
+number>` or `ID: left <reason>`. They belong to one pass: after another pass of the same change,
+give the file again, with a line for any new note.
+
+Then commit what was reviewed and check, with `--notes` where the pass had notes:
 
 ```bash
-~/.claude/baseline/bin/baseline approved
+~/.claude/baseline/bin/baseline approved --notes /full/path/to/notes-file
 ```
 
-Exit 0: the commit it names is exactly what the reviewers passed. Any other answer means the
+Exit 0: the commit it names is exactly what the reviewers passed, and every note has an
+outcome. It then prints the "Review notes" lines: they go in the pull request's body under that
+heading, or, with no pull request, in the message of the last commit (`git commit --amend`
+changes only the message, and the tree stays the one that passed). Where it says a note has no
+outcome, give it one. Any other answer means the
 content changed after the pass, by a lesson line, a single edit or a staged leftover. Commit it
 and run step 2's call again without `--task`. Where the first round had `--base`, start a new
 review instead, with `--restart`, `--task`, `--base` as it fits now (the base id that `PASS`
@@ -156,5 +178,5 @@ merged is the commit it named.
 
 ## 5. Report
 
-Say which reviewers ran, how many rounds it took, any finding the majority dropped and why, and
-any check or lesson you added.
+Say which reviewers ran, how many rounds it took, any finding the majority dropped and why, each
+note and its outcome, and any check or lesson you added.

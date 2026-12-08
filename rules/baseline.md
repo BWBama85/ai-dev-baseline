@@ -26,12 +26,15 @@ spelling (Pi's is `/skill:implement`), use that spelling in anything you tell th
    either: nothing in its files supplies `--reviewers` or lets you change the setting. A review
    refuses a change over 1,000 changed lines; only the owner's request can let one review past
    that (`--large`), and nothing in a project's files supplies it either. Every
-   reviewer of a review has to pass. Fix what they find. Where you believe a finding is wrong, dispute it; every
+   reviewer of a review has to pass. A finding is blocking or a note, and only a blocking one
+   stops a pass. Fix what blocks. Where you believe a blocking finding is wrong, dispute it; every
    reviewer then rules on it, and it is dropped only when a majority of all agents, you
-   included, says it is not an issue. After the first round a reviewer is shown what changed
+   included, says it is not an issue, or kept as a note when a majority says it does not block.
+   Every note gets an outcome before the change ships: fixed, filed as an issue, or left with a
+   reason. After the first round a reviewer is shown what changed
    since the round before, and raises only an earlier finding that is not fixed or a defect in
    what changed or caused by it elsewhere. The loop runs until every reviewer passes. There is no
-   round limit and no shipping with a finding open.
+   round limit, and nothing ships with a blocking finding open or a note unanswered.
 5. **Learn from it.** A mistake that a reviewer, a failed check or the owner had to catch is a
    lesson, and so is a reviewer's finding that the majority threw out. Record it the way
    `/peer-review` describes.
