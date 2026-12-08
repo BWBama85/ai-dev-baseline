@@ -109,6 +109,8 @@ prune() {
   # a symlink (a dotfiles setup), which find follows only where it starts.
   while IFS= read -r link; do
     ours "$link" || continue
+    # Pi's directory can be reached through a symlinked one here. Its links go by Pi's rule, below.
+    if [ "$(dirname "$link")" -ef "$PI" ] || [ "$(dirname "$link")" -ef "$PI/skills" ]; then continue; fi
     if [ "$keep" -eq 1 ] && wanted | cut -f2 | grep -qxF "$link"; then continue; fi
     if rm -f "$link" 2>/dev/null; then say "removed  $(short "$link")"
     else problem "could not remove $(short "$link")"; fi
