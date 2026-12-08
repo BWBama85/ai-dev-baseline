@@ -3,6 +3,39 @@
 Installs follow the newest `v*` tag, so each entry here reaches every project the next time work
 starts there.
 
+## 4.3.0
+
+Pi sessions get the baseline too: its rules, its lessons and its five skills.
+
+### Added
+
+- **The baseline in Pi.** Where Pi is installed (its agent directory, `~/.pi/agent` or
+  `$PI_CODING_AGENT_DIR`, exists), the installer links the rules as Pi's `AGENTS.md`, the shared
+  lessons as its `APPEND_SYSTEM.md`, and each skill under its `skills/`, where Pi offers it as
+  `/skill:implement` and so on. Pi lists them in its `get_commands`, which is where T3 finds a Pi
+  project's skills. `baseline update` keeps them current with Claude's, and uninstall removes
+  them. Where Pi is not installed, nothing is made for it, and Pi reviewing reads none of these
+  files.
+- Pi reads one instructions file from its directory. Where the one it would read is a file of
+  yours (`AGENTS.override.md`, `CLAUDE.md`) and not the baseline's rules, the installer reports
+  it and leaves it, and `--check` fails until it is moved.
+- A command a skill gives you to run is written in your agent's own spelling of the skill:
+  `/skill:implement` in Pi.
+
+### Changed
+
+- The installer takes back only the links it makes, each known by its name and exact target,
+  retired skills included, and the links baseline v3 made at v3's own paths. Before, it removed
+  any link into its clone under `~/.claude`, `~/.codex` and `~/.gemini`. Any other link into the
+  clone is now left alone, and one at a path the installer wants is reported instead of
+  replaced. A link at one of the installer's names that holds exactly the target it writes there
+  is the installer's, whoever made it.
+
+### Fixed
+
+- The hint for an unknown `baseline` subcommand names help by its full path,
+  `~/.claude/baseline/bin/baseline help`, which runs as printed. `baseline` is not on `PATH`.
+
 ## 4.2.0
 
 Who reviews is chosen in a structured way, and Pi can be one of the reviewers.
