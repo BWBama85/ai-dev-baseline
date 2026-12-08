@@ -343,6 +343,7 @@ done
 n=$(( $(cat "$STUB/codex.n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$STUB/codex.n"
 cat > "$STUB/codex.prompt"
 ls -a "$dir" > "$STUB/codex.view" 2>/dev/null
+find "$dir" -path '*/.baseline-deleted*' -type f -exec cat {} + > "$STUB/codex.deleted" 2>/dev/null
 echo "$dir" > "$STUB/codex.viewpath"
 [ ! -f "$STUB/codex.sleep" ] || exec sleep "$(cat "$STUB/codex.sleep")"
 [ ! -f "$STUB/codex.deaf" ] || { trap "" TERM; sleep "$(cat "$STUB/codex.deaf")"; }
@@ -641,6 +642,216 @@ BASELINE_REVIEW_TIMEOUT=1 t "a reviewer that stops on TERM and leaves a process 
 t "and that process is killed"          not kill -0 "$(cat "$STUB/codex.childpid")"
 unset BASELINE_REVIEW_ATTEMPTS
 
+# --- review: files nobody writes by hand -------------------------------------------------------
+
+# These tests commit to the work branch; it is put back as it was at the end.
+WORKTIP=$(git -C "$PROJ" rev-parse work)
+
+# Each kind left out of the patch: marked generated, marked -diff, binary, binary and generated,
+# and a lockfile. The .gitattributes that marks them, itself marked generated and -diff, is still
+# sent in full and as text.
+madeby() {
+  fresh
+  mkdir -p "$PROJ/snap"
+  printf 'snap/** linguist-generated\nraw.dat -diff\n*.gif linguist-generated\n.gitattributes linguist-generated -diff\nkept.json linguist-generated=false\n' > "$PROJ/.gitattributes"
+  printf 'generated-line-%s\n' 1 2 3 > "$PROJ/snap/db.json"
+  printf 'lock-line\n' > "$PROJ/yarn.lock"
+  printf 'raw-line\n' > "$PROJ/raw.dat"
+  printf 'GIF89a\0\1\2' > "$PROJ/logo.gif"
+  printf 'blob\0\1\2' > "$PROJ/blob.bin"
+  printf 'kept-line\n' > "$PROJ/kept.json"
+  printf 'star-line\n' > "$PROJ/gen*.txt"; printf 'hand-text\n' > "$PROJ/gen-hand.txt"
+  printf 'gen\\*.txt linguist-generated\n' >> "$PROJ/.gitattributes"
+  git -C "$PROJ" add .gitattributes snap yarn.lock raw.dat logo.gif blob.bin kept.json "gen*.txt" gen-hand.txt
+}
+madeby
+t "a change with generated files passes: exit 0" review --task "$T/task"
+t "a generated file's text is not sent" not has "$STUB/codex.prompt" "generated-line-1"
+t "it is named with its lines added and removed" has "$STUB/codex.prompt" "- snap/db.json  (+3 -0, generated)"
+t "a lockfile's text is not sent"       not has "$STUB/codex.prompt" "lock-line"
+t "it is named"                         has "$STUB/codex.prompt" "- yarn.lock  (+1 -0, lockfile)"
+t "a file marked -diff is not sent"     not has "$STUB/codex.prompt" "raw-line"
+t "it is named as binary"               has "$STUB/codex.prompt" "- raw.dat  (binary)"
+t "a binary file is named"              has "$STUB/codex.prompt" "- blob.bin  (binary)"
+t "a binary file marked generated is named as both" has "$STUB/codex.prompt" "- logo.gif  (binary, generated)"
+t "a file marked generated=false is sent" has "$STUB/codex.prompt" "+kept-line"
+t "a generated file named with a glob character is named" has "$STUB/codex.prompt" "- gen*.txt  (+1 -0, generated)"
+t "and a file its name would match as a pattern is sent" has "$STUB/codex.prompt" "+hand-text"
+t "the rest of the change is still sent" has "$STUB/codex.prompt" "+brand-new-file"
+t ".gitattributes is sent in full as text, even marked generated and -diff" has "$STUB/codex.prompt" "+snap/** linguist-generated"
+t "and once"                            test "$(grep -c -F -- '+snap/** linguist-generated' "$STUB/codex.prompt")" = 1
+t "the reviewer is told where to read them" has "$STUB/codex.prompt" "### Left out of the patch"
+t "and no section of the patch is left for them" not has "$STUB/codex.prompt" "Binary files"
+t "each is still in the copy"           has "$STUB/codex.view" "yarn.lock"
+t "the command prints what it left out" has "$T/review.out" "     snap/db.json  (+3 -0, generated)"
+t "and the lockfile"                    has "$T/review.out" "     yarn.lock  (+1 -0, lockfile)"
+git -C "$PROJ" add -u; git -C "$PROJ" commit -q -m "with generated files"
+t "the pass covers the files left out"  approved
+echo changed >> "$PROJ/snap/db.json"; git -C "$PROJ" commit -q -am "a generated file changed after the pass"
+t "so changing one after the pass is not approved" not approved
+git -C "$PROJ" rm -q yarn.lock; stubs
+t "a deleted lockfile: exit 0"          review --task "$T/task" --base HEAD
+t "is named as deleted"                 has "$STUB/codex.prompt" "- yarn.lock  (+0 -1, lockfile, deleted)"
+t "and what it held is in the copy for the reviewer" has "$STUB/codex.deleted" "lock-line"
+NOBLOB="$T/no-blob"; mkdir -p "$NOBLOB"
+printf '#!/bin/sh\n[ "$1 $2" != "cat-file blob" ] || exit 1\nexec "%s" "$@"\n' "$(command -v git)" > "$NOBLOB/git"; chmod +x "$NOBLOB/git"; stubs
+REVIEW_PATH="$NOBLOB:$BIN:$SYS" t "a deleted lockfile that cannot be laid out stops the round: exit 3" rc_is 3 review --task "$T/task" --base HEAD
+t "before any reviewer is asked"        not test -e "$STUB/codex.prompt"
+
+madeby; finding "counts wrong" > "$STUB/codex.reply"
+t "a round with a finding: exit 1"      rc_is 1 review --task "$T/task"
+printf 'generated-line-new\n' >> "$PROJ/snap/db.json"; git -C "$PROJ" add snap/db.json; echo fixed >> "$PROJ/app.txt"; stubs
+t "the next round passes: exit 0"       review
+t "its delta leaves the generated file out" not has "$STUB/codex.prompt" "generated-line-new"
+t "and names it"                        has "$STUB/codex.prompt" "- snap/db.json  (+1 -0, generated)"
+t "while the rest of the delta is sent" has "$STUB/codex.prompt" "+fixed"
+finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
+git -C "$PROJ" rm -q yarn.lock; stubs
+t "a round that takes the lockfile back out passes: exit 0" review
+t "the delta names it as deleted"       has "$STUB/codex.prompt" "- yarn.lock  (+0 -1, lockfile, deleted)"
+t "what it held is in the copy"         has "$STUB/codex.deleted" "lock-line"
+t "and the command prints it among the changes since the last round" sh -c 'grep -A3 "of what changed since the last round" "$1" | grep -qF "yarn.lock  (+0 -1, lockfile, deleted)"' _ "$T/review.out"
+
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
+mkdir -p "$PROJ/snap" "$PROJ/src" "$PROJ/old"; printf 'row-%s\n' 1 2 3 4 5 6 7 8 9 10 > "$PROJ/snap/table.txt"; echo lock-one > "$PROJ/old/yarn.lock"
+printf '.gitattributes diff=strip\n' > "$PROJ/src/.gitattributes"
+git -C "$PROJ" add snap src old; git -C "$PROJ" commit -q -m "a generated table, rules and a lockfile"
+git -C "$PROJ" mv snap/table.txt src/table.txt; echo handwritten-row >> "$PROJ/src/table.txt"
+printf '# comment-marker\n' >> "$PROJ/src/.gitattributes"; git -C "$PROJ" config diff.strip.textconv "grep -v '^#'"; git -C "$PROJ" config diff.strip.command "echo SUMMARY"
+mkdir -p "$PROJ/src/sub"; printf '# only-comment\n' > "$PROJ/src/sub/.gitattributes"; git -C "$PROJ" add src/sub
+git -C "$PROJ" mv old new; ln -s new "$PROJ/old"; echo lock-two > "$PROJ/new/yarn.lock"; git -C "$PROJ" add -A src new old
+t "a generated file moved to a handwritten path and edited: exit 0" review --task "$T/task" --base HEAD
+t "the edit is sent"                    has "$STUB/codex.prompt" "+handwritten-row"
+t "a .gitattributes line its converter would drop is sent" has "$STUB/codex.prompt" "+# comment-marker"
+t "and one made only of what the converter drops, which makes it fail" has "$STUB/codex.prompt" "+# only-comment"
+t "a lockfile whose directory became a symlink is named as deleted" has "$STUB/codex.prompt" "- old/yarn.lock  (+0 -1, lockfile, deleted)"
+t "and none of its lines is sent"       not has "$STUB/codex.prompt" "lock-one"
+t "and what it held is laid out"        has "$STUB/codex.deleted" "lock-one"
+git -C "$PROJ" config --unset diff.strip.textconv; git -C "$PROJ" config --unset diff.strip.command
+
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
+printf '[diff]\n\trenames = false\n' > "$T/renames.cfg"; git -C "$PROJ" config "includeIf.gitdir:$PROJ/.git.path" "$T/renames.cfg"
+mkdir -p "$PROJ/lib"; printf 'line-%s\n' 1 2 3 4 5 6 7 8 > "$PROJ/lib/a.txt"; git -C "$PROJ" add lib; git -C "$PROJ" commit -q -m "a source file"
+git -C "$PROJ" mv lib/a.txt lib/b.txt; echo line-9 >> "$PROJ/lib/b.txt"; git -C "$PROJ" add lib
+t "a project that turns rename detection off where it is: exit 0" review --task "$T/task" --base HEAD
+t "has a move sent as it asks"          not has "$STUB/codex.prompt" "rename from lib/a.txt"
+t "the setting coming from a conditional include" has "$STUB/codex.prompt" "deleted file mode"
+git -C "$PROJ" config --unset "includeIf.gitdir:$PROJ/.git.path"
+
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
+printf '*.boom diff=boom\n' > "$PROJ/lib/.gitattributes"; echo content > "$PROJ/lib/x.boom"
+git -C "$PROJ" config diff.boom.textconv "test ! -e '$T/boom' && cat"
+git -C "$PROJ" add lib; finding "counts wrong" > "$STUB/codex.reply"
+t "a round with a file a converter reads: exit 1" rc_is 1 review --task "$T/task"
+git -C "$PROJ" rm -q -f lib/x.boom; : > "$T/boom"; stubs
+t "a converter that fails only on what changed since the last round stops the round: exit 3" rc_is 3 review
+t "and it says so"                      has "$T/review.out" "could not build what changed since the last round"
+t "before any reviewer is asked"        not test -e "$STUB/codex.prompt"
+rm -f "$T/boom"; git -C "$PROJ" config --unset diff.boom.textconv
+
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
+mkdir -p "$PROJ/web"; printf 'dep-%s\n' 1 2 3 4 5 6 7 8 9 10 > "$PROJ/web/yarn.lock"; git -C "$PROJ" add web; git -C "$PROJ" commit -q -m "a lockfile"
+git -C "$PROJ" mv web app; sed 's/dep-5/dep-5-bumped/' "$PROJ/app/yarn.lock" > "$T/lock" && cat "$T/lock" > "$PROJ/app/yarn.lock"; git -C "$PROJ" add app
+t "a lockfile moved and edited: exit 0" review --task "$T/task" --base HEAD
+t "sends no line of it"                 not has "$STUB/codex.prompt" "dep-5-bumped"
+t "and names both its paths"            sh -c 'grep -qF -- "- web/yarn.lock  (+0 -10, lockfile, deleted)" "$1" && grep -qF -- "- app/yarn.lock  (+10 -0, lockfile)" "$1"' _ "$STUB/codex.prompt"
+
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
+mkdir -p "$PROJ/x"; echo x-content > "$PROJ/x/a.txt"; echo x-rule > "$PROJ/x/.gitattributes"; git -C "$PROJ" add x; git -C "$PROJ" commit -q -m "a directory"
+git -C "$PROJ" rm -q -r x; printf 'bin\0\1' > "$PROJ/x"; printf 'gen-extra\n' > "$PROJ/snap/extra.json"; git -C "$PROJ" add x snap
+t "a binary file where a directory was: exit 0" review --task "$T/task" --base HEAD
+t "still sends the files deleted from that directory" has "$STUB/codex.prompt" "-x-content"
+t "names the binary file"               has "$STUB/codex.prompt" "- x  (binary)"
+t "and still leaves out a generated file changed beside it" not has "$STUB/codex.prompt" "gen-extra"
+t "which is named"                      has "$STUB/codex.prompt" "- snap/extra.json  (+1 -0, generated)"
+t "and a .gitattributes deleted with the directory is shown once" test "$(grep -c -F -- 'diff --git a/x/.gitattributes' "$STUB/codex.prompt")" = 1
+
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
+echo webfile-content > "$PROJ/webf"; git -C "$PROJ" add webf; git -C "$PROJ" commit -q -m "a file"
+git -C "$PROJ" rm -q webf; mkdir -p "$PROJ/webf"; echo lock-under-webf > "$PROJ/webf/yarn.lock"; git -C "$PROJ" add webf
+printf '*.lock\n' > "$PROJ/.git/info/diff-order"; git -C "$PROJ" config diff.orderFile .git/info/diff-order
+t "a lockfile in a directory where a file was, with a relative order file: exit 0" review --task "$T/task" --base HEAD
+t "sends the file's deletion"           has "$STUB/codex.prompt" "-webfile-content"
+t "and none of the lockfile"            not has "$STUB/codex.prompt" "lock-under-webf"
+git -C "$PROJ" config --unset diff.orderFile
+
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
+printf '*.dat2 -diff\n' > "$PROJ/.git/extra-attributes"; git -C "$PROJ" config core.attributesFile .git/extra-attributes
+echo dat-text > "$PROJ/data.dat2"; git -C "$PROJ" add data.dat2
+t "a relative attributes file that marks a file -diff: exit 0" review --task "$T/task" --base HEAD
+t "has the file named as binary"        has "$STUB/codex.prompt" "- data.dat2  (binary)"
+git -C "$PROJ" config --unset core.attributesFile
+
+fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task" --base HEAD
+printf '%s\n' 0123456789abcdef0123456789abcdef01234567 > "$PROJ/.git/baseline-review/snap"; echo more >> "$PROJ/app.txt"; stubs
+t "a later round whose last snapshot is gone is refused: exit 3" rc_is 3 review
+t "and says to start over, from the same base" has "$T/review.out" "Start over: --restart --task <file> --base $(git -C "$PROJ" rev-parse HEAD)"
+t "before any reviewer is asked"        not test -e "$STUB/codex.prompt"
+
+# 3,000 paths of about 760 bytes: more than the 2 MB a Linux command line holds, and macOS's 1 MB.
+long=$(printf '%0250d' 0)
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
+hw="hw/$long/$long/$long"; mkdir -p "$PROJ/$hw"
+n=0; while [ "$n" -lt 3000 ]; do echo "$n" > "$PROJ/$hw/f-$n"; n=$((n + 1)); done
+git -C "$PROJ" add hw; git -C "$PROJ" commit -q -m "handwritten files"
+git -C "$PROJ" rm -q -r hw; printf 'bin\0' > "$PROJ/hw"; git -C "$PROJ" add hw
+t "a binary file where that many handwritten files were: exit 0" review --task "$T/task" --base HEAD
+t "sends their deletion"                has "$STUB/codex.prompt" "diff --git a/$hw/f-2999 b/$hw/f-2999"
+
+fresh; mkdir -p "$PROJ/sub"; printf '*.txt linguist-generated -diff\n' > "$PROJ/sub/.gitattributes"
+echo sub-source > "$PROJ/sub/s.txt"; git -C "$PROJ" add sub/s.txt
+t "an untracked .gitattributes: exit 0" review --task "$T/task"
+t "marks nothing: the tracked file under it is sent" has "$STUB/codex.prompt" "+sub-source"
+t "and is not named as left out"        not has "$STUB/codex.prompt" "- sub/s.txt"
+OLDGIT="$T/oldgit"; mkdir -p "$OLDGIT"
+printf '#!/bin/sh\n[ "$1" != version ] || { echo "git version 2.41.0"; exit 0; }\nexec "%s" "$@"\n' "$(command -v git)" > "$OLDGIT/git"; chmod +x "$OLDGIT/git"; stubs
+REVIEW_PATH="$OLDGIT:$BIN:$SYS" t "on a git without attr.tree as well: exit 0" review --task "$T/task"
+t "the tracked file under it is sent"   has "$STUB/codex.prompt" "+sub-source"
+fresh; mkdir -p "$PROJ/.git/info"; printf '*.txt linguist-generated\n' > "$PROJ/.git/info/attributes"
+printf '*.txt linguist-generated\n' > "$T/owner-attributes"; git -C "$PROJ" config core.attributesFile "$T/owner-attributes"
+t "a mark in .git/info/attributes or the owner's attributes file: exit 0" review --task "$T/task"
+t "marks nothing generated"             has "$STUB/codex.prompt" "+three"
+rm -f "$PROJ/.git/info/attributes"; git -C "$PROJ" config --unset core.attributesFile
+
+fresh; mkdir -p "$PROJ/sub4"; printf '*.arc diff=archive\n' > "$PROJ/sub4/.gitattributes"; echo arc-line > "$PROJ/sub4/x.arc"
+git -C "$PROJ" add sub4; git -C "$PROJ" config diff.archive.binary true
+t "a file the project's own diff driver makes binary: exit 0" review --task "$T/task"
+t "is named as binary"                  has "$STUB/codex.prompt" "- sub4/x.arc  (binary)"
+t "and its text is not sent"            not has "$STUB/codex.prompt" "arc-line"
+git -C "$PROJ" config --unset diff.archive.binary
+
+
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
+mkdir -p "$PROJ/tools"; printf 'ELF\0\1' > "$PROJ/tools/parser"; git -C "$PROJ" add tools; git -C "$PROJ" commit -q -m "a binary"
+git -C "$PROJ" rm -q tools/parser; mkdir -p "$PROJ/tools/parser"; echo handwritten-source > "$PROJ/tools/parser/main.go"; git -C "$PROJ" add tools
+t "a binary file replaced by a directory: exit 0" review --task "$T/task" --base HEAD
+t "the source under it is still sent"   has "$STUB/codex.prompt" "+handwritten-source"
+t "while the binary's bytes are not"    not has "$STUB/codex.prompt" "ELF"
+t "and the binary is named"             has "$STUB/codex.prompt" "- tools/parser  (binary, deleted)"
+
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
+mkdir -p "$PROJ/sub2"; echo 'moved-rule linguist-generated' > "$PROJ/sub2/attributes.template"; echo moved-source > "$PROJ/sub2/moved-rule"
+git -C "$PROJ" add sub2; git -C "$PROJ" commit -q -m "a template"
+git -C "$PROJ" mv sub2/attributes.template sub2/.gitattributes; echo more >> "$PROJ/sub2/moved-rule"; git -C "$PROJ" add sub2
+mkdir -p "$PROJ/sub3"; echo 'old-rule -diff' > "$PROJ/sub3/.gitattributes"; git -C "$PROJ" add sub3; git -C "$PROJ" commit -q -m "rules"
+echo 'second-rule -diff' >> "$PROJ/sub3/.gitattributes"; git -C "$PROJ" add sub3
+t "a template moved into place as .gitattributes: exit 0" review --task "$T/task" --base HEAD~1
+t "its rules are shown"                 has "$STUB/codex.prompt" "+moved-rule linguist-generated"
+t "and a changed .gitattributes once"   test "$(grep -c -F -- 'diff --git a/sub3/.gitattributes' "$STUB/codex.prompt")" = 1
+t "and the file they mark is named"     has "$STUB/codex.prompt" "- sub2/moved-rule  (+1 -0, generated)"
+
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
+printf 'lock-only\n' > "$PROJ/go.sum"; git -C "$PROJ" add go.sum
+NORT="$T/no-read-tree"; mkdir -p "$NORT"
+printf '#!/bin/sh\ncase "$GIT_INDEX_FILE" in *.idx) [ "$1" != read-tree ] || exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$NORT/git"; chmod +x "$NORT/git"
+REVIEW_PATH="$NORT:$BIN:$SYS" t "a lockfile that cannot be set aside stops the round: exit 3" rc_is 3 review --task "$T/task" --base HEAD
+t "and it says so"                      has "$T/review.out" "could not build the patch for this change"
+t "before any reviewer is asked"        not test -e "$STUB/codex.prompt"
+t "a change of only a lockfile is still reviewed" review --task "$T/task" --base HEAD
+t "by name"                             has "$STUB/codex.prompt" "- go.sum  (+1 -0, lockfile)"
+
+git -C "$PROJ" switch -q work; git -C "$PROJ" reset -q --hard "$WORKTIP"; git -C "$PROJ" clean -q -f -d
+
 # --- review: the edges -----------------------------------------------------------------------
 
 fresh; git -C "$PROJ" add app.txt; echo "and a later correction" >> "$PROJ/app.txt"
@@ -740,13 +951,31 @@ echo v1 > "$SUBREPO/lib.txt"; git -C "$SUBREPO" add -A; git -C "$SUBREPO" commit
 WITHSUB="$T/withsub"; project "$WITHSUB" "codex"; git -C "$WITHSUB" switch -q main
 git -C "$WITHSUB" -c protocol.file.allow=always submodule --quiet add "$SUBREPO" dep
 git -C "$WITHSUB" commit -q -m "add the dependency"; git -C "$WITHSUB" switch -q -c bump
-echo v2 > "$SUBREPO/lib.txt"; git -C "$SUBREPO" commit -q -am two; NEWDEP=$(git -C "$SUBREPO" rev-parse HEAD)
+echo v2 > "$SUBREPO/lib.txt"; echo lock-in-sub > "$SUBREPO/package-lock.json"; git -C "$SUBREPO" add -A; git -C "$SUBREPO" commit -q -m two; NEWDEP=$(git -C "$SUBREPO" rev-parse HEAD)
 git -C "$WITHSUB/dep" -c protocol.file.allow=always pull -q origin main
 git -C "$WITHSUB" add dep; echo three >> "$WITHSUB/app.txt"; git -C "$WITHSUB" commit -q -am "bump the dependency"
 git -C "$WITHSUB" config diff.ignoreSubmodules all
 PROJ=$WITHSUB; stubs
 t "a submodule update is reviewed" review --task "$T/task"
 t "even when git is configured to ignore submodules in diffs" has "$STUB/codex.prompt" "$NEWDEP"
+git -C "$WITHSUB" config diff.submodule diff; printf 'dep linguist-generated\n' > "$WITHSUB/.gitattributes"; git -C "$WITHSUB" add .gitattributes; stubs
+t "a submodule shown as a diff, as the project asks: exit 0" review --task "$T/task"
+# Git renders a submodule inline from 2.42 on, where the patch is rendered with attr.tree.
+case "$(git version)" in
+  "git version 2."[0-9][!0-9]*|"git version 2."[1-3][0-9]*|"git version 2.4"[01]*) ;;
+  *) t "has the lines changed inside it sent" has "$STUB/codex.prompt" "+v2" ;;
+esac
+t "even where a generated rule matches the submodule's path" not has "$STUB/codex.prompt" "- dep  ("
+stubs; REVIEW_PATH="$OLDGIT:$BIN:$SYS" t "on a git without attr.tree: exit 0" review --task "$T/task"
+t "the submodule update is still sent"  has "$STUB/codex.prompt" "Submodule dep"
+t "and is not named as left out"        not has "$STUB/codex.prompt" "- dep  ("
+git -C "$WITHSUB" rm -q --cached .gitattributes; rm -f "$WITHSUB/.gitattributes"
+git -C "$WITHSUB" config diff.submodule log; mkdir -p "$WITHSUB/d"; echo lock-d > "$WITHSUB/d/yarn.lock"; git -C "$WITHSUB" add d; stubs
+t "a submodule shown as a log, right after a file left out: exit 0" review --task "$T/task"
+t "keeps its summary"                   has "$STUB/codex.prompt" "> two"
+git -C "$WITHSUB" rm -q -r --cached d; rm -rf "$WITHSUB/d"
+git -C "$WITHSUB" config --unset diff.submodule
+
 OLDDEP=$(git -C "$WITHSUB/dep" rev-parse HEAD~1)
 git -C "$WITHSUB/dep" checkout -q HEAD~1; stubs
 t "a submodule moved and not yet staged is reviewed as it stands" review --task "$T/task" --base HEAD
@@ -763,6 +992,15 @@ t "an untracked file inside a submodule does not block approval" approved
 echo more >> "$WITHSUB/app.txt"; stubs
 t "nor does it block a review of other work" review --task "$T/task" --base HEAD
 rm "$WITHSUB/dep/build.log"; git -C "$WITHSUB" commit -q -am "more"
+git -C "$WITHSUB" rm -q --cached dep; rm -rf "$WITHSUB/dep"; echo gen-dep > "$WITHSUB/dep"
+printf 'dep linguist-generated\n' > "$WITHSUB/.gitattributes"; git -C "$WITHSUB" add dep .gitattributes; stubs
+t "a submodule replaced by a generated file: exit 0" review --task "$T/task" --base HEAD
+t "leaves the file out"                 not has "$STUB/codex.prompt" "gen-dep"
+t "and names it as having been a submodule" has "$STUB/codex.prompt" "- dep  (+1 -1, generated, was a submodule)"
+git -C "$WITHSUB" rm -q --cached dep; rm -f "$WITHSUB/dep"; git -C "$WITHSUB" add .gitattributes; stubs
+t "a submodule deleted while a generated rule matches its path: exit 0" review --task "$T/task" --base HEAD
+t "has its deletion sent"               has "$STUB/codex.prompt" "-Subproject commit"
+t "and is not named as left out"        not has "$STUB/codex.prompt" "- dep  ("
 
 TRUNK="$T/trunk"; mkdir -p "$TRUNK"; git -C "$TRUNK" init -q -b trunk
 echo hello > "$TRUNK/first.txt"; PROJ=$TRUNK; stubs

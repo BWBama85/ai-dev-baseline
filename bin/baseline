@@ -9,7 +9,9 @@
 #   baseline review [--task <file>] [--disputes <file>] [--base <ref>] [--reviewers <names>] [--restart]
 #       One round of review over everything that differs from the base: commits, staged and
 #       unstaged edits. Only tracked content is sent, and reviewers are pointed at a copy of the
-#       tracked files; `git add` a new file to include it.
+#       tracked files; `git add` a new file to include it. A binary file, a lockfile and a file
+#       marked linguist-generated in .gitattributes are named with their line counts instead of
+#       shown, and are in the copy.
 #       Rounds belong to one session of one branch, which ends when every reviewer passes. On
 #       that branch only --restart starts it over: a --task whose text changed goes to the next
 #       round, and the reviewers are shown the lines removed and added. A finding the author
@@ -421,6 +423,117 @@ snapshot() {
   else git commit-tree "$tree" -p HEAD -m "baseline review snapshot"; fi
 }
 
+# The patch from commit $1 to commit $2, on stdout, without the text of the files nobody writes by
+# hand: one git treats as binary (a `-diff` mark included), one marked `linguist-generated` in a
+# .gitattributes of the reviewed tree, and a lockfile of a well-known name. Each file left out is
+# added to the file $3 as one line: its path, its lines added and removed, and why. One that $2 no
+# longer has is laid out at its path under the directory $4, made when the first one is, from where
+# a reviewer can read what was deleted. What is left out is decided on the copy of the reviewed
+# tree, so an untracked .gitattributes decides nothing. The patch is rendered in this repository
+# with all its settings, the reviewed tree's .gitattributes read through attr.tree (git 2.42). A
+# submodule shown inline is shown whole: its files are another repository's (#722).
+patch_of() {
+  local from=$1 to=$2 list=$3 old=$4 rec p q name why fp i=0 adds=() dels=() paths=() gen=() raw=() out=() dropped=()
+  : > "$list" && : > "$list.info" || return 1
+  vgit diff --ignore-submodules=none --numstat --no-renames -z "$from" "$to" -- > "$list.num" &&
+    vgit diff --ignore-submodules=none --raw --no-abbrev --no-renames -z "$from" "$to" -- > "$list.raw" ||
+    { rm -f "$list.num" "$list.raw"; return 1; }
+  while IFS= read -r -d '' rec; do
+    adds+=("${rec%%$'\t'*}"); rec=${rec#*$'\t'}
+    dels+=("${rec%%$'\t'*}"); paths+=("${rec#*$'\t'}")
+  done < "$list.num"
+  # The same paths in the same order, each as ":<old mode> <new mode> <old id> <new id> <status>".
+  while IFS= read -r -d '' rec && IFS= read -r -d '' p; do raw+=("$rec"); done < "$list.raw"
+  rm -f "$list.num" "$list.raw"
+  [ "${#raw[@]}" -eq "${#paths[@]}" ] || return 1
+  if [ "${#paths[@]}" -gt 0 ]; then
+    # Asked of the copy in a repository that holds nothing else, so that only the reviewed tree's
+    # .gitattributes mark a file generated: not this repository's info/attributes or the owner's.
+    printf '%s\0' "${paths[@]}" | GIT_DIR="$W/_attr" GIT_ATTR_NOSYSTEM=1 git -c core.attributesFile=/dev/null \
+      --work-tree="$VIEW" check-attr -z --stdin linguist-generated > "$list.attr" || { rm -f "$list.attr"; return 1; }
+    # Three fields per path, in the order the paths were given: the path, the attribute, its value.
+    while IFS= read -r -d '' p && IFS= read -r -d '' p && IFS= read -r -d '' rec; do gen+=("$rec"); done < "$list.attr"
+    rm -f "$list.attr"
+    [ "${#gen[@]}" -eq "${#paths[@]}" ] || return 1
+  fi
+  while [ "$i" -lt "${#paths[@]}" ]; do
+    p=${paths[$i]} name=${paths[$i]##*/} why=""
+    [ "${adds[$i]}" != - ] || why=binary
+    case "${gen[$i]}" in set|true) why=generated ;; esac
+    case "$name" in
+      package-lock.json|pnpm-lock.yaml|yarn.lock|composer.lock|Cargo.lock|Gemfile.lock|poetry.lock|uv.lock|go.sum) why=lockfile ;;
+      .gitattributes) why="" ;;
+    esac
+    # A submodule in the reviewed tree (new mode 160000), or one it deletes, is shown as the
+    # project's settings say, whatever matches its path.
+    case "${raw[$i]}" in :*\ 160000\ *|:160000\ 000000\ *) why="" ;; esac
+    if [ -n "$why" ]; then
+      # The file as $2 has it (its new mode and id: mode 0 where it was deleted), for the index below.
+      rec=${raw[$i]#* }; q=${rec#* * }
+      printf '%s %s\t%s\0' "${rec%% *}" "${q%% *}" "$p" >> "$list.info" || return 1
+      out+=("$p")
+      if [ "${adds[$i]}" = - ]; then rec="binary, $why"; else rec="+${adds[$i]} -${dels[$i]}, $why"; fi
+      [ "$rec" != "binary, binary" ] || rec=binary
+      case "${raw[$i]}" in :160000\ *) rec="$rec, was a submodule" ;; esac
+      if [ "${raw[$i]##* }" = D ]; then
+        rec="$rec, deleted"
+        case "$p" in */*) q=${p%/*} ;; *) q=. ;; esac
+        { [ -d "$old" ] || mkdir "$old"; } && mkdir -p "$old/$q" && git cat-file blob "$from:$p" > "$old/$p" ||
+          { rm -f "$old/$p"; return 1; }
+      fi
+      printf '%s  (%s)\n' "$p" "$rec" >> "$list" || return 1
+    fi
+    i=$((i + 1))
+  done
+  # The patch compares $2 with $1 as it would be with every file left out already as $2 has it, so
+  # those show no change, in one diff with the project's own settings. Git puts a file where a
+  # directory was by dropping the directory: a path dropped like that is shown on its own after.
+  # It is a file the reviewed tree deleted, so only deletions are shown under its name, never what
+  # the reviewed tree has beneath it. They are named to git as many at a time as a command holds.
+  fp=$from
+  if [ -s "$list.info" ]; then
+    rm -f "$list.idx"
+    if GIT_INDEX_FILE="$list.idx" git read-tree "$from" && GIT_INDEX_FILE="$list.idx" git update-index -z --index-info < "$list.info" &&
+       rec=$(GIT_INDEX_FILE="$list.idx" git write-tree) && git diff --ignore-submodules=none --name-only --no-renames -z "$from" "$rec" -- > "$list.fp"
+    then
+      fp=$rec i=0
+      # Both lists are in git's order, and every file left out is in the second.
+      while IFS= read -r -d '' p; do
+        if [ "$i" -lt "${#out[@]}" ] && [ "$p" = "${out[$i]}" ]; then i=$((i + 1))
+        elif [ "${p##*/}" != .gitattributes ]; then dropped+=(":(literal)$p"); fi
+      done < "$list.fp"
+      [ "$i" -eq "${#out[@]}" ] || { rm -f "$list.idx" "$list.fp" "$list.info"; return 1; }
+    else
+      rm -f "$list.idx" "$list.fp" "$list.info"; return 1
+    fi 2>/dev/null
+    rm -f "$list.idx" "$list.fp"
+  fi
+  rm -f "$list.info"
+  # A git older than 2.42 has no attr.tree: it renders from inside the copy, which reads the same
+  # attributes and cannot show the inside of a submodule.
+  case "$(git version)" in
+    "git version 2."[0-9]|"git version 2."[0-9][!0-9]*|"git version 2."[1-3][0-9]*|"git version 2.4"[01]*)
+      vgit diff --ignore-submodules=none "$fp" "$to" -- . ':(exclude,glob)**/.gitattributes' || return 1
+      [ "${#dropped[@]}" -eq 0 ] || printf '%s\0' "${dropped[@]}" | ( cd "$VIEW" && GIT_DIR="$GD" GIT_INDEX_FILE="$W/_index" \
+        xargs -0 -s 65536 git ${ORDER:+-c diff.orderFile="$ORDER"} ${ATTRS:+-c core.attributesFile="$ATTRS"} --work-tree="$VIEW" \
+        diff --ignore-submodules=none --no-renames --diff-filter=D "$from" "$to" -- ) || return 1 ;;
+    *)
+      git -c attr.tree="$to" diff --ignore-submodules=none "$fp" "$to" -- . ':(exclude,glob)**/.gitattributes' || return 1
+      [ "${#dropped[@]}" -eq 0 ] || printf '%s\0' "${dropped[@]}" | xargs -0 -s 65536 git -c attr.tree="$to" diff --ignore-submodules=none --no-renames --diff-filter=D "$from" "$to" -- || return 1 ;;
+  esac
+  # The .gitattributes files come last, as they are written (text, no converter or external tool,
+  # no rename detection), so that no mark comes into force unseen.
+  git diff --no-ext-diff --text --no-textconv --no-renames "$from" "$to" -- ':(glob)**/.gitattributes'
+}
+
+# Git in this repository, reading attributes from the copy of the reviewed tree and its index. It
+# runs from inside the copy: from elsewhere, git reads them from where it runs.
+# A diff.orderFile or core.attributesFile named relative to the checkout is given by its full path.
+vgit() {
+  ( cd "$VIEW" && GIT_DIR="$GD" GIT_INDEX_FILE="$W/_index" git ${ORDER:+-c diff.orderFile="$ORDER"} \
+      ${ATTRS:+-c core.attributesFile="$ATTRS"} --work-tree="$VIEW" "$@" )
+}
+
 # The object id a --base argument names: a branch of that name first, then any commit, then a tree.
 resolve_base() {
   git rev-parse --verify --quiet "refs/heads/$1^{commit}" || git rev-parse --verify --quiet "$1^{commit}" ||
@@ -457,7 +570,7 @@ approval_of() {
 }
 
 cmd_review() {
-  local base="" parent="" task="" disputes="" reviewers="" restart=0 retask=0 S R A round names r cand snap prev now must voters branch d bad tofix left_out pid mark why
+  local base="" parent="" task="" disputes="" reviewers="" restart=0 retask=0 OLD OLDD GD ORDER ATTRS S R A round names r cand snap prev now must voters branch d bad tofix left_out pid mark why
   while [ $# -gt 0 ]; do
     case "$1" in
       --base)     [ $# -ge 2 ] || die "--base needs a ref";      base=$2;     shift 2 ;;
@@ -582,9 +695,28 @@ cmd_review() {
   [ -z "$bad" ] || die "staged and unstaged changes differ in: $bad. Stage or unstage them, so that what is reviewed is what gets committed."
   snap=$(snapshot) || die "git could not snapshot the working tree. Check that user.name and user.email are set."
   A=$(approval_of "$branch") && [ -n "$A" ] || die "cannot find the git directory"
+  # Reviewers are pointed at a copy of the snapshot in a directory outside the repository, so they
+  # start among the tracked files as reviewed, and their CLIs do not pick up instruction files
+  # from the working directory above. The copy is every tracked file, untransformed.
+  W=$(mktemp -d "${TMPDIR:-/tmp}/baseline-round.XXXXXX") || die "cannot create a temporary directory"
+  W=$(cd "$W" && pwd -P)
+  # Each reviewer also gets a directory here named after it. No reviewer's name starts with "_".
+  VIEW="$W/_view"
+  mkdir "$VIEW" && GIT_INDEX_FILE="$W/_index" git read-tree "$snap" &&
+    GIT_INDEX_FILE="$W/_index" git checkout-index -a -f --prefix="$VIEW/" ||
+    die "could not lay out a copy of the tracked files"
+  GD=$(git rev-parse --absolute-git-dir) || die "cannot find the git directory"
+  ORDER=$(git config --path --get diff.orderFile 2>/dev/null) || ORDER=""
+  case "$ORDER" in ""|/*) ;; *) ORDER="$REPO/$ORDER" ;; esac
+  ATTRS=$(git config --path --get core.attributesFile 2>/dev/null) || ATTRS=""
+  case "$ATTRS" in ""|/*) ;; *) ATTRS="$REPO/$ATTRS" ;; esac
+  # A repository of nothing but attributes, which patch_of asks about the copy.
+  git init -q --bare --template= "$W/_attr" || die "could not set up a repository for the copy"
   # A submodule moving to another commit is part of the change, whatever diff.ignoreSubmodules says.
-  git diff --ignore-submodules=none "$base" "$snap" -- > "$R/change.patch" || die "could not build the patch for this change"
-  if [ ! -s "$R/change.patch" ]; then
+  # Deleted files left out of the patch, and of the delta, are laid out in the copy under these.
+  OLD="$VIEW/.baseline-deleted.${W##*.}" OLDD="$VIEW/.baseline-deleted-since-last-round.${W##*.}"
+  patch_of "$base" "$snap" "$R/left-out" "$OLD" > "$R/change.patch" || die "could not build the patch for this change"
+  if [ ! -s "$R/change.patch" ] && [ ! -s "$R/left-out" ]; then
     rm -rf "$R"; [ "$round" -gt 1 ] || [ -e "$S/sent" ] || rm -rf "$S"
     die "nothing to review: no tracked difference from $(git rev-parse --short "$base"). Pass --base <ref> for another base; git add new files."
   fi
@@ -610,17 +742,12 @@ cmd_review() {
         else . end)' "$S/ledger.json" > "$R/ledger.json" || die "the session ledger is unreadable; run with --restart --task <file>$(naming "$(cat "$S/reviewers" 2>/dev/null)" "$(cat "$S/from" 2>/dev/null)")"
   must=$(jq -r '[.[] | select(.status == "disputed") | .id] | join(" ")' "$R/ledger.json")
 
-  # Reviewers are pointed at a copy of the snapshot in a directory outside the repository, so they
-  # start among the tracked files as reviewed, and their CLIs do not pick up instruction files
-  # from the working directory above. The copy is every tracked file, untransformed.
-  W=$(mktemp -d "${TMPDIR:-/tmp}/baseline-round.XXXXXX") || die "cannot create a temporary directory"
-  W=$(cd "$W" && pwd -P)
-  # Each reviewer also gets a directory here named after it. No reviewer's name starts with "_".
-  VIEW="$W/_view"
-  mkdir "$VIEW" && GIT_INDEX_FILE="$W/_index" git read-tree "$snap" &&
-    GIT_INDEX_FILE="$W/_index" git checkout-index -a -f --prefix="$VIEW/" ||
-    die "could not lay out a copy of the tracked files"
 
+  if [ "$round" -gt 1 ] && [ -n "$prev" ]; then
+    git cat-file -e "$prev^{commit}" 2>/dev/null ||
+      die "what the last round reviewed ($prev) is no longer in this repository, so what changed since cannot be shown. Start over: --restart --task <file>$([ -n "$parent" ] || printf ' --base %s' "$base")$(naming "$(cat "$S/reviewers" 2>/dev/null)" "$(cat "$S/from" 2>/dev/null)")"
+    patch_of "$prev" "$snap" "$R/delta-left-out" "$OLDD" > "$R/delta.patch" || die "could not build what changed since the last round"
+  fi
   # The task the reviewers last answered on, against the one they are given now.
   [ "$round" -eq 1 ] || [ ! -f "$S/task.seen" ] || cmp -s "$S/task.seen" "$S/task.md" || retask=1
   {
@@ -654,8 +781,12 @@ cmd_review() {
             + ($dismissed | map(line) | join("\n")) + "\n" else "" end)' "$R/ledger.json"
       if [ -n "$prev" ] && git cat-file -e "$prev^{commit}" 2>/dev/null; then
         printf '\n### What changed since the last round\n\nRead this closely. You may still report a serious defect anywhere in the change.\n\n----- BEGIN DELTA -----\n'
-        git diff --ignore-submodules=none "$prev" "$snap" --
+        cat "$R/delta.patch"
         printf -- '----- END DELTA -----\n'
+        if [ -s "$R/delta-left-out" ]; then
+          printf '\nAlso changed since the last round, and left out of the delta as generated, binary or a lockfile. One that was deleted since the last round is at its path under %s.\n\n' "$OLDD"
+          sed 's/^/- /' "$R/delta-left-out"
+        fi
       fi
     fi
     printf '\n## Files in the repository\n\nA copy of every tracked file, as reviewed, is in %s\n\n' "$VIEW"
@@ -663,6 +794,10 @@ cmd_review() {
     printf '\n## The change\n\nBase: %s\n\n----- BEGIN PATCH -----\n' "$base"
     cat "$R/change.patch"
     printf -- '----- END PATCH -----\n'
+    if [ -s "$R/left-out" ]; then
+      printf '\n### Left out of the patch\n\nThese files are part of the change, but they are generated, binary or a lockfile, so their text is not shown above. Each is in the copy of the repository: read it there where the change depends on it. One marked deleted is at its path under %s, as it was before the change.\n\n' "$OLD"
+      sed 's/^/- /' "$R/left-out"
+    fi
   } > "$R/prompt.md"
 
   # While this review is in flight, the install on this machine is not moved to a new release.
@@ -755,6 +890,14 @@ cmd_review() {
              (.votes[] | "    \(.by): \(.ruling), \(.reason)")) end' "$S/ledger.json"
   if [ -n "$left_out" ]; then
     printf '\n== not reviewed, because untracked (git add a file to include it):\n%s\n' "$left_out"
+  fi
+  if [ -s "$R/left-out" ]; then
+    printf '\n== sent by name only, as generated, binary or a lockfile (the reviewers can read each in the copy;\n   mark a generated file linguist-generated in .gitattributes to have it left out too):\n'
+    sed 's/^/     /' "$R/left-out"
+  fi
+  if [ -s "$R/delta-left-out" ]; then
+    printf '\n== of what changed since the last round, sent by name only:\n'
+    sed 's/^/     /' "$R/delta-left-out"
   fi
 
   if [ -n "$tofix" ]; then

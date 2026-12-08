@@ -20,7 +20,8 @@ machine and every project uses. README.md says what it does for a user.
   request. Nothing a project's files say names a reviewer, and nothing may add one unasked.
 - **Runs to the end.** Nothing a skill tells Claude to do may need a permission prompt or an
   answer from the owner, short of the two cases in "Run to the end" in `rules/baseline.md`.
-- **One footprint per project:** the block `/adopt` writes into its AGENTS.md.
+- **One footprint per project:** the block `/adopt` writes into its AGENTS.md, and the
+  `linguist-generated` marks it adds to `.gitattributes` for generated files.
 - **The installer owns only** symlinks into this clone, its hook entry, and its no-prompt entries.
 
 ## Layout
