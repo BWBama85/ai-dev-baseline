@@ -838,6 +838,11 @@ t "and the file they mark is named"     has "$STUB/codex.prompt" "- sub2/moved-r
 
 fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
 printf 'lock-only\n' > "$PROJ/go.sum"; git -C "$PROJ" add go.sum
+NORT="$T/no-read-tree"; mkdir -p "$NORT"
+printf '#!/bin/sh\ncase "$GIT_INDEX_FILE" in *.idx) [ "$1" != read-tree ] || exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$NORT/git"; chmod +x "$NORT/git"
+REVIEW_PATH="$NORT:$BIN:$SYS" t "a lockfile that cannot be set aside stops the round: exit 3" rc_is 3 review --task "$T/task" --base HEAD
+t "and it says so"                      has "$T/review.out" "could not build the patch for this change"
+t "before any reviewer is asked"        not test -e "$STUB/codex.prompt"
 t "a change of only a lockfile is still reviewed" review --task "$T/task" --base HEAD
 t "by name"                             has "$STUB/codex.prompt" "- go.sum  (+1 -0, lockfile)"
 
@@ -988,6 +993,10 @@ printf 'dep linguist-generated\n' > "$WITHSUB/.gitattributes"; git -C "$WITHSUB"
 t "a submodule replaced by a generated file: exit 0" review --task "$T/task" --base HEAD
 t "leaves the file out"                 not has "$STUB/codex.prompt" "gen-dep"
 t "and names it as having been a submodule" has "$STUB/codex.prompt" "- dep  (+1 -1, generated, was a submodule)"
+git -C "$WITHSUB" rm -q --cached dep; rm -f "$WITHSUB/dep"; git -C "$WITHSUB" add .gitattributes; stubs
+t "a submodule deleted while a generated rule matches its path: exit 0" review --task "$T/task" --base HEAD
+t "has its deletion sent"               has "$STUB/codex.prompt" "-Subproject commit"
+t "and is not named as left out"        not has "$STUB/codex.prompt" "- dep  ("
 
 TRUNK="$T/trunk"; mkdir -p "$TRUNK"; git -C "$TRUNK" init -q -b trunk
 echo hello > "$TRUNK/first.txt"; PROJ=$TRUNK; stubs
