@@ -153,12 +153,12 @@ for another round by itself. Give each one outcome:
 - **left**, otherwise, with the reason in one sentence.
 
 Write the outcomes to a file, one line per note: `ID: fixed <commit id>`, `ID: filed <issue
-number>` or `ID: left <reason>`. They belong to one pass: after another pass of the same change,
-give the file again, with a line for any new note. A change after the pass is reviewed as below,
-and where that is a new review (the first round had `--base`, or the base has moved) the notes
-of this pass are not carried into it. So before such a change, record their outcomes here, on
-the commit that passed, and keep the lines `approved` prints for the body: a note whose fix would
-start a new review is filed or left, not fixed.
+number>` or `ID: left <reason>`. Record each one as soon as it is settled, before any further
+round of review, with the `approved --notes` call below. It records them on the pass even after
+the branch has moved on from it, so a fix is committed, recorded, and then reviewed as below. It
+prints the "Review notes" lines: keep them for the body, since a new review (after `--restart`,
+a first round given `--base`, or a base that moved) does not list this pass's notes again. A
+later pass of the same review does list them again: give the same file.
 
 Then commit what was reviewed and check, with `--notes` where the pass had notes:
 

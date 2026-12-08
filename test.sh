@@ -704,6 +704,15 @@ echo "R1-codex-1: filed 12" > "$T/outcomes"; approved --notes "$T/outcomes"
 t "a note filed names the issue"        has "$T/approved.out" "(R1-codex-1): filed as #12"
 echo "R1-codex-1: fixed $(git -C "$PROJ" rev-parse --short HEAD)" > "$T/outcomes"; approved --notes "$T/outcomes"
 t "and one fixed names the whole commit id" has "$T/approved.out" "(R1-codex-1): fixed in $(git -C "$PROJ" rev-parse HEAD)"
+echo note-fixed >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "fix the note"
+echo "R1-codex-1: fixed $(git -C "$PROJ" rev-parse HEAD)" > "$T/outcomes"
+t "a fix committed after the pass is not approved: exit 1" rc_is 1 approved --notes "$T/outcomes"
+t "but is recorded on the pass, with its line" has "$T/approved.out" "(R1-codex-1): fixed in $(git -C "$PROJ" rev-parse HEAD)"
+git -C "$PROJ" reset -q --hard HEAD~1
+t "a fix the branch no longer holds is not approved: exit 1" rc_is 1 approved
+t "and it says so"                      has "$T/approved.out" "which work no longer holds"
+echo "R1-codex-1: left the fix was taken back" > "$T/outcomes"
+t "given another outcome, it is"        approved --notes "$T/outcomes"
 rm "$PROJ/.git/baseline-approved/$(printf work | git hash-object --stdin).notes"
 t "a pass an earlier release recorded, with no notes, is approved" approved
 

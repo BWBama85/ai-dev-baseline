@@ -1072,6 +1072,15 @@ cmd_review() {
   return 0
 }
 
+# The lines for a pull request's "Review notes": each note of the record in $1 that has an outcome.
+note_lines() {
+  jq -r '[.notes[] | select(.outcome != null)] | if length == 0 then empty else
+      "Review notes (for the pull request\u0027s body, or a commit message where there is none):",
+      (.[] | "- `\(.file):\(.line)` \(.problem | gsub("\\s+"; " ")) (\(.id)): "
+             + (if .outcome.kind == "fixed" then "fixed in \(.outcome.what)" elif .outcome.kind == "filed" then "filed as \(.outcome.what)"
+                else "left: \(.outcome.what)" end)), "" end' "$1"
+}
+
 cmd_approved() {
   local top ref=HEAD S A head have branch dirty want="" base="" parent="" pass="" given="" o='[]' c full pending
   while [ $# -gt 0 ]; do
@@ -1118,21 +1127,13 @@ cmd_approved() {
   fi
   [ -f "$A" ] && { read -r want && read -r base && read -r parent && { read -r pass || pass=""; }; } < "$A" || want=""
   if [ -z "$want" ]; then echo "NOT APPROVED: no review of $branch has passed. Run a review."; return 1; fi
-  if [ "$want" != "$have" ]; then
-    echo "NOT APPROVED: commit $head is not the content the reviewers passed for $branch (its tree is $have, they passed $want). Run a new review."; return 1
-  fi
-  # A pass is for this content on the base it was reviewed against.
-  if [ -n "$parent" ] && [ "$(git rev-parse --verify --quiet "refs/heads/$parent^{commit}")" != "$base" ]; then
-    echo "NOT APPROVED: the layer below, $parent, has changed since $branch passed. Bring $branch onto it and run a new review."; return 1
-  fi
-  if git rev-parse --verify --quiet "$base^{commit}" > /dev/null && ! git merge-base --is-ancestor "$base" "$head"; then
-    echo "NOT APPROVED: $branch is no longer on the base it was reviewed against ($base). Run a new review."; return 1
-  fi
   # Every note of the pass needs an outcome before it ships. A pass an earlier release recorded
   # has no notes.
   if [ -e "$A.notes" ] && [ "$(jq -r '.pass' "$A.notes" 2>/dev/null)" != "$pass" ]; then
     echo "NOT APPROVED: the notes of the pass of $branch cannot be read. Run a new review."; return 1
   fi
+  # Outcomes are recorded on the pass on record, also after the branch has moved on from it (with
+  # the fix of a note, say), so that they never depend on a later review.
   if [ "$o" != '[]' ]; then
     [ -e "$A.notes" ] || die "the pass of $branch has no notes to give an outcome"
     # A fix is named by the full id of a commit the branch holds.
@@ -1146,6 +1147,18 @@ cmd_approved() {
     jq --argjson o "$o" '.notes |= map(. as $n | ([$o[] | select(.id == $n.id)] | last) as $x
         | if $x then .outcome = {kind: $x.kind, what: $x.what} else . end)' "$A.notes" > "$A.notes.next" &&
       mv "$A.notes.next" "$A.notes" || die "could not record the outcomes in $A.notes"
+    # The lines for the record, kept by the author whatever becomes of this pass.
+    note_lines "$A.notes"
+  fi
+  if [ "$want" != "$have" ]; then
+    echo "NOT APPROVED: commit $head is not the content the reviewers passed for $branch (its tree is $have, they passed $want). Run a new review."; return 1
+  fi
+  # A pass is for this content on the base it was reviewed against.
+  if [ -n "$parent" ] && [ "$(git rev-parse --verify --quiet "refs/heads/$parent^{commit}")" != "$base" ]; then
+    echo "NOT APPROVED: the layer below, $parent, has changed since $branch passed. Bring $branch onto it and run a new review."; return 1
+  fi
+  if git rev-parse --verify --quiet "$base^{commit}" > /dev/null && ! git merge-base --is-ancestor "$base" "$head"; then
+    echo "NOT APPROVED: $branch is no longer on the base it was reviewed against ($base). Run a new review."; return 1
   fi
   pending=""
   [ ! -e "$A.notes" ] || pending=$(jq -r '[.notes[] | select(.outcome == null) | .id] | join(" ")' "$A.notes") ||
@@ -1153,12 +1166,14 @@ cmd_approved() {
   if [ -n "$pending" ]; then
     echo "NOT APPROVED: the pass of $branch has notes with no outcome: $pending. Give each one fixed, filed or left in a file passed as --notes (/peer-review step 4)."; return 1
   fi
+  for c in $([ ! -e "$A.notes" ] || jq -r '.notes[] | select(.outcome.kind == "fixed") | .outcome.what' "$A.notes"); do
+    git merge-base --is-ancestor "$c" "$head" 2>/dev/null ||
+      { echo "NOT APPROVED: a note of the pass of $branch is fixed in $c, which $branch no longer holds. Record its outcome again with --notes."; return 1; }
+  done
   echo "APPROVED: commit $head is exactly what the reviewers passed (tree $have)"
-  [ ! -e "$A.notes" ] || jq -r '.notes | if length == 0 then empty else
-      "\nReview notes (for the pull request\u0027s body, or the last commit\u0027s message where there is none):",
-      (.[] | "- `\(.file):\(.line)` \(.problem | gsub("\\s+"; " ")) (\(.id)): "
-             + (if .outcome.kind == "fixed" then "fixed in \(.outcome.what)" elif .outcome.kind == "filed" then "filed as \(.outcome.what)"
-                else "left: \(.outcome.what)" end)) end' "$A.notes"
+  # Given with --notes, the lines were printed above.
+  [ "$o" = '[]' ] || return 0
+  [ ! -e "$A.notes" ] || { echo; note_lines "$A.notes"; }
 }
 
 # --- the pull request's own reviewer -----------------------------------------------------------
