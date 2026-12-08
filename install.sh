@@ -90,6 +90,16 @@ pi_made() {
   for l in "$PI"/skills/*; do printf '%s\t%s\n' "$ROOT/skills/${l##*/}" "$l"; done
 }
 
+# True when the link $1 lies inside Pi's directory, however it was reached. Pi's directory is the
+# owner's: a link there is taken back or replaced only when it is exactly what the install made.
+in_pi() {
+  local d p
+  p=$(cd "$PI" 2>/dev/null && pwd -P) || return 1
+  d=$(cd "$(dirname "$1")" 2>/dev/null && pwd -P) || return 1
+  case "$d/" in "$p"/*) return 0 ;; esac
+  return 1
+}
+
 # Pi reads one instructions file from its directory: the first of these names it finds. Prints
 # that file when it is not the baseline's rules, which Pi then does not read.
 pi_other_instructions() {
@@ -109,8 +119,7 @@ prune() {
   # a symlink (a dotfiles setup), which find follows only where it starts.
   while IFS= read -r link; do
     ours "$link" || continue
-    # Pi's directory can be reached through a symlinked one here. Its links go by Pi's rule, below.
-    if [ "$(dirname "$link")" -ef "$PI" ] || [ "$(dirname "$link")" -ef "$PI/skills" ]; then continue; fi
+    ! in_pi "$link" || continue   # Pi's rule, below
     if [ "$keep" -eq 1 ] && wanted | cut -f2 | grep -qxF "$link"; then continue; fi
     if rm -f "$link" 2>/dev/null; then say "removed  $(short "$link")"
     else problem "could not remove $(short "$link")"; fi
@@ -141,9 +150,8 @@ link_all() {
       continue
     elif [ "$link" -ef "$target" ] && [ -L "$link" ]; then
       continue
-    # A link into this clone under ~/.claude was made by this install or by v3. Pi's directory is
-    # the owner's: a link there that is not already right is reported like any other entry.
-    elif [ -L "$link" ] && ours "$link" && [ "${link#"$PI"/}" = "$link" ]; then
+    # A link into this clone under ~/.claude was made by this install or by v3.
+    elif [ -L "$link" ] && ours "$link" && ! in_pi "$link"; then
       rm -f "$link"
     elif [ -e "$link" ] || [ -L "$link" ]; then
       echo "PROBLEM  $(short "$link") exists and is not this install's. Left alone; move it aside and re-run." >&2
