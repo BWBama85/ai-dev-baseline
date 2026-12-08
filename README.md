@@ -79,7 +79,10 @@ because it does not know them. A run with no prompts at all therefore needs Clau
 mode as the default permission mode, and `baseline ready` refuses to start work without it.
 
 What a reviewer is sent is the patch and a copy of the tracked files, placed outside the project.
-Untracked and ignored files are never sent. The baseline does not fence a reviewer's CLI off from
+Untracked and ignored files are never sent. A file nobody writes by hand is in the copy but not in
+the patch, where it is named with its line counts: a binary file, a lockfile of a well-known name,
+and a file marked `linguist-generated` in `.gitattributes`, which `/adopt` does for the generated
+files it finds. A change to `.gitattributes` itself is always in the patch. The baseline does not fence a reviewer's CLI off from
 the rest of your disk, any more than it does Claude's: Codex runs in its own read-only sandbox,
 without your apps, plugins or MCP servers, Gemini runs with its shell, file-writing and MCP
 tools denied, and Pi runs with its four read tools and nothing else. None of them can change
@@ -128,7 +131,8 @@ sees the project is not set up and runs `/adopt`, which adds one block to `AGENT
 <!-- baseline:end -->
 ```
 
-That block, plus an `@AGENTS.md` line in `CLAUDE.md`, is the whole footprint. `AGENTS.md` is the one instruction file Claude, Codex and Gemini all read. No config
+That block, plus an `@AGENTS.md` line in `CLAUDE.md` and a `linguist-generated` mark in
+`.gitattributes` for each generated file it finds, is the whole footprint. `AGENTS.md` is the one instruction file Claude, Codex and Gemini all read. No config
 file, state directory, per-project hook or CI is added, so adopting cannot break a project, and
 removing the block undoes it.
 

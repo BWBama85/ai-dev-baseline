@@ -1,6 +1,6 @@
 ---
 name: adopt
-description: Set a project up for the baseline workflow, or refresh its setup. New or existing project, any stack. Adds one marked block to AGENTS.md and one import line to CLAUDE.md.
+description: Set a project up for the baseline workflow, or refresh its setup. New or existing project, any stack. Adds one marked block to AGENTS.md and one import line to CLAUDE.md, and marks generated files in .gitattributes.
 argument-hint: [path]
 ---
 
@@ -9,7 +9,8 @@ argument-hint: [path]
 Adoption is one block in the project's `AGENTS.md`. Claude, Codex and Gemini all read that file,
 so the check and the lessons are shared by every agent. The rules, the skills and
 the reviewers themselves are installed once per machine and update themselves, so a project
-carries nothing else. Do this without asking; it lands as a pull request like any change.
+carries nothing else but the `linguist-generated` marks that keep its generated files out of a
+review's patch. Do this without asking; it lands as a pull request like any change.
 
 ## 1. Look (read-only)
 
@@ -25,6 +26,10 @@ carries nothing else. Do this without asking; it lands as a pull request like an
   none of it is committed or sent to a reviewer.
 - Whether a baseline block already exists (in `AGENTS.md`, or `CLAUDE.md` from an older setup).
   If it does, this is a refresh: change only what is out of date, and keep its lessons.
+- Tracked files that a tool writes and nobody edits by hand: snapshots, compiled or minified
+  output, generated code, vendored copies. A header saying the file is generated, and what the
+  build or a script writes, are the usual signs. Lockfiles and binary files need nothing: a
+  review leaves those out already.
 - Leftovers from baseline v3: `agents.toml`, `.ai-dev-baseline/`,
   `.claude/scripts/precommit-gate.sh`, `.claude/state/`, and hooks in `.claude/settings.json`
   that call baseline scripts.
@@ -85,6 +90,11 @@ hand. Do not invent a test suite as part of adoption. Say in your report that it
   or create `CLAUDE.md` holding only that line. Where `CLAUDE.md` and `AGENTS.md` are already one
   file (one is a link to the other), leave that as it is: they share their instructions already.
   Touch nothing else in either file.
+- Mark the generated files step 1 found in `.gitattributes` with `linguist-generated`, creating
+  the file if needed: one pattern for a directory or an extension that holds only generated files,
+  one line per file otherwise. Keep what the file already says; a file the project marks
+  `linguist-generated=false` stays as it is. A review then names those files with their line
+  counts instead of sending their text, and a reviewer can still read them.
 
 ## 4. v3 leftovers
 

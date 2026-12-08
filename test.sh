@@ -641,6 +641,55 @@ BASELINE_REVIEW_TIMEOUT=1 t "a reviewer that stops on TERM and leaves a process 
 t "and that process is killed"          not kill -0 "$(cat "$STUB/codex.childpid")"
 unset BASELINE_REVIEW_ATTEMPTS
 
+# --- review: files nobody writes by hand -------------------------------------------------------
+
+# Each kind left out of the patch: marked generated, marked -diff, binary, and a lockfile. The
+# .gitattributes that marks them, itself marked, is still sent in full.
+madeby() {
+  fresh
+  mkdir -p "$PROJ/snap"
+  printf 'snap/** linguist-generated\nraw.dat -diff\n.gitattributes linguist-generated\nkept.json linguist-generated=false\n' > "$PROJ/.gitattributes"
+  printf 'generated-line-%s\n' 1 2 3 > "$PROJ/snap/db.json"
+  printf 'lock-line\n' > "$PROJ/yarn.lock"
+  printf 'raw-line\n' > "$PROJ/raw.dat"
+  printf 'GIF89a\0\1\2' > "$PROJ/logo.gif"
+  printf 'kept-line\n' > "$PROJ/kept.json"
+  git -C "$PROJ" add .gitattributes snap yarn.lock raw.dat logo.gif kept.json
+}
+madeby
+t "a change with generated files passes: exit 0" review --task "$T/task"
+t "a generated file's text is not sent" not has "$STUB/codex.prompt" "generated-line-1"
+t "it is named with its lines added and removed" has "$STUB/codex.prompt" "- snap/db.json  +3 -0 (generated)"
+t "a lockfile's text is not sent"       not has "$STUB/codex.prompt" "lock-line"
+t "it is named"                         has "$STUB/codex.prompt" "- yarn.lock  +1 -0 (lockfile)"
+t "a file marked -diff is not sent"     not has "$STUB/codex.prompt" "raw-line"
+t "it is named as binary"               has "$STUB/codex.prompt" "- raw.dat  (binary)"
+t "a binary file is named"              has "$STUB/codex.prompt" "- logo.gif  (binary)"
+t "a file marked generated=false is sent" has "$STUB/codex.prompt" "+kept-line"
+t "the rest of the change is still sent" has "$STUB/codex.prompt" "+brand-new-file"
+t ".gitattributes is sent in full, even marked generated" has "$STUB/codex.prompt" "+snap/** linguist-generated"
+t "the reviewer is told where to read them" has "$STUB/codex.prompt" "### Left out of the patch"
+t "each is still in the copy"           has "$STUB/codex.view" "yarn.lock"
+t "the command prints what it left out" has "$T/review.out" "     snap/db.json  +3 -0 (generated)"
+t "and the lockfile"                    has "$T/review.out" "     yarn.lock  +1 -0 (lockfile)"
+git -C "$PROJ" add -u; git -C "$PROJ" commit -q -m "with generated files"
+t "the pass covers the files left out"  approved
+echo changed >> "$PROJ/snap/db.json"; git -C "$PROJ" commit -q -am "a generated file changed after the pass"
+t "so changing one after the pass is not approved" not approved
+
+madeby; finding "counts wrong" > "$STUB/codex.reply"
+t "a round with a finding: exit 1"      rc_is 1 review --task "$T/task"
+printf 'generated-line-new\n' >> "$PROJ/snap/db.json"; git -C "$PROJ" add snap/db.json; echo fixed >> "$PROJ/app.txt"; stubs
+t "the next round passes: exit 0"       review
+t "its delta leaves the generated file out" not has "$STUB/codex.prompt" "generated-line-new"
+t "and names it"                        has "$STUB/codex.prompt" "- snap/db.json  +1 -0 (generated)"
+t "while the rest of the delta is sent" has "$STUB/codex.prompt" "+fixed"
+
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d; git -C "$PROJ" commit -q --allow-empty -m mark
+printf 'lock-only\n' > "$PROJ/go.sum"; git -C "$PROJ" add go.sum
+t "a change of only a lockfile is still reviewed" review --task "$T/task" --base HEAD
+t "by name"                             has "$STUB/codex.prompt" "- go.sum  +1 -0 (lockfile)"
+
 # --- review: the edges -----------------------------------------------------------------------
 
 fresh; git -C "$PROJ" add app.txt; echo "and a later correction" >> "$PROJ/app.txt"

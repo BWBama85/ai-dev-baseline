@@ -9,7 +9,9 @@
 #   baseline review [--task <file>] [--disputes <file>] [--base <ref>] [--reviewers <names>] [--restart]
 #       One round of review over everything that differs from the base: commits, staged and
 #       unstaged edits. Only tracked content is sent, and reviewers are pointed at a copy of the
-#       tracked files; `git add` a new file to include it.
+#       tracked files; `git add` a new file to include it. A binary file, a lockfile and a file
+#       marked linguist-generated in .gitattributes are named with their line counts instead of
+#       shown, and are in the copy.
 #       Rounds belong to one session of one branch, which ends when every reviewer passes. On
 #       that branch only --restart starts it over: a --task whose text changed goes to the next
 #       round, and the reviewers are shown the lines removed and added. A finding the author
@@ -421,6 +423,46 @@ snapshot() {
   else git commit-tree "$tree" -p HEAD -m "baseline review snapshot"; fi
 }
 
+# The patch from commit $1 to commit $2, on stdout, without the text of the files nobody writes by
+# hand: one git treats as binary (a `-diff` mark included), one marked `linguist-generated`, and a
+# lockfile of a well-known name. Each file left out is added to the file $3 as one line: its path,
+# its lines added and removed, and why. A .gitattributes file is always in the patch, since it is
+# what marks the others. Attributes are read from $2, so a change is judged by the marks it carries.
+patch_of() {
+  local from=$1 to=$2 list=$3 rec p name why i=0 adds=() dels=() paths=() gen=() ex=()
+  git -c attr.tree="$to" diff --ignore-submodules=none --numstat --no-renames -z "$from" "$to" -- > "$list.num" ||
+    { rm -f "$list.num"; return 1; }
+  while IFS= read -r -d '' rec; do
+    adds+=("${rec%%$'\t'*}"); rec=${rec#*$'\t'}
+    dels+=("${rec%%$'\t'*}"); paths+=("${rec#*$'\t'}")
+  done < "$list.num"
+  rm -f "$list.num"
+  : > "$list" || return 1
+  [ "${#paths[@]}" -gt 0 ] || return 0
+  printf '%s\0' "${paths[@]}" | git -c attr.tree="$to" check-attr -z --stdin linguist-generated > "$list.attr" ||
+    { rm -f "$list.attr"; return 1; }
+  # Three fields per path, in the order the paths were given: the path, the attribute, its value.
+  while IFS= read -r -d '' p && IFS= read -r -d '' p && IFS= read -r -d '' rec; do gen+=("$rec"); done < "$list.attr"
+  rm -f "$list.attr"
+  [ "${#gen[@]}" -eq "${#paths[@]}" ] || return 1
+  while [ "$i" -lt "${#paths[@]}" ]; do
+    p=${paths[$i]} name=${paths[$i]##*/} why=""
+    [ "${adds[$i]}" != - ] || why=binary
+    case "${gen[$i]}" in set|true) why=generated ;; esac
+    case "$name" in
+      package-lock.json|pnpm-lock.yaml|yarn.lock|composer.lock|Cargo.lock|Gemfile.lock|poetry.lock|uv.lock|go.sum) why=lockfile ;;
+      .gitattributes) why="" ;;
+    esac
+    if [ -n "$why" ]; then
+      ex+=(":(exclude,literal)$p")
+      if [ "$why" = binary ]; then printf '%s  (binary)\n' "$p"
+      else printf '%s  +%s -%s (%s)\n' "$p" "${adds[$i]}" "${dels[$i]}" "$why"; fi >> "$list"
+    fi
+    i=$((i + 1))
+  done
+  git -c attr.tree="$to" diff --ignore-submodules=none "$from" "$to" -- . ${ex[@]+"${ex[@]}"}
+}
+
 # The object id a --base argument names: a branch of that name first, then any commit, then a tree.
 resolve_base() {
   git rev-parse --verify --quiet "refs/heads/$1^{commit}" || git rev-parse --verify --quiet "$1^{commit}" ||
@@ -583,8 +625,8 @@ cmd_review() {
   snap=$(snapshot) || die "git could not snapshot the working tree. Check that user.name and user.email are set."
   A=$(approval_of "$branch") && [ -n "$A" ] || die "cannot find the git directory"
   # A submodule moving to another commit is part of the change, whatever diff.ignoreSubmodules says.
-  git diff --ignore-submodules=none "$base" "$snap" -- > "$R/change.patch" || die "could not build the patch for this change"
-  if [ ! -s "$R/change.patch" ]; then
+  patch_of "$base" "$snap" "$R/left-out" > "$R/change.patch" || die "could not build the patch for this change"
+  if [ ! -s "$R/change.patch" ] && [ ! -s "$R/left-out" ]; then
     rm -rf "$R"; [ "$round" -gt 1 ] || [ -e "$S/sent" ] || rm -rf "$S"
     die "nothing to review: no tracked difference from $(git rev-parse --short "$base"). Pass --base <ref> for another base; git add new files."
   fi
@@ -654,8 +696,12 @@ cmd_review() {
             + ($dismissed | map(line) | join("\n")) + "\n" else "" end)' "$R/ledger.json"
       if [ -n "$prev" ] && git cat-file -e "$prev^{commit}" 2>/dev/null; then
         printf '\n### What changed since the last round\n\nRead this closely. You may still report a serious defect anywhere in the change.\n\n----- BEGIN DELTA -----\n'
-        git diff --ignore-submodules=none "$prev" "$snap" --
+        patch_of "$prev" "$snap" "$R/delta-left-out"
         printf -- '----- END DELTA -----\n'
+        if [ -s "$R/delta-left-out" ]; then
+          printf '\nAlso changed since the last round, and left out of the delta as generated, binary or a lockfile:\n\n'
+          sed 's/^/- /' "$R/delta-left-out"
+        fi
       fi
     fi
     printf '\n## Files in the repository\n\nA copy of every tracked file, as reviewed, is in %s\n\n' "$VIEW"
@@ -663,6 +709,10 @@ cmd_review() {
     printf '\n## The change\n\nBase: %s\n\n----- BEGIN PATCH -----\n' "$base"
     cat "$R/change.patch"
     printf -- '----- END PATCH -----\n'
+    if [ -s "$R/left-out" ]; then
+      printf '\n### Left out of the patch\n\nThese files are part of the change, but they are generated, binary or a lockfile, so their text is not shown above. Each is in the copy of the repository: read it there where the change depends on it.\n\n'
+      sed 's/^/- /' "$R/left-out"
+    fi
   } > "$R/prompt.md"
 
   # While this review is in flight, the install on this machine is not moved to a new release.
@@ -755,6 +805,10 @@ cmd_review() {
              (.votes[] | "    \(.by): \(.ruling), \(.reason)")) end' "$S/ledger.json"
   if [ -n "$left_out" ]; then
     printf '\n== not reviewed, because untracked (git add a file to include it):\n%s\n' "$left_out"
+  fi
+  if [ -s "$R/left-out" ]; then
+    printf '\n== sent by name only, as generated, binary or a lockfile (the reviewers can read each in the copy;\n   mark a generated file linguist-generated in .gitattributes to have it left out too):\n'
+    sed 's/^/     /' "$R/left-out"
   fi
 
   if [ -n "$tofix" ]; then
