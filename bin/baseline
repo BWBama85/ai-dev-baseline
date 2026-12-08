@@ -27,8 +27,8 @@
 #       A change over 1,000 changed lines (left-out files not counted, a moved file counted as a
 #       move) is refused every round before any reviewer is asked, unless the owner's request let
 #       this review through with --large; over 300 the round says it is larger than a layer should be.
-#       A finding is blocking or a note, and only a blocking one fails the round. A note is kept
-#       with the review's record, and is not disputed: it is given an outcome (see approved).
+#       A finding is blocking or a note, and only a blocking one fails the round. A note is not
+#       disputed: it goes on the branch's record of notes, to be given an outcome (see approved).
 #       Exit 0 PASS · 1 FAIL, findings to fix · 2 FAIL, a reviewer could not answer · 3 usage or refused.
 #       On a layer of a stack of pull requests (gh stack) the base is the layer below.
 #       Who reviews is a full list of names, from one of two places. --reviewers names them for
@@ -37,9 +37,9 @@
 #       "codex,gemini"`, run in the project. With neither, Codex reviews.
 #   baseline approved [--notes <file>] [<branch>]
 #       Is the commit checked out here, or the one <branch> points to, exactly what a review
-#       passed, with every note of that pass given an outcome? --notes records outcomes, a line
-#       each: "ID: fixed <commit>", "ID: filed <issue number>" or "ID: left <reason>". Once every
-#       note has one, it prints the lines for the pull request's "Review notes".
+#       passed, with every note on the branch's record given an outcome? --notes records outcomes
+#       at any time, a line each: "ID: fixed <commit>", "ID: filed <issue number>" or "ID: left
+#       <reason>", and prints the lines for the pull request's "Review notes".
 #       Exit 0 yes · 1 no · 3 usage.
 #   baseline pr <number> [--again]
 #       Wait for the pull request's own reviewer (the `PR review:` line of the project's block) to
@@ -881,6 +881,9 @@ cmd_review() {
     project_block "$snap" || echo "(This project has no baseline block.)"
     printf '\n'
     cat "$ROOT/rules/lessons.md"
+    [ ! -s "$A.notes" ] || jq -r '.notes | if length == 0 then empty else
+        "\n## Notes already on record for this branch\n\nThe author answers each of these before the change ships. Do not raise them again.\n",
+        (.[] | "- \(.id)  `\(.file):\(.line)`  \(.problem)") end' "$A.notes"
     if [ "$round" -eq 1 ]; then
       printf '\n## Round 1: the whole change is open\n\nThis is the one round in which the whole change is open to review. Later rounds show you only what changed since the round before, and take only findings about that, so every finding you have belongs in this reply.\n'
       printf '\n## Files in the repository\n\nA copy of every tracked file, as reviewed, is in %s\n\n' "$VIEW"
@@ -902,7 +905,6 @@ cmd_review() {
         ([.[] | select(.status == "fixed" and .fixed_in == $round)]) as $fixed
         | ([.[] | select(.status == "disputed")]) as $disputed
         | ([.[] | select(.status == "dismissed")]) as $dismissed
-        | ([.[] | select(.status == "note")]) as $notes
         | (if ($fixed | length) > 0 then
             "\n### Reported before, and the author says fixed\n\nIf one of these is not actually fixed, report it again as a finding.\n\n"
             + ($fixed | map(line) | join("\n")) + "\n" else "" end)
@@ -911,10 +913,7 @@ cmd_review() {
             + ($disputed | map(line + "\n  suggested fix: \(.fix)\n  raised by: \(.by)\n  the author answers: \(.reason)") | join("\n")) + "\n" else "" end)
         + (if ($dismissed | length) > 0 then
             "\n### Settled by majority as not an issue: do not raise these again\n\n"
-            + ($dismissed | map(line) | join("\n")) + "\n" else "" end)
-        + (if ($notes | length) > 0 then
-            "\n### Kept as notes, which the author answers before the change ships: do not raise these again\n\n"
-            + ($notes | map(line) | join("\n")) + "\n" else "" end)' "$R/ledger.json"
+            + ($dismissed | map(line) | join("\n")) + "\n" else "" end)' "$R/ledger.json"
       if [ -s "$R/delta.patch" ] || [ -s "$R/delta-left-out" ]; then
         printf '\n### What changed since the last round\n\n----- BEGIN DELTA -----\n'
         cat "$R/delta.patch"
@@ -952,7 +951,7 @@ cmd_review() {
 
   # From here the reviewers are looking at this branch again, which supersedes an earlier pass
   # of it, whatever becomes of this round.
-  rm -f "$A" "$A.notes"
+  rm -f "$A"
   : > "$S/sent"; rm -f "$S/carried"
   for r in $names; do ask "$r" "$R/prompt.md" "$W/$r" "$must" & done
   wait
@@ -1012,17 +1011,29 @@ cmd_review() {
   # What is left to fix decides between PASS and FAIL, so it is read before anything is saved.
   tofix=$(jq -r '[.[] | select(.status == "open" or .status == "upheld") | .id] | join(" ")' "$R/counted.json") ||
     die "the record of this round could not be read back; nothing was saved"
-  mv "$R/counted.json" "$S/ledger.json" || die "could not save the session"
+  # A note goes on the branch's record of notes as its round is recorded, under an id of its own
+  # there, and stays until the branch ships: no later round, restart or new base takes it off.
+  k=0
+  [ ! -e "$A.notes" ] || k=$(jq -e '.notes | length' "$A.notes") || die "the record of notes $A.notes cannot be read; nothing was saved"
+  jq --argjson k "$k" 'reduce .[] as $f ({out: [], n: $k};
+      if $f.status == "note" and $f.nid == null then .n += 1 | .out += [$f + {nid: "N\(.n)"}] else .out += [$f] end) | .out' \
+    "$R/counted.json" > "$R/noted.json" || die "could not number the notes of this round; nothing was saved"
+  mkdir -p "$(dirname "$A")" &&
+    { if [ -e "$A.notes" ]; then cat "$A.notes"; else echo '{"notes":[]}'; fi; } |
+    jq --slurpfile l "$R/noted.json" --argjson k "$k" '.notes += [$l[0][] | select(.nid != null and (.nid[1:] | tonumber) > $k)
+        | {id: .nid, by, file, line, problem}]' > "$A.notes.next" && mv "$A.notes.next" "$A.notes" ||
+    die "could not add the notes of this round to $A.notes; nothing was saved"
+  mv "$R/noted.json" "$S/ledger.json" || die "could not save the session"
   echo "$round" > "$S/round"; echo "$snap" > "$S/snap"; cp "$S/task.md" "$S/task.seen"
 
   for r in $names; do
     printf '\n== %s: %s\n' "$r" "$(jq -r '.verdict' "$R/$r/reply.json")"
     jq -r --arg r "$r" --argjson round "$round" '.[] | select(.by == $r and .round == $round)
-      | "\(.id)  \(.file):\(.line)\(if .severity == "note" then "  (note)" else "" end)\n    \(.problem)\n    fix: \(.fix)"' "$S/ledger.json"
+      | "\(.nid // .id)  \(.file):\(.line)\(if .severity == "note" then "  (note)" else "" end)\n    \(.problem)\n    fix: \(.fix)"' "$S/ledger.json"
   done
   jq -r --argjson round "$round" '[.[] | select(.ruled_in == $round)] | if length == 0 then empty else
       "\n== rulings on disputed findings (the author counts as one vote for not an issue)",
-      (.[] | "\(.id)  \(if .status == "dismissed" then "DROPPED" elif .status == "note" then "NOTE: kept as a note" else "UPHELD: fix it" end)  (\(.tally))",
+      (.[] | "\(.id)  \(if .status == "dismissed" then "DROPPED" elif .status == "note" then "NOTE: kept as note \(.nid)" else "UPHELD: fix it" end)  (\(.tally))",
              (.votes[] | "    \(.by): \(.ruling), \(.reason)")) end' "$S/ledger.json"
   if [ -n "$left_out" ]; then
     printf '\n== not reviewed, because untracked (git add a file to include it):\n%s\n' "$left_out"
@@ -1050,13 +1061,9 @@ cmd_review() {
   # holds the commit that ships to it.
   # The pass goes on record for every worktree only once this review's own record is saved.
   # The pass names itself, so that only the record of this very pass can carry it on later.
-  # Its notes go on record beside it first, so that a pass on record always has them.
   git rev-parse "$snap^{tree}" > "$S/tree" && [ -s "$S/tree" ] &&
     printf '%s-%s-%s\n' "$(date +%s)" "$$" "$RANDOM" > "$S/pass" && rm -rf "$S.last" && mv "$S" "$S.last" &&
-    mkdir -p "$(dirname "$A")" &&
-    jq --arg pass "$(cat "$S.last/pass")" '{pass: $pass, notes: [.[] | select(.status == "note") | {id, by, file, line, problem}]}' \
-      "$S.last/ledger.json" > "$A.notes" &&
-    printf '%s\n%s\n%s\n%s\n' "$(cat "$S.last/tree")" "$base" "$parent" "$(cat "$S.last/pass")" > "$A" || {
+    mkdir -p "$(dirname "$A")" && printf '%s\n%s\n%s\n%s\n' "$(cat "$S.last/tree")" "$base" "$parent" "$(cat "$S.last/pass")" > "$A" || {
     printf '\n== result: FAIL. Every reviewer passed, but the result could not be saved in %s.\n   Free the space or fix the permissions, then run %s review again.\n' "$S" "$SELF"
     return 1
   }
@@ -1066,8 +1073,8 @@ cmd_review() {
       "   dropped by majority during this review (a reviewer lesson if the same kind comes back):",
       (.[] | "     \(.id) from \(.by): \(.problem)") end' "$S.last/ledger.json"
   printf '   approved tree: %s\n   base: %s\n   record: %s\n' "$(cat "$S.last/tree")" "$base" "$S.last"
-  jq -r '.notes | if length == 0 then empty else
-      "\n== notes: give each one an outcome before it ships (/peer-review step 4)",
+  [ ! -e "$A.notes" ] || jq -r '[.notes[] | select(.outcome == null)] | if length == 0 then empty else
+      "\n== notes on this branch with no outcome yet: give each one before it ships (/peer-review step 4)",
       (.[] | "   \(.id)  \(.file):\(.line)  \(.problem)") end' "$A.notes"
   return 0
 }
@@ -1082,7 +1089,7 @@ note_lines() {
 }
 
 cmd_approved() {
-  local top ref=HEAD S A head have branch dirty want="" base="" parent="" pass="" given="" o='[]' c full pending
+  local top ref=HEAD S A head have branch dirty want="" base="" parent="" given="" o='[]' c full pending
   while [ $# -gt 0 ]; do
     case "$1" in
       --notes) [ $# -ge 2 ] || die "--notes needs a file"; given=$2; shift 2 ;;
@@ -1114,6 +1121,24 @@ cmd_approved() {
   branch=$ref
   [ "$ref" != HEAD ] || { branch=$(git symbolic-ref --quiet HEAD 2>/dev/null) && branch=${branch#refs/heads/}; } || branch="(detached)"
   A=$(approval_of "$branch") || die "cannot find the git directory"
+  # Outcomes go on the branch's record of notes whenever they are settled: during a review, after
+  # a pass, or once the branch has moved on with the fix of a note.
+  if [ "$o" != '[]' ]; then
+    [ -e "$A.notes" ] || die "$branch has no notes on record to give an outcome"
+    # A fix is named by the full id of a commit the branch holds.
+    for c in $(printf '%s' "$o" | jq -r '.[] | select(.kind == "fixed") | .what'); do
+      full=$(git rev-parse --verify --quiet "$c^{commit}") && git merge-base --is-ancestor "$full" "$head" ||
+        die "$c is not a commit $branch holds"
+      o=$(printf '%s' "$o" | jq --arg c "$c" --arg full "$full" 'map(if .kind == "fixed" and .what == $c then .what = $full else . end)')
+    done
+    c=$(jq -r --argjson o "$o" '(([$o[].id] | unique) - [.notes[].id]) | join(" ")' "$A.notes") || die "cannot read $A.notes"
+    [ -z "$c" ] || die "not a note on the record of $branch: $c"
+    jq --argjson o "$o" '.notes |= map(. as $n | ([$o[] | select(.id == $n.id)] | last) as $x
+        | if $x then .outcome = {kind: $x.kind, what: $x.what} else . end)' "$A.notes" > "$A.notes.next" &&
+      mv "$A.notes.next" "$A.notes" || die "could not record the outcomes in $A.notes"
+    # The lines for the pull request's body, as they stand now.
+    note_lines "$A.notes"
+  fi
   # A review that has reached the reviewers is in progress. One that never started holds nothing.
   if [ -d "$S" ] && [ "$(cat "$S/branch" 2>/dev/null)" = "$branch" ] && [ "$(cat "$S/round" 2>/dev/null)" != 0 ] && [ ! -e "$S/carried" ]; then
     echo "NOT APPROVED: a newer review of $branch is in progress here and has not passed"; return 1
@@ -1125,31 +1150,8 @@ cmd_approved() {
       echo "NOT APPROVED: there are uncommitted changes. Commit what was reviewed, then ask again."; return 1
     fi
   fi
-  [ -f "$A" ] && { read -r want && read -r base && read -r parent && { read -r pass || pass=""; }; } < "$A" || want=""
+  [ -f "$A" ] && { read -r want && read -r base && read -r parent; } < "$A" || want=""
   if [ -z "$want" ]; then echo "NOT APPROVED: no review of $branch has passed. Run a review."; return 1; fi
-  # Every note of the pass needs an outcome before it ships. A pass an earlier release recorded
-  # has no notes.
-  if [ -e "$A.notes" ] && [ "$(jq -r '.pass' "$A.notes" 2>/dev/null)" != "$pass" ]; then
-    echo "NOT APPROVED: the notes of the pass of $branch cannot be read. Run a new review."; return 1
-  fi
-  # Outcomes are recorded on the pass on record, also after the branch has moved on from it (with
-  # the fix of a note, say), so that they never depend on a later review.
-  if [ "$o" != '[]' ]; then
-    [ -e "$A.notes" ] || die "the pass of $branch has no notes to give an outcome"
-    # A fix is named by the full id of a commit the branch holds.
-    for c in $(printf '%s' "$o" | jq -r '.[] | select(.kind == "fixed") | .what'); do
-      full=$(git rev-parse --verify --quiet "$c^{commit}") && git merge-base --is-ancestor "$full" "$head" ||
-        die "$c is not a commit $branch holds"
-      o=$(printf '%s' "$o" | jq --arg c "$c" --arg full "$full" 'map(if .kind == "fixed" and .what == $c then .what = $full else . end)')
-    done
-    c=$(jq -r --argjson o "$o" '(([$o[].id] | unique) - [.notes[].id]) | join(" ")' "$A.notes") || die "cannot read $A.notes"
-    [ -z "$c" ] || die "not a note of the pass of $branch: $c"
-    jq --argjson o "$o" '.notes |= map(. as $n | ([$o[] | select(.id == $n.id)] | last) as $x
-        | if $x then .outcome = {kind: $x.kind, what: $x.what} else . end)' "$A.notes" > "$A.notes.next" &&
-      mv "$A.notes.next" "$A.notes" || die "could not record the outcomes in $A.notes"
-    # The lines for the record, kept by the author whatever becomes of this pass.
-    note_lines "$A.notes"
-  fi
   if [ "$want" != "$have" ]; then
     echo "NOT APPROVED: commit $head is not the content the reviewers passed for $branch (its tree is $have, they passed $want). Run a new review."; return 1
   fi
@@ -1160,15 +1162,16 @@ cmd_approved() {
   if git rev-parse --verify --quiet "$base^{commit}" > /dev/null && ! git merge-base --is-ancestor "$base" "$head"; then
     echo "NOT APPROVED: $branch is no longer on the base it was reviewed against ($base). Run a new review."; return 1
   fi
+  # Every note on the branch's record needs an outcome before it ships.
   pending=""
   [ ! -e "$A.notes" ] || pending=$(jq -r '[.notes[] | select(.outcome == null) | .id] | join(" ")' "$A.notes") ||
-    { echo "NOT APPROVED: the notes of the pass of $branch cannot be read. Run a new review."; return 1; }
+    { echo "NOT APPROVED: the record of notes $A.notes cannot be read"; return 1; }
   if [ -n "$pending" ]; then
-    echo "NOT APPROVED: the pass of $branch has notes with no outcome: $pending. Give each one fixed, filed or left in a file passed as --notes (/peer-review step 4)."; return 1
+    echo "NOT APPROVED: $branch has notes with no outcome: $pending. Give each one fixed, filed or left in a file passed as --notes (/peer-review step 4)."; return 1
   fi
   for c in $([ ! -e "$A.notes" ] || jq -r '.notes[] | select(.outcome.kind == "fixed") | .outcome.what' "$A.notes"); do
     git merge-base --is-ancestor "$c" "$head" 2>/dev/null ||
-      { echo "NOT APPROVED: a note of the pass of $branch is fixed in $c, which $branch no longer holds. Record its outcome again with --notes."; return 1; }
+      { echo "NOT APPROVED: a note on the record of $branch is fixed in $c, which $branch no longer holds. Record its outcome again with --notes."; return 1; }
   done
   echo "APPROVED: commit $head is exactly what the reviewers passed (tree $have)"
   # Given with --notes, the lines were printed above.

@@ -141,8 +141,9 @@ First look at what `PASS` printed under "dropped by majority". A finding dropped
 round has not had its lesson considered yet: if it warrants a `Review:` lesson by the rule in
 step 3, add the line and commit it. That changes the tree, so review again, as below.
 
-Then answer every note `PASS` listed under "notes". A note is not disputed, and none is a reason
-for another round by itself. Give each one outcome:
+Then answer every note: `PASS` lists those on the branch's record with no outcome yet, each by
+the id the record gave it (`N1`). A note is not disputed, and none is a reason for another round
+by itself. Give each one outcome:
 
 - **fixed**, when the fix is cheap and plainly right: make it with the rest of what you commit
   here, and name the commit that holds it. It changes the tree, so it is reviewed as below.
@@ -153,12 +154,11 @@ for another round by itself. Give each one outcome:
 - **left**, otherwise, with the reason in one sentence.
 
 Write the outcomes to a file, one line per note: `ID: fixed <commit id>`, `ID: filed <issue
-number>` or `ID: left <reason>`. Record each one as soon as it is settled, before any further
-round of review, with the `approved --notes` call below. It records them on the pass even after
-the branch has moved on from it, so a fix is committed, recorded, and then reviewed as below. It
-prints the "Review notes" lines: keep them for the body, since a new review (after `--restart`,
-a first round given `--base`, or a base that moved) does not list this pass's notes again. A
-later pass of the same review does list them again: give the same file.
+number>` or `ID: left <reason>`, and record them with the `approved --notes` call below. That
+works at any time, during a review as well, and after the branch has moved on: a fix is
+committed, recorded, and then reviewed as below. The notes stay on the branch's record whatever
+becomes of the review (another round, `--restart`, a new base), and `approved` refuses while one
+of them has no outcome.
 
 Then commit what was reviewed and check, with `--notes` where the pass had notes:
 
@@ -166,8 +166,8 @@ Then commit what was reviewed and check, with `--notes` where the pass had notes
 ~/.claude/baseline/bin/baseline approved --notes /full/path/to/notes-file
 ```
 
-Exit 0: the commit it names is exactly what the reviewers passed, and every note has an
-outcome. It then prints the "Review notes" lines: they go in the pull request's body under that
+Exit 0: the commit it names is exactly what the reviewers passed, and every note on the branch's
+record has an outcome. It then prints the "Review notes" lines: they go in the pull request's body under that
 heading, or, with no pull request, in the message of a commit of their own at the end
 (`git commit --allow-empty`): its tree is the one that passed, and every commit a note names
 stays on the branch. Where it names a note with no outcome, or refuses the notes file, correct
