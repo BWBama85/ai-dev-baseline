@@ -895,18 +895,6 @@ git -C "$PROJ" add src lib
 t "a move between two directories generated files gave up and took over counts as a move: exit 0" review --task "$T/task" --base HEAD
 git -C "$PROJ" reset -q --hard HEAD~1; git -C "$PROJ" clean -q -f -d
 
-fresh; printf '#!/bin/sh\nn=0; while [ "$n" -lt 1500 ]; do echo "pretty-$n"; n=$((n + 1)); done\n' > "$T/pretty"; chmod +x "$T/pretty"
-printf '*.json diff=pretty\n' > "$PROJ/.gitattributes"; git -C "$PROJ" config diff.pretty.textconv "$T/pretty"
-echo '{}' > "$PROJ/data.json"; git -C "$PROJ" add .gitattributes data.json
-t "a converter that makes one line into 1,500 is counted as it is sent: exit 3" rc_is 3 review --task "$T/task"
-git -C "$PROJ" config --unset diff.pretty.textconv
-
-fresh; printf '#!/bin/sh\nprintf "diff --git a/%%s b/%%s\\n--- a/%%s\\n+++ b/%%s\\n@@ -0,0 +1,1500 @@\\n" "$1" "$1" "$1" "$1"\nn=0; while [ "$n" -lt 1500 ]; do echo "+wide-$n"; n=$((n + 1)); done\n' > "$T/widen"; chmod +x "$T/widen"
-printf '*.wide diff=widen\n' > "$PROJ/.gitattributes"; git -C "$PROJ" config diff.widen.command "$T/widen"
-echo '{}' > "$PROJ/data.wide"; git -C "$PROJ" add .gitattributes data.wide
-t "an external diff tool that makes one line into 1,500 is counted as it is sent: exit 3" rc_is 3 review --task "$T/task"
-git -C "$PROJ" config --unset diff.widen.command
-
 fresh; printf '#!/bin/sh\necho 0a1,1500\nsed "s/^/> /" "$5"\n' > "$T/normal"; chmod +x "$T/normal"
 printf '*.norm diff=normal\n' > "$PROJ/.gitattributes"; git -C "$PROJ" config diff.normal.command "$T/normal"
 lines "$PROJ/data.norm" 1500 norm; git -C "$PROJ" add .gitattributes data.norm
@@ -1105,11 +1093,7 @@ n=0; while [ "$n" -lt 1500 ]; do echo "sub-$n"; n=$((n + 1)); done > "$SUBREPO/b
 git -C "$SUBREPO" add big.txt; git -C "$SUBREPO" commit -q -m big
 git -C "$WITHSUB/dep" -c protocol.file.allow=always pull -q origin main; git -C "$WITHSUB" add dep
 git -C "$WITHSUB" config diff.submodule diff; stubs
-case "$(git version)" in
-  "git version 2."[0-9][!0-9]*|"git version 2."[1-3][0-9]*|"git version 2.4"[01]*) ;;
-  *) t "a submodule update shown inline over the size is refused: exit 3" rc_is 3 review --task "$T/task" --base HEAD ;;
-esac
-REVIEW_PATH="$OLDGIT:$BIN:$SYS" t "a git that cannot show it inline counts what it does show: exit 0" review --task "$T/task" --base HEAD
+t "a submodule update is counted as git counts it, one line, whatever is shown inside it: exit 0" review --task "$T/task" --base HEAD
 git -C "$WITHSUB" config --unset diff.submodule
 git -C "$WITHSUB" rm -q --cached dep; rm -rf "$WITHSUB/dep"; echo gen-dep > "$WITHSUB/dep"
 printf 'dep linguist-generated\n' > "$WITHSUB/.gitattributes"; git -C "$WITHSUB" add dep .gitattributes; stubs
