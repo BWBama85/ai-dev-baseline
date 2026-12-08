@@ -154,8 +154,11 @@ for another round by itself. Give each one outcome:
 
 Write the outcomes to a file, one line per note: `ID: fixed <commit id>`, `ID: filed <issue
 number>` or `ID: left <reason>`. They belong to one pass: after another pass of the same change,
-give the file again, with a line for any new note. A new review of the branch (`--restart`, or a
-base that moved) keeps the notes of the pass it replaces, as `E-<id>`, to be answered with it.
+give the file again, with a line for any new note. A change after the pass is reviewed as below,
+and where that is a new review (the first round had `--base`, or the base has moved) the notes
+of this pass are not carried into it. So before such a change, record their outcomes here, on
+the commit that passed, and keep the lines `approved` prints for the body: a note whose fix would
+start a new review is filed or left, not fixed.
 
 Then commit what was reviewed and check, with `--notes` where the pass had notes:
 

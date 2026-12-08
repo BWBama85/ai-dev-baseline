@@ -706,14 +706,6 @@ echo "R1-codex-1: fixed $(git -C "$PROJ" rev-parse --short HEAD)" > "$T/outcomes
 t "and one fixed names the whole commit id" has "$T/approved.out" "(R1-codex-1): fixed in $(git -C "$PROJ" rev-parse HEAD)"
 rm "$PROJ/.git/baseline-approved/$(printf work | git hash-object --stdin).notes"
 t "a pass an earlier release recorded, with no notes, is approved" approved
-fresh; note "an edge nobody reaches" > "$STUB/codex.reply"; review --task "$T/task" --base main
-git -C "$PROJ" commit -q -am "what was reviewed"; echo note-fixed >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "fix the note"; stubs
-t "a new review after a pass with a note: exit 0" review --restart --task "$T/task" --base main
-t "keeps that note to be answered, under an id of its own" has "$T/review.out" "   E-R1-codex-1  app.txt:3  an edge nobody reaches"
-t "and approval waits for its outcome: exit 1" rc_is 1 approved
-echo "E-R1-codex-1: fixed $(git -C "$PROJ" rev-parse HEAD)" > "$T/outcomes"
-t "which is given under that id"        approved --notes "$T/outcomes"
-rm "$PROJ/.git/baseline-approved/$(printf work | git hash-object --stdin).notes"
 
 fresh; printf '{"verdict":"FINDINGS","findings":[{"file":"app.txt","line":2,"severity":"blocking","problem":"counts wrong","fix":"f"},{"file":"app.txt","line":3,"severity":"note","problem":"an aside","fix":"f"}],"rulings":[]}\n' > "$STUB/codex.reply"
 t "a blocking finding beside a note: exit 1" rc_is 1 review --task "$T/task"
