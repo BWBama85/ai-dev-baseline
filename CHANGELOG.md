@@ -21,9 +21,11 @@ and a change too large for one review is refused.
 - **Generated files, lockfiles and binary files stay out of the patch.** These are files git
   treats as binary (or marked `-diff`), files marked `linguist-generated` in the reviewed tree's
   tracked `.gitattributes`, and lockfiles with one of nine well-known names. Each one is named to
-  the reviewers with its lines added and removed, stays in their copy of the tree, and is still
-  covered by the pass. Every `.gitattributes` is sent in full. `/adopt` now looks for tracked
-  generated files and marks them `linguist-generated`.
+  the reviewers, a text file with its lines added and removed and a binary file as `binary`. It
+  stays in their copy of the tree and is still covered by the pass. A change to a
+  `.gitattributes` is always shown in the patch as text, even where the file itself is marked
+  generated or `-diff`. `/adopt` now looks for tracked generated files and marks them
+  `linguist-generated`.
 
 ### Changed
 
@@ -31,13 +33,17 @@ and a change too large for one review is refused.
   change and tells the reviewer that it is the one round in which all of it is open. From round 2
   the prompt holds the task, the rules and lessons, the earlier findings, and only the difference
   since the last round. A later round may raise a finding said to be fixed that is not, or a defect
-  in what changed or one that change causes elsewhere. A round of rulings alone sends no patch.
+  in what changed or one that change causes elsewhere. Where the task changed, it may also raise a
+  way the change falls short of a line the edit added or changed, or of something the edit dropped
+  from the original request. A round of rulings alone sends no patch.
 - **A change made after a pass is one more round, not a new review.** The next `baseline review`
   of the branch carries the passed review on, over what changed since the tree that passed. It
-  needs no `--task`, and `baseline approved` answers as before. A new review still starts at round
-  1 where the review was given `--base`, the base has changed, or the pass was recorded by an
-  earlier release. Other reviewers than the pass had are refused, with the `--restart` command to
-  run.
+  needs no `--task`, and `baseline approved` answers as before. It needs the same reviewers as the
+  pass, so a pass by reviewers named with `--reviewers` is carried on with the same names; other
+  reviewers are refused, with the `--restart` command to run. A new review, which needs `--task`,
+  still starts at round 1 where the review was given `--base`, the base has changed, the pass was
+  recorded by an earlier release, or the last review closed in this worktree is not the one that
+  passed (another branch was reviewed there since).
 - **A changed task file carries the review on** instead of starting it over. The reviewers are
   shown the lines removed and added, and the round's output says the task changed. Only
   `--restart` starts a review of the same branch over.
