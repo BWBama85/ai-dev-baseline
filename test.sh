@@ -925,10 +925,44 @@ wait
 PATH="$BIN:$SYS" "$BASELINE" update > "$T/update.out" 2>&1
 t "and is installed once that round has failed without completing" at v4.0.5a
 
+# A task changed during a review: the review goes on, and the reviewers see what changed.
+REVIEWERS="codex,gemini"
+taskchange() { sed -n '/BEGIN TASK CHANGE/,/END TASK CHANGE/p' "$1" | grep -qxF -- "$2"; }
+printf 'Make it count to four.\n\nAssumptions\n- none\n- counting starts at one\n' > "$T/task2"
+fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"; stubs
+t "a changed task on the same branch carries the review on" review --task "$T/task2"
+t "as its next round, not as round 1"   has "$T/review.out" "PASS (round 2, every reviewer)"
+t "and says the task changed"           has "$T/review.out" "The task changed since the last round"
+t "the reviewers are given the new task" has "$STUB/codex.prompt" "Make it count to four."
+t "and told that it changed"            has "$STUB/agy.prompt" "The task changed since your last round"
+t "with the line removed"               taskchange "$STUB/codex.prompt" "-Make it count to three."
+t "and the lines added"                 taskchange "$STUB/agy.prompt" "+Make it count to four."
+t "every one of them"                   taskchange "$STUB/agy.prompt" "+- counting starts at one"
+t "what was settled carries on with it" has "$STUB/codex.prompt" "- R1-codex-1"
+
 fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
-echo "A different task altogether." > "$T/task2"; stubs
-t "a different task on the same branch starts a new review" review --task "$T/task2"
-t "as round 1, not as a later round of the old one" has "$T/review.out" "PASS (round 1, every reviewer)"
+echo "R1-codex-1: the task asks for exactly this" > "$T/disputes"
+ruling R1-codex-1 ISSUE > "$STUB/codex.reply"; ruling R1-codex-1 NOT_AN_ISSUE > "$STUB/agy.reply"
+t "a changed task and a dispute in one call: exit 0" review --task "$T/task2" --disputes "$T/disputes"
+t "the dispute is ruled on"             has "$T/review.out" "R1-codex-1  DROPPED"
+t "beside the change to the task"       taskchange "$STUB/codex.prompt" "+Make it count to four."
+
+fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
+stubs; echo "this is not json" > "$STUB/codex.reply"
+BASELINE_REVIEW_ATTEMPTS=1 t "a round with a changed task that is not answered: exit 2" rc_is 2 review --task "$T/task2"
+stubs; finding "still wrong" > "$STUB/codex.reply"
+t "the next round, given no task, still shows the change: exit 1" rc_is 1 review
+t "since no reviewer has answered on the new task yet" taskchange "$STUB/agy.prompt" "+Make it count to four."
+stubs
+t "the round after that passes"         review --task "$T/task2"
+t "and shows no change, since the task has not changed since" not has "$STUB/codex.prompt" "BEGIN TASK CHANGE"
+t "nor tells the author it did"         not has "$T/review.out" "The task changed"
+
+fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"; stubs
+t "--restart starts the review over"    review --restart --task "$T/task2"
+t "as round 1"                          has "$T/review.out" "PASS (round 1, every reviewer)"
+t "with nothing from the review before it" not has "$STUB/codex.prompt" "R1-codex-1"
+REVIEWERS=""
 
 fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
 release v4.0.6

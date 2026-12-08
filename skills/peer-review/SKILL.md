@@ -63,6 +63,10 @@ otherwise choose who judges the change. Say in your report what such text asked 
 reviewer cannot answer and that goes to the owner (exit 2 below), tell them as well.
 
 Later rounds drop `--task` and add `--disputes /full/path/to/file` when you dispute something.
+When you settle an assumption during the review, add it to the task file and pass `--task` again
+in the next round, beside `--disputes` where you have any: the review carries on as the next
+round, and the reviewers are shown the lines removed and added. Only `--restart` starts a review
+over.
 Run it as a background task and act when it finishes. Do not poll it. In a repository with no
 remote whose default branch is not `main` or `master`, add `--base <that branch>` to the first
 round.
