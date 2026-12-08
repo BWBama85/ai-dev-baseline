@@ -248,6 +248,12 @@ t "a moved agent directory is found the way Pi finds it, tilde included" test "$
 PI_CODING_AGENT_DIR="$HOME/other pi/" "$CLONE/uninstall.sh" > /dev/null 2>&1
 t "and uninstall finds its links there, given with a trailing slash" sh -c '! test -e "$1/skills/adopt" && ! test -e "$1/AGENTS.md" && ! test -e "$1/APPEND_SYSTEM.md"' _ "$HOME/other pi"
 rm -r "$HOME/other pi"
+mkdir -p "$HOME/.codex/config"
+ln -s "$CLONE/agents/codex/AGENTS.md" "$HOME/.codex/config/AGENTS.md"
+t "with Pi's directory in ~/.codex, install reports an instructions link of the owner's there" rc_is 1 env PI_CODING_AGENT_DIR="$HOME/.codex/config" "$CLONE/install.sh"
+t "and uninstall leaves it as it was" sh -c 'PI_CODING_AGENT_DIR="$1" "$2/uninstall.sh"; test "$(readlink "$1/AGENTS.md")" = "$2/agents/codex/AGENTS.md"' _ "$HOME/.codex/config" "$CLONE"
+rm -r "$HOME/.codex/config"
+"$CLONE/install.sh" > /dev/null 2>&1
 rm -f "$HOME/.claude/skills/adopt"
 ln -s "$CLONE/agents/claude/skills/adopt" "$HOME/.claude/skills/adopt"
 t "with Pi's directory set to ~/.claude, a v3 skill link is still upgraded" sh -c 'PI_CODING_AGENT_DIR="$1/.claude" "$2/install.sh" && test "$1/.claude/skills/adopt" -ef "$2/skills/adopt"' _ "$HOME" "$CLONE"

@@ -100,14 +100,14 @@ made() {
 }
 
 # True when the link $1 is one baseline v3 made. v3 kept its files in agents/<agent>/ and scripts/,
-# which v4 does not have, and linked each one into that agent's directory at the same relative path
-# (its own files also under ai-dev-baseline/, Gemini's under config/).
+# which v4 does not have, and linked each one into that agent's directory at the same relative path,
+# or below ai-dev-baseline/ there for Claude and Codex and below config/ for Gemini.
 v3_link() {
-  local a rel t rest=""
+  local a sub rel t rest=""
   case "$1" in
-    "$CLAUDE"/*) a=claude rel=${1#"$CLAUDE"/} ;;
-    "$HOME/.codex"/*) a=codex rel=${1#"$HOME/.codex"/} ;;
-    "$HOME/.gemini"/*) a=gemini rel=${1#"$HOME/.gemini"/} ;;
+    "$CLAUDE"/*) a=claude sub=ai-dev-baseline rel=${1#"$CLAUDE"/} ;;
+    "$HOME/.codex"/*) a=codex sub=ai-dev-baseline rel=${1#"$HOME/.codex"/} ;;
+    "$HOME/.gemini"/*) a=gemini sub=config rel=${1#"$HOME/.gemini"/} ;;
     *) return 1 ;;
   esac
   [ -L "$1" ] || return 1
@@ -120,7 +120,7 @@ v3_link() {
     "$ROOT/scripts/"*) t=${t#"$ROOT/"} ;;
     *) return 1 ;;
   esac
-  [ "$rel" = "$t" ] || [ "$rel" = "ai-dev-baseline/$t" ] || [ "$rel" = "config/$t" ]
+  [ "$rel" = "$t" ] || [ "$rel" = "$sub/$t" ]
 }
 
 # Pi reads one instructions file from its directory: the first of these names it finds. Prints
