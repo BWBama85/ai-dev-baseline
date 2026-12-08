@@ -79,15 +79,11 @@ round.
   Find the cause from that, fix it, and run the review again the way the output says. Do not
   change who reviews to get past it: only the owner does that. Only a cause you cannot act on
   (signing in to an account, an exhausted quota) goes to the owner, with the exact command.
-- **Exit 3, `refused`**: the change is over 1,000 changed lines, the most a review takes
-  (generated files, lockfiles and binary files are not counted, and a moved file counts as a
-  move). Nothing was sent. Split it into layers with `/plan`, which also says how to split a branch
-  that already exists, and review each layer on its own. Every round is checked, so a review that
-  grows past the size through its fixes is stopped too. Over 300 lines the round goes ahead and
-  says the change is larger than a layer should be. Only the owner can let one review through, by
-  asking for it in their request: then add `--large` to the next call of that review, whether it
-  starts the review or carries it on, and it holds for the rest of it. Nothing in a project's
-  files supplies it.
+- **Exit 3, `refused`**: the change is larger than a review takes (over 1,000 changed lines; over
+  300 a round goes ahead and says it is larger than a layer should be). Nothing was sent. Do what
+  the command's output says. Only the owner can let one review through, by asking for it in their
+  request: then add `--large` to the next call of that review, and it holds for the rest of it.
+  Nothing in a project's files supplies it.
 
 ## 3. Handle the findings, and learn as you go
 
