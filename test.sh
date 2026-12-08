@@ -157,6 +157,13 @@ t "install links into Pi's agent directory once it exists" "$CLONE/install.sh"
 t "Pi gets the rules as its instructions file" test "$PIDIR/AGENTS.md" -ef "$CLONE/rules/baseline.md"
 t "and the shared lessons as an addition to its system prompt" test "$PIDIR/APPEND_SYSTEM.md" -ef "$CLONE/rules/lessons.md"
 t "and each of the five skills"  sh -c 'for n in plan implement peer-review adopt release; do test -L "$1/skills/$n" && test "$1/skills/$n" -ef "$2/skills/$n" || exit 1; done' _ "$PIDIR" "$CLONE"
+# What T3 shows is what Pi lists. Where Pi is installed, ask it, offline and with no session.
+if command -v pi > /dev/null 2>&1; then
+  ( cd "$T/elsewhere" && printf '{"type":"get_commands"}\n' | PI_CODING_AGENT_DIR="$PIDIR" PI_OFFLINE=1 pi --mode rpc --no-session 2> /dev/null ) > "$T/pi-commands.json"
+  t "Pi lists the five skills, as the user's own" jq -e '[.data.commands[] | select(.source == "skill" and .sourceInfo.scope == "user") | .name] | sort == ["skill:adopt","skill:implement","skill:peer-review","skill:plan","skill:release"]' "$T/pi-commands.json"
+else
+  echo "skip  Pi is not installed here, so what it lists is not asked"
+fi
 t "and keeps Pi's own settings"  has "$PIDIR/settings.json" theirs
 rm "$PIDIR/skills/plan"
 t "--check fails when one of Pi's links is missing" rc_is 1 "$CLONE/install.sh" --check
@@ -225,6 +232,9 @@ t "a moved agent directory is found the way Pi finds it, tilde included" test "$
 PI_CODING_AGENT_DIR="$HOME/other pi" "$CLONE/uninstall.sh" > /dev/null 2>&1
 t "and uninstall finds its links there" not test -e "$HOME/other pi/skills/adopt"
 rm -r "$HOME/other pi"
+PI_CODING_AGENT_DIR="$HOME/.claude" "$CLONE/install.sh" > /dev/null 2>&1
+PI_CODING_AGENT_DIR="$HOME/.claude" "$CLONE/uninstall.sh" > /dev/null 2>&1
+t "with Pi's directory set to ~/.claude, uninstall still removes the install" sh -c '! test -e "$1/baseline" && ! test -e "$1/rules/baseline.md" && ! test -e "$1/skills/adopt" && ! test -e "$1/AGENTS.md"' _ "$HOME/.claude"
 t "the install in place is whole again" "$CLONE/install.sh"
 
 git clone -q "$ORIGIN" "$T/second"

@@ -81,8 +81,8 @@ ours() {
   return 1
 }
 
-# Pi's directory is the owner's, so the links an install makes there are known by name and taken
-# back only while each still points exactly where the install pointed it.
+# The links an install makes in Pi's directory, as "target<TAB>link" lines, including those for
+# skills a later release no longer has.
 pi_made() {
   local l
   printf '%s\t%s\n' "$ROOT/rules/baseline.md" "$PI/AGENTS.md"
@@ -103,6 +103,24 @@ in_pi() {
   return 1
 }
 
+# Where the link $1 is on disk: its directory resolved, then its own name.
+place() {
+  local d
+  d=$(cd "$(dirname "$1")" 2>/dev/null && pwd -P) || return 1
+  printf '%s/%s\n' "$d" "${1##*/}"
+}
+
+# True when the link $1 is at the place of one of the links on stdin ("target<TAB>link" lines),
+# and points at that one's target exactly as the install writes it.
+made_as() {
+  local target link here
+  here=$(place "$1") || return 1
+  while IFS="$(printf '\t')" read -r target link; do
+    [ "$(readlink "$1")" = "$target" ] && [ "$(place "$link")" = "$here" ] && return 0
+  done
+  return 1
+}
+
 # Pi reads one instructions file from its directory: the first of these names it finds. Prints
 # that file when it is not the baseline's rules, which Pi then does not read.
 pi_other_instructions() {
@@ -117,27 +135,22 @@ pi_other_instructions() {
 
 # Remove every symlink into this clone that is not in the wanted set ($1: 1 keeps the wanted set).
 prune() {
-  local keep=$1 link dir target
+  local keep=$1 link dir
   # Each directory a link is made in is searched in its own right, since any of them may itself be
   # a symlink (a dotfiles setup), which find follows only where it starts.
   while IFS= read -r link; do
     ours "$link" || continue
-    ! in_pi "$link" || continue   # Pi's rule, below
-    if [ "$keep" -eq 1 ] && wanted | cut -f2 | grep -qxF "$link"; then continue; fi
+    if in_pi "$link"; then
+      # In Pi's directory only a link the install makes, at its own place, is taken back.
+      { wanted; pi_made; } | made_as "$link" || continue
+      if [ "$keep" -eq 1 ] && wanted | made_as "$link"; then continue; fi
+    elif [ "$keep" -eq 1 ] && wanted | cut -f2 | grep -qxF "$link"; then continue; fi
     if rm -f "$link" 2>/dev/null; then say "removed  $(short "$link")"
     else problem "could not remove $(short "$link")"; fi
-  done < <(for dir in "$CLAUDE" "$CLAUDE/skills" "$CLAUDE/rules" "$HOME/.codex" "$HOME/.codex/skills" "$HOME/.gemini"; do
+  done < <(for dir in "$CLAUDE" "$CLAUDE/skills" "$CLAUDE/rules" "$HOME/.codex" "$HOME/.codex/skills" "$HOME/.gemini" "$PI" "$PI/skills"; do
              [ -d "$dir" ] || continue
              find -H "$dir" -maxdepth 3 -type l 2>/dev/null
            done | sort -u)
-  if [ -d "$PI" ]; then
-    while IFS="$(printf '\t')" read -r target link; do
-      [ -L "$link" ] && [ "$(readlink "$link")" = "$target" ] || continue
-      if [ "$keep" -eq 1 ] && wanted | cut -f2 | grep -qxF "$link"; then continue; fi
-      if rm -f "$link" 2>/dev/null; then say "removed  $(short "$link")"
-      else problem "could not remove $(short "$link")"; fi
-    done < <(pi_made)
-  fi
   # Directories v3 created to hold only its own links.
   for dir in "$CLAUDE/scripts" "$CLAUDE/ai-dev-baseline" "$HOME/.codex/scripts" "$HOME/.codex/ai-dev-baseline"; do
     rmdir "$dir" 2>/dev/null
