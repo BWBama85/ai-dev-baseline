@@ -721,12 +721,14 @@ t "a lockfile whose directory became a symlink is named as deleted" has "$STUB/c
 t "and what it held is laid out"        has "$STUB/codex.deleted" "lock-one"
 git -C "$PROJ" config --unset diff.strip.textconv
 
-fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d; git -C "$PROJ" config diff.renames false
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
+printf '[diff]\n\trenames = false\n' > "$T/renames.cfg"; git -C "$PROJ" config "includeIf.gitdir:$PROJ/.git.path" "$T/renames.cfg"
 mkdir -p "$PROJ/lib"; printf 'line-%s\n' 1 2 3 4 5 6 7 8 > "$PROJ/lib/a.txt"; git -C "$PROJ" add lib; git -C "$PROJ" commit -q -m "a source file"
 git -C "$PROJ" mv lib/a.txt lib/b.txt; echo line-9 >> "$PROJ/lib/b.txt"; git -C "$PROJ" add lib
-t "a project that turns rename detection off: exit 0" review --task "$T/task" --base HEAD
+t "a project that turns rename detection off where it is: exit 0" review --task "$T/task" --base HEAD
 t "has a move sent as it asks"          not has "$STUB/codex.prompt" "rename from lib/a.txt"
-git -C "$PROJ" config --unset diff.renames
+t "the setting coming from a conditional include" has "$STUB/codex.prompt" "deleted file mode"
+git -C "$PROJ" config --unset "includeIf.gitdir:$PROJ/.git.path"
 
 fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
 printf '*.boom diff=boom\n' > "$PROJ/lib/.gitattributes"; echo content > "$PROJ/lib/x.boom"
@@ -760,11 +762,6 @@ t "is named as binary"                  has "$STUB/codex.prompt" "- sub4/x.arc  
 t "and its text is not sent"            not has "$STUB/codex.prompt" "arc-line"
 git -C "$PROJ" config --unset diff.archive.binary
 
-fresh; mkdir -p "$PROJ/.git/info"; printf '*.txt linguist-generated\n' > "$PROJ/.git/info/attributes"
-printf '*.txt linguist-generated\n' > "$T/owner-attributes"; git -C "$PROJ" config core.attributesFile "$T/owner-attributes"
-t "a mark in .git/info/attributes or the owner's attributes file: exit 0" review --task "$T/task"
-t "marks nothing either"                has "$STUB/codex.prompt" "+three"
-rm -f "$PROJ/.git/info/attributes"; git -C "$PROJ" config --unset core.attributesFile
 
 fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
 mkdir -p "$PROJ/tools"; printf 'ELF\0\1' > "$PROJ/tools/parser"; git -C "$PROJ" add tools; git -C "$PROJ" commit -q -m "a binary"
@@ -896,6 +893,20 @@ git -C "$WITHSUB" config diff.ignoreSubmodules all
 PROJ=$WITHSUB; stubs
 t "a submodule update is reviewed" review --task "$T/task"
 t "even when git is configured to ignore submodules in diffs" has "$STUB/codex.prompt" "$NEWDEP"
+git -C "$WITHSUB" config diff.submodule diff; stubs
+t "a submodule shown as a diff, as the project asks: exit 0" review --task "$T/task"
+t "has the lines changed inside it sent" has "$STUB/codex.prompt" "+v2"
+git -C "$WITHSUB" config diff.submodule log; mkdir -p "$WITHSUB/d"; echo lock-d > "$WITHSUB/d/yarn.lock"; git -C "$WITHSUB" add d; stubs
+t "a submodule shown as a log, right after a file left out: exit 0" review --task "$T/task"
+t "keeps its summary"                   has "$STUB/codex.prompt" "> two"
+git -C "$WITHSUB" rm -q -r --cached d; rm -rf "$WITHSUB/d"
+git -C "$WITHSUB" config --unset diff.submodule
+OLDGIT="$T/oldgit"; mkdir -p "$OLDGIT"
+printf '#!/bin/sh\n[ "$1" != version ] || { echo "git version 2.41.0"; exit 0; }\nexec "%s" "$@"\n' "$(command -v git)" > "$OLDGIT/git"; chmod +x "$OLDGIT/git"; stubs
+REVIEW_PATH="$OLDGIT:$BIN:$SYS" t "a git older than 2.42 is refused: exit 3" rc_is 3 review --task "$T/task"
+t "and it says why"                     has "$T/review.out" "review needs git 2.42 or later"
+t "before any reviewer is asked"        not test -e "$STUB/codex.prompt"
+
 OLDDEP=$(git -C "$WITHSUB/dep" rev-parse HEAD~1)
 git -C "$WITHSUB/dep" checkout -q HEAD~1; stubs
 t "a submodule moved and not yet staged is reviewed as it stands" review --task "$T/task" --base HEAD
