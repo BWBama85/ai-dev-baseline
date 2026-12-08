@@ -29,8 +29,10 @@ you ──▶ Claude: ready ▶ understand ▶ build ▶ check ──▶ Codex �
    It is dropped only when a majority of all agents says it is not an issue: with Codex alone
    that takes Codex's agreement, and with two reviewers, two of three. Otherwise Claude fixes it.
 5. **Until every reviewer passes.** There is no round limit and nothing ships with a finding
-   open. Later rounds show the reviewers what changed since the last one. A pass is for one exact
-   tree, and `baseline approved` confirms the commit being shipped is that tree.
+   open. Round 1 shows the reviewers the whole change. A later round shows them only what changed
+   since the round before, and they may raise only an earlier finding that is not fixed or a
+   defect in what changed. A pass is for one exact tree, and `baseline approved` confirms the
+   commit being shipped is that tree.
 6. **The pull request's own reviewer decides too.** Where Codex reviews a repository's pull
    requests on GitHub, `baseline pr` waits for its verdict on the exact commit that was pushed:
    a thumbs-up, or findings to fix or answer. A verdict on an earlier commit never counts, and

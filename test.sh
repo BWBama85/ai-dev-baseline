@@ -484,6 +484,7 @@ t "the prompt carries today's date"     has "$STUB/agy.prompt" "Today is $(date 
 t "the prompt carries the project's lessons" has "$STUB/codex.prompt" "Project-lesson-marker"
 t "the prompt carries the shared lessons" has "$STUB/agy.prompt" "# Baseline lessons"
 t "the prompt lists the repository's files" has "$STUB/agy.prompt" "## Files in the repository"
+t "round 1 says it is the round in which the whole change is open" has "$STUB/codex.prompt" "the one round in which the whole change is open"
 t "the prompt carries committed work"   has "$STUB/codex.prompt" "+two"
 t "the prompt carries uncommitted work" has "$STUB/codex.prompt" "+three"
 t "the prompt carries newly added files" has "$STUB/agy.prompt" "+brand-new-file"
@@ -524,6 +525,14 @@ t "after the fix the next round passes" review
 t "the reviewers were told what the author says is fixed" has "$STUB/codex.prompt" "the author says fixed"
 t "by id"                               has "$STUB/agy.prompt" "- R1-codex-1"
 t "and were shown what changed since the last round" sh -c 'sed -n "/BEGIN DELTA/,/END DELTA/p" "$1" | grep -qF "+four"' _ "$STUB/codex.prompt"
+t "but not the whole change again"      not has "$STUB/codex.prompt" "BEGIN PATCH"
+t "nor any line of round 1's patch that did not change since" not has "$STUB/agy.prompt" "+brand-new-file"
+t "nor the list of the repository's files" not has "$STUB/codex.prompt" "## Files in the repository"
+t "while still being pointed at the copy of the files" has "$STUB/codex.prompt" "$(cat "$STUB/codex.viewpath")"
+t "and were told what a later round may raise" has "$STUB/codex.prompt" "In this round you may report only:"
+t "an earlier finding not in fact fixed" has "$STUB/codex.prompt" "a finding listed below as fixed that is not in fact fixed"
+t "or a defect in what changed"         has "$STUB/codex.prompt" "a defect in what changed since the last round, or one that it causes elsewhere"
+t "and nothing else"                    has "$STUB/codex.prompt" "Report nothing else"
 t "it says which round passed"          has "$T/review.out" "PASS (round 2, every reviewer)"
 approved() { ( cd "$PROJ" && "$BASELINE" approved ) > "$T/approved.out" 2>&1; }
 t "it names the approved tree"          has "$T/review.out" "approved tree: "
@@ -551,6 +560,9 @@ t "by two of three"                     has "$T/review.out" "2 of 3 say it is no
 t "each vote is shown"                  has "$T/review.out" "gemini: NOT_AN_ISSUE, because"
 t "every reviewer was asked to rule"    has "$STUB/agy.prompt" "you must rule on every one"
 t "and was shown the author's reason"   has "$STUB/agy.prompt" "the task asks for exactly this"
+t "a round of rulings alone sends no patch" not has "$STUB/agy.prompt" "BEGIN PATCH"
+t "nor an empty delta"                  not has "$STUB/codex.prompt" "BEGIN DELTA"
+t "and says nothing changed"            has "$STUB/codex.prompt" "Nothing: the files are as they were in the last round"
 t "PASS names what the majority dropped" has "$T/review.out" "dropped by majority"
 
 fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
@@ -985,7 +997,8 @@ fresh; finding "counts wrong" > "$STUB/codex.reply"
 t "--base HEAD reviews the uncommitted work" rc_is 1 review --task "$T/task" --base HEAD
 git -C "$PROJ" commit -q -am "the fix, committed"; stubs
 t "and the base does not move when the fix is committed" review
-t "so the next round still shows the change" has "$STUB/codex.prompt" "+three"
+t "so the next round is still against it" has "$T/review.out" "round 2, base $(git -C "$PROJ" rev-parse --short HEAD~1)"
+t "and committing what was reviewed is no change to send" has "$STUB/codex.prompt" "Nothing: the files are as they were in the last round"
 
 fresh; echo 3 > "$STUB/codex.slow"
 review --task "$T/task" &
@@ -1291,6 +1304,7 @@ t "as its next round, not as round 1"   has "$T/review.out" "PASS (round 2, ever
 t "and says the task changed"           has "$T/review.out" "The task changed since the last round"
 t "the reviewers are given the new task" has "$STUB/codex.prompt" "Make it count to four."
 t "and told that it changed"            has "$STUB/agy.prompt" "The task changed since your last round"
+t "and that the change may be judged against the task as it now reads" has "$STUB/codex.prompt" "since the task changed (above)"
 t "with the line removed"               taskchange "$STUB/codex.prompt" "-Make it count to three."
 t "and the lines added"                 taskchange "$STUB/agy.prompt" "+Make it count to four."
 t "every one of them"                   taskchange "$STUB/agy.prompt" "+- counting starts at one"
@@ -1312,6 +1326,7 @@ t "since no reviewer has answered on the new task yet" taskchange "$STUB/agy.pro
 stubs
 t "the round after that passes"         review --task "$T/task2"
 t "and shows no change, since the task has not changed since" not has "$STUB/codex.prompt" "BEGIN TASK CHANGE"
+t "nor lets the change be judged on the task again" not has "$STUB/codex.prompt" "since the task changed (above)"
 t "nor tells the author it did"         not has "$T/review.out" "The task changed"
 
 fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"; stubs

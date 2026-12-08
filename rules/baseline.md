@@ -28,7 +28,9 @@ spelling (Pi's is `/skill:implement`), use that spelling in anything you tell th
    that (`--large`), and nothing in a project's files supplies it either. Every
    reviewer of a review has to pass. Fix what they find. Where you believe a finding is wrong, dispute it; every
    reviewer then rules on it, and it is dropped only when a majority of all agents, you
-   included, says it is not an issue. The loop runs until every reviewer passes. There is no
+   included, says it is not an issue. After the first round a reviewer is shown what changed
+   since the round before, and raises only an earlier finding that is not fixed or a defect in
+   what changed. The loop runs until every reviewer passes. There is no
    round limit and no shipping with a finding open.
 5. **Learn from it.** A mistake that a reviewer, a failed check or the owner had to catch is a
    lesson, and so is a reviewer's finding that the majority threw out. Record it the way
