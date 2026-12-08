@@ -542,8 +542,8 @@ patch_of() {
     "git version 2."[0-9]|"git version 2."[0-9][!0-9]*|"git version 2."[1-3][0-9]*|"git version 2.4"[01]*) rec=vgit ;;
     *) rec="git -c attr.tree=$to" ;;
   esac
-  { $rec diff --ignore-submodules=none -M --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ "$cb" "$ct" -- . ':(exclude,glob)**/.gitattributes' &&
-    git diff --no-ext-diff --text --no-textconv --no-renames --no-color --src-prefix=a/ --dst-prefix=b/ "$from" "$to" -- ':(glob)**/.gitattributes'; } > "$list.count" ||
+  { $rec diff --ignore-submodules=none -M --no-color --src-prefix=a/ --dst-prefix=b/ "$cb" "$ct" -- . ':(exclude,glob)**/.gitattributes' &&
+    git diff --no-ext-diff --text --no-textconv -M --no-color --src-prefix=a/ --dst-prefix=b/ "$from" "$to" -- ':(glob)**/.gitattributes'; } > "$list.count" ||
     { rm -f "$list.count"; return 1; }
   awk -v top="$list.top" '
     function flush() { if (n) { total += n; print n "  " name > top }; n = 0; name = "" }

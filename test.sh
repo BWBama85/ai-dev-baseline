@@ -901,6 +901,19 @@ echo '{}' > "$PROJ/data.json"; git -C "$PROJ" add .gitattributes data.json
 t "a converter that makes one line into 1,500 is counted as it is sent: exit 3" rc_is 3 review --task "$T/task"
 git -C "$PROJ" config --unset diff.pretty.textconv
 
+fresh; printf '#!/bin/sh\nprintf "diff --git a/%%s b/%%s\\n--- a/%%s\\n+++ b/%%s\\n@@ -0,0 +1,1500 @@\\n" "$1" "$1" "$1" "$1"\nn=0; while [ "$n" -lt 1500 ]; do echo "+wide-$n"; n=$((n + 1)); done\n' > "$T/widen"; chmod +x "$T/widen"
+printf '*.wide diff=widen\n' > "$PROJ/.gitattributes"; git -C "$PROJ" config diff.widen.command "$T/widen"
+echo '{}' > "$PROJ/data.wide"; git -C "$PROJ" add .gitattributes data.wide
+t "an external diff tool that makes one line into 1,500 is counted as it is sent: exit 3" rc_is 3 review --task "$T/task"
+git -C "$PROJ" config --unset diff.widen.command
+
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
+mkdir -p "$PROJ/olda"; n=0; while [ "$n" -lt 501 ]; do echo "# rule $n"; n=$((n + 1)); done > "$PROJ/olda/.gitattributes"
+git -C "$PROJ" add olda; git -C "$PROJ" commit -q -m "rules"; mkdir -p "$PROJ/newa"; git -C "$PROJ" mv olda/.gitattributes newa/.gitattributes
+t "a .gitattributes moved unchanged: exit 0" review --task "$T/task" --base HEAD
+t "counts as a move"                    not has "$T/review.out" "larger than a layer should be"
+git -C "$PROJ" reset -q --hard HEAD~1; git -C "$PROJ" clean -q -f -d
+
 fresh; git -C "$PROJ" config color.diff always; lines "$PROJ/big.txt" 1001 hand; git -C "$PROJ" add big.txt
 t "a change over the size is refused with the project's diff in colour: exit 3" rc_is 3 review --task "$T/task"
 git -C "$PROJ" config --unset color.diff
