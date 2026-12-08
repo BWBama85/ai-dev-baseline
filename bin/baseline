@@ -549,10 +549,12 @@ patch_of() {
     # from the text of its two versions, by their ids, so that no path matches anything else.
     case "$q$rec" in *[!0-9]*)
       [ -n "$empty" ] || empty=$(git hash-object -w -t blob /dev/null) || return 1
-      q=$(git rev-parse --verify --quiet "$cb:${name:-$p}") || q=$empty
-      rec=$(git rev-parse --verify --quiet "$ct:$p") || rec=$empty
-      rec=$(git diff --text --no-textconv --no-ext-diff --no-color "$q" "$rec" |
-            awk '/^@@/ { h = 1; next } h && /^[-+]/ { n++ } END { print n + 0 }') || return 1
+      # A side that is absent, or a directory now, is an empty file.
+      q=$(git rev-parse --verify --quiet "$cb:${name:-$p}") && [ "$(git cat-file -t "$q")" = blob ] || q=$empty
+      rec=$(git rev-parse --verify --quiet "$ct:$p") && [ "$(git cat-file -t "$rec")" = blob ] || rec=$empty
+      git diff --text --no-textconv --no-ext-diff --no-color "$q" "$rec" > "$list.bin" || { rm -f "$list.bin"; return 1; }
+      rec=$(awk '/^@@/ { h = 1; next } h && /^[-+]/ { n++ } END { print n + 0 }' "$list.bin") || return 1
+      rm -f "$list.bin"
       q=0 ;;
     esac
     # One line per file, for the refusal to name: a newline in a name is shown as \n.

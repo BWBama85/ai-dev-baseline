@@ -948,10 +948,11 @@ t "leaves the task the review was answering" has "$PROJ/.git/baseline-review/tas
 fresh; mkdir -p "$PROJ/sub"; printf '*.txt -diff\n' > "$PROJ/sub/.gitattributes"; lines "$PROJ/sub/s.txt" 1001 sub; git -C "$PROJ" add sub/s.txt
 REVIEW_PATH="$OLDGIT:$BIN:$SYS" t "on a git without attr.tree, a file an untracked rule calls binary still counts: exit 3" rc_is 3 review --task "$T/task"
 fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
-mkdir -p "$PROJ/src"; echo one > "$PROJ/src/config"; git -C "$PROJ" add src; git -C "$PROJ" commit -q -m "a config file"
-git -C "$PROJ" rm -q src/config; mkdir -p "$PROJ/src/config"; lines "$PROJ/src/config/settings" 600 set; git -C "$PROJ" add src
+mkdir -p "$PROJ/src"; lines "$PROJ/src/config" 1001 old; git -C "$PROJ" add src; git -C "$PROJ" commit -q -m "a config file"
+git -C "$PROJ" rm -q src/config; mkdir -p "$PROJ/src/config"; echo one > "$PROJ/src/config/settings"; git -C "$PROJ" add src
 printf 'config -diff\n' > "$PROJ/src/.gitattributes"
-t "a file an untracked rule calls binary, replaced by a directory, is counted once: exit 0" review --task "$T/task" --base HEAD
+t "a file an untracked rule calls binary, replaced by a directory, is counted: exit 3" rc_is 3 review --task "$T/task" --base HEAD
+t "its lines once, beside the directory's" has "$T/review.out" "This change is 1002 changed lines"
 git -C "$PROJ" reset -q --hard HEAD~1; git -C "$PROJ" clean -q -f -d
 
 fresh; echo 1 > "$STUB/codex.rc"
