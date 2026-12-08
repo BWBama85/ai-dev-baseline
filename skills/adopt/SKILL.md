@@ -28,8 +28,10 @@ review's patch. Do this without asking; it lands as a pull request like any chan
   If it does, this is a refresh: change only what is out of date, and keep its lessons.
 - Tracked files that a tool writes and nobody edits by hand: snapshots, compiled or minified
   output, generated code, vendored copies. A header saying the file is generated, and what the
-  build or a script writes, are the usual signs. Lockfiles and binary files need nothing: a
-  review leaves those out already.
+  build or a script writes, are the usual signs. Binary files need nothing, and neither do
+  lockfiles with these names, which a review leaves out already: `package-lock.json`,
+  `pnpm-lock.yaml`, `yarn.lock`, `composer.lock`, `Cargo.lock`, `Gemfile.lock`, `poetry.lock`,
+  `uv.lock`, `go.sum`. Any other lockfile is a generated file like the rest.
 - Leftovers from baseline v3: `agents.toml`, `.ai-dev-baseline/`,
   `.claude/scripts/precommit-gate.sh`, `.claude/state/`, and hooks in `.claude/settings.json`
   that call baseline scripts.

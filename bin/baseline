@@ -426,12 +426,9 @@ snapshot() {
 # The patch from commit $1 to commit $2, on stdout, without the text of the files nobody writes by
 # hand: one git treats as binary (a `-diff` mark included), one marked `linguist-generated`, and a
 # lockfile of a well-known name. Each file left out is added to the file $3 as one line: its path,
-# its lines added and removed, and why. A .gitattributes file is always in the patch, as text,
-# since it is what marks the others. Git runs on the copy $VIEW of the snapshot $2 and its index
-# $W/_index, so the marks are the ones the change carries and never an untracked file's.
-snapgit() { GIT_INDEX_FILE="$W/_index" git --work-tree="$VIEW" "$@"; }
+# its lines added and removed, and why.
 patch_of() {
-  local from=$1 to=$2 list=$3 rec p name why kept i=0 adds=() dels=() paths=() gen=() ex=()
+  local from=$1 to=$2 list=$3 rec p name why i=0 j=0 adds=() dels=() paths=() gen=() out=() ex=() kept=() back=()
   snapgit diff --ignore-submodules=none --numstat --no-renames -z "$from" "$to" -- > "$list.num" ||
     { rm -f "$list.num"; return 1; }
   while IFS= read -r -d '' rec; do
@@ -455,21 +452,43 @@ patch_of() {
       package-lock.json|pnpm-lock.yaml|yarn.lock|composer.lock|Cargo.lock|Gemfile.lock|poetry.lock|uv.lock|go.sum) why=lockfile ;;
       .gitattributes) why="" ;;
     esac
+    out+=("${why:+1}")
     if [ -n "$why" ]; then
       ex+=(":(exclude,literal)$p")
       if [ "${adds[$i]}" = - ]; then rec="binary, $why"; else rec="+${adds[$i]} -${dels[$i]}, $why"; fi
       [ "$rec" != "binary, binary" ] || rec=binary
-      [ -e "$VIEW/$p" ] || [ -L "$VIEW/$p" ] || rec="$rec, deleted"
+      [ -f "$VIEW/$p" ] || [ -L "$VIEW/$p" ] || rec="$rec, deleted"
       printf '%s  (%s)\n' "$p" "$rec" >> "$list"
     fi
     i=$((i + 1))
   done
-  # A path left out also leaves out what lies under it, which matters where a file on one side is
-  # a directory on the other. Then nothing is left out: the patch is sent whole.
-  kept=$(snapgit diff --ignore-submodules=none --numstat --no-renames -z "$from" "$to" -- . ${ex[@]+"${ex[@]}"} | tr -cd '\000' | wc -c) || return 1
-  if [ "$kept" -ne $(( ${#paths[@]} - ${#ex[@]} )) ]; then ex=(); : > "$list"; fi
-  # Every file still in the patch is text to git, but for a .gitattributes marked -diff: --text shows it.
-  snapgit diff --ignore-submodules=none --text "$from" "$to" -- . ${ex[@]+"${ex[@]}"}
+  # The .gitattributes files go last, each as text and with no rename detection, so that no mark
+  # comes into force unseen.
+  ex+=(':(exclude,glob)**/.gitattributes')
+  # A path left out also leaves out what lies under it, where a file on one side is a directory on
+  # the other. Each file that should be in the patch and is not is added back by its own name.
+  # Both lists come from the same diff, so one is the other with some paths taken out.
+  snapgit diff --ignore-submodules=none --numstat --no-renames -z "$from" "$to" -- . "${ex[@]}" > "$list.num" ||
+    { rm -f "$list.num"; return 1; }
+  while IFS= read -r -d '' rec; do kept+=("${rec#*$'\t'*$'\t'}"); done < "$list.num"
+  rm -f "$list.num"
+  i=0
+  while [ "$i" -lt "${#paths[@]}" ]; do
+    if [ "$j" -lt "${#kept[@]}" ] && [ "${kept[$j]}" = "${paths[$i]}" ]; then j=$((j + 1))
+    elif [ -z "${out[$i]}" ] && [ "${paths[$i]##*/}" != .gitattributes ]; then back+=(":(literal)${paths[$i]}"); fi
+    i=$((i + 1))
+  done
+  snapgit diff --ignore-submodules=none "$from" "$to" -- . "${ex[@]}" || return 1
+  [ "${#back[@]}" -eq 0 ] || snapgit diff --ignore-submodules=none "$from" "$to" -- "${back[@]}" || return 1
+  snapgit diff --text --no-renames "$from" "$to" -- ':(glob)**/.gitattributes'
+}
+
+# Git on the reviewed snapshot alone: a repository of the round's own that borrows this one's
+# objects, with the copy $VIEW as its work tree and $W/_index as its index. Only the .gitattributes
+# files of the snapshot mark anything: not this repository's info/attributes, nor the owner's or
+# the system's attributes file.
+snapgit() {
+  GIT_DIR="$W/_git" GIT_INDEX_FILE="$W/_index" GIT_ATTR_NOSYSTEM=1 git -c core.attributesFile=/dev/null --work-tree="$VIEW" "$@"
 }
 
 # The object id a --base argument names: a branch of that name first, then any commit, then a tree.
@@ -643,6 +662,9 @@ cmd_review() {
   mkdir "$VIEW" && GIT_INDEX_FILE="$W/_index" git read-tree "$snap" &&
     GIT_INDEX_FILE="$W/_index" git checkout-index -a -f --prefix="$VIEW/" ||
     die "could not lay out a copy of the tracked files"
+  git init -q --bare --template= --object-format="$(git rev-parse --show-object-format)" "$W/_git" &&
+    printf '%s/objects\n' "$(cd "$(git rev-parse --git-common-dir)" && pwd -P)" > "$W/_git/objects/info/alternates" ||
+    die "could not set up a repository for the copy"
   # A submodule moving to another commit is part of the change, whatever diff.ignoreSubmodules says.
   patch_of "$base" "$snap" "$R/left-out" > "$R/change.patch" || die "could not build the patch for this change"
   if [ ! -s "$R/change.patch" ] && [ ! -s "$R/left-out" ]; then

@@ -671,6 +671,7 @@ t "a binary file marked generated is named as both" has "$STUB/codex.prompt" "- 
 t "a file marked generated=false is sent" has "$STUB/codex.prompt" "+kept-line"
 t "the rest of the change is still sent" has "$STUB/codex.prompt" "+brand-new-file"
 t ".gitattributes is sent in full as text, even marked generated and -diff" has "$STUB/codex.prompt" "+snap/** linguist-generated"
+t "and once"                            test "$(grep -c -F -- '+snap/** linguist-generated' "$STUB/codex.prompt")" = 1
 t "the reviewer is told where to read them" has "$STUB/codex.prompt" "### Left out of the patch"
 t "each is still in the copy"           has "$STUB/codex.view" "yarn.lock"
 t "the command prints what it left out" has "$T/review.out" "     snap/db.json  (+3 -0, generated)"
@@ -696,12 +697,30 @@ echo sub-source > "$PROJ/sub/s.txt"; git -C "$PROJ" add sub/s.txt
 t "an untracked .gitattributes: exit 0" review --task "$T/task"
 t "marks nothing: the tracked file under it is sent" has "$STUB/codex.prompt" "+sub-source"
 t "and is not named as left out"        not has "$STUB/codex.prompt" "- sub/s.txt"
+fresh; mkdir -p "$PROJ/.git/info"; printf '*.txt linguist-generated\n' > "$PROJ/.git/info/attributes"
+printf '*.txt linguist-generated\n' > "$T/owner-attributes"; git -C "$PROJ" config core.attributesFile "$T/owner-attributes"
+t "a mark in .git/info/attributes or the owner's attributes file: exit 0" review --task "$T/task"
+t "marks nothing either"                has "$STUB/codex.prompt" "+three"
+rm -f "$PROJ/.git/info/attributes"; git -C "$PROJ" config --unset core.attributesFile
 
 fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
 mkdir -p "$PROJ/tools"; printf 'ELF\0\1' > "$PROJ/tools/parser"; git -C "$PROJ" add tools; git -C "$PROJ" commit -q -m "a binary"
 git -C "$PROJ" rm -q tools/parser; mkdir -p "$PROJ/tools/parser"; echo handwritten-source > "$PROJ/tools/parser/main.go"; git -C "$PROJ" add tools
 t "a binary file replaced by a directory: exit 0" review --task "$T/task" --base HEAD
 t "the source under it is still sent"   has "$STUB/codex.prompt" "+handwritten-source"
+t "while the binary's bytes are not"    not has "$STUB/codex.prompt" "ELF"
+t "and the binary is named"             has "$STUB/codex.prompt" "- tools/parser  (binary, deleted)"
+
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
+mkdir -p "$PROJ/sub2"; echo 'moved-rule linguist-generated' > "$PROJ/sub2/attributes.template"; echo moved-source > "$PROJ/sub2/moved-rule"
+git -C "$PROJ" add sub2; git -C "$PROJ" commit -q -m "a template"
+git -C "$PROJ" mv sub2/attributes.template sub2/.gitattributes; echo more >> "$PROJ/sub2/moved-rule"; git -C "$PROJ" add sub2
+mkdir -p "$PROJ/sub3"; echo 'old-rule -diff' > "$PROJ/sub3/.gitattributes"; git -C "$PROJ" add sub3; git -C "$PROJ" commit -q -m "rules"
+echo 'second-rule -diff' >> "$PROJ/sub3/.gitattributes"; git -C "$PROJ" add sub3
+t "a template moved into place as .gitattributes: exit 0" review --task "$T/task" --base HEAD~1
+t "its rules are shown"                 has "$STUB/codex.prompt" "+moved-rule linguist-generated"
+t "and a changed .gitattributes once"   test "$(grep -c -F -- 'diff --git a/sub3/.gitattributes' "$STUB/codex.prompt")" = 1
+t "and the file they mark is named"     has "$STUB/codex.prompt" "- sub2/moved-rule  (+1 -0, generated)"
 
 fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
 printf 'lock-only\n' > "$PROJ/go.sum"; git -C "$PROJ" add go.sum
