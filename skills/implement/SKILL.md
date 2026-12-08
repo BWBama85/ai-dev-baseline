@@ -69,7 +69,8 @@ Work is tracked as issues, and one issue is one layer: one branch, one pull requ
   system you are about to change.
 - Write one task file per layer (`mktemp`): the issue's text; what "done" means; and, under a
   heading `Assumptions`, every choice the issue left open and how you settled it. The reviewers
-  judge the layer against this file.
+  judge the layer against this file. A choice you settle during the review goes into it too: the
+  next round, given the file with `--task`, carries on and shows the reviewers what changed.
 
 ## 2. Branch
 

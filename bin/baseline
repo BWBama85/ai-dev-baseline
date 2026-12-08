@@ -10,7 +10,9 @@
 #       One round of review over everything that differs from the base: commits, staged and
 #       unstaged edits. Only tracked content is sent, and reviewers are pointed at a copy of the
 #       tracked files; `git add` a new file to include it.
-#       Rounds belong to one session, which ends when every reviewer passes. A finding the author
+#       Rounds belong to one session of one branch, which ends when every reviewer passes. On
+#       that branch only --restart starts it over: a --task whose text changed goes to the next
+#       round, and the reviewers are shown the lines removed and added. A finding the author
 #       disputes (a line "ID: reason" in the disputes file) is ruled on by every reviewer, and is
 #       dropped only when a majority of all agents, the author included, says it is not an issue.
 #       Exit 0 PASS · 1 FAIL, findings to fix · 2 FAIL, a reviewer could not answer · 3 usage.
@@ -455,7 +457,7 @@ approval_of() {
 }
 
 cmd_review() {
-  local base="" parent="" task="" disputes="" reviewers="" restart=0 S R A round names r cand snap prev now must voters branch d bad tofix left_out pid mark why
+  local base="" parent="" task="" disputes="" reviewers="" restart=0 retask=0 S R A round names r cand snap prev now must voters branch d bad tofix left_out pid mark why
   while [ $# -gt 0 ]; do
     case "$1" in
       --base)     [ $# -ge 2 ] || die "--base needs a ref";      base=$2;     shift 2 ;;
@@ -496,11 +498,9 @@ cmd_review() {
 
   # A session whose first round never reached the reviewers holds nothing: it starts over from
   # the arguments. Once a round has been sent to them the review is in progress, even if that
-  # round failed: it keeps its reviewers and its base like any other, and only --restart or
-  # another task starts over.
+  # round failed: it keeps its reviewers and its base like any other, and only --restart starts
+  # over. A changed task does not: the next round shows the reviewers what changed in it.
   if [ -d "$S" ] && [ "$(cat "$S/round" 2>/dev/null)" = 0 ] && [ ! -e "$S/sent" ]; then rm -rf "$S"; fi
-  # A different task is a different review: its base, its reviewers and what was settled do not carry over.
-  if [ -n "$task" ] && [ -d "$S" ] && ! cmp -s "$task" "$S/task.md"; then rm -rf "$S"; fi
 
   # A review in progress keeps the base it started with. Asking for another one is not ignored.
   if [ -d "$S" ] && [ -n "$base" ]; then
@@ -559,6 +559,9 @@ cmd_review() {
     printf '%s\n' "$branch" > "$S/branch"; printf '%s\n' "$base" > "$S/base"; echo 0 > "$S/round"; echo '[]' > "$S/ledger.json"
     printf '%s\n' "$parent" > "$S/parent"; printf '%s\n' "$names" > "$S/reviewers"; printf '%s\n' "$FROM" > "$S/from"
   fi
+  # A session recorded before task.seen was kept answered on the task it holds.
+  [ -e "$S/task.seen" ] || [ "$(cat "$S/round" 2>/dev/null)" = 0 ] || cp "$S/task.md" "$S/task.seen" ||
+    die "could not keep the task of the last round"
   [ -z "$task" ] || cp "$task" "$S/task.md" || die "could not copy the task into the session"
   [ -s "$S/task.md" ] || die "the session has no task; run with --restart --task <file>$(naming "$(cat "$S/reviewers" 2>/dev/null)" "$(cat "$S/from" 2>/dev/null)")"
   base=$(cat "$S/base")
@@ -618,10 +621,17 @@ cmd_review() {
     GIT_INDEX_FILE="$W/_index" git checkout-index -a -f --prefix="$VIEW/" ||
     die "could not lay out a copy of the tracked files"
 
+  # The task the reviewers last answered on, against the one they are given now.
+  [ "$round" -eq 1 ] || [ ! -f "$S/task.seen" ] || cmp -s "$S/task.seen" "$S/task.md" || retask=1
   {
     cat "$ROOT/prompts/review.md"
     printf '\nToday is %s.\n\n## Task\n\n' "$(date +%Y-%m-%d)"
     cat "$S/task.md"
+    if [ "$retask" -eq 1 ]; then
+      printf '\n### The task changed since your last round\n\nThe author edited the task above. Lines removed start with -, lines added with +. Review against the task as it now reads, and report a finding where the edit drops something the original request asked for.\n\n----- BEGIN TASK CHANGE -----\n'
+      diff -U0 "$S/task.seen" "$S/task.md" | sed -e '1,2d' -e '/^@@/d'
+      printf -- '----- END TASK CHANGE -----\n'
+    fi
     printf '\n## Rules and lessons\n\n'
     project_block "$snap" || echo "(This project has no baseline block.)"
     printf '\n'
@@ -686,6 +696,7 @@ cmd_review() {
 
   printf 'baseline review: round %s, base %s, reviewers: %s%s\n' "$round" "$(git rev-parse --short "$base")" "$names" \
     "$(sed 's/^/ (from /; s/$/)/' "$S/from" 2>/dev/null)"
+  [ "$retask" -eq 0 ] || printf 'The task changed since the last round, and the reviewers were shown how.\n'
   # A reviewer counts only with a reply that passes the same test again here, in this process.
   bad=""
   for r in $names; do
@@ -731,7 +742,7 @@ cmd_review() {
   tofix=$(jq -r '[.[] | select(.status == "open" or .status == "upheld") | .id] | join(" ")' "$R/counted.json") ||
     die "the record of this round could not be read back; nothing was saved"
   mv "$R/counted.json" "$S/ledger.json" || die "could not save the session"
-  echo "$round" > "$S/round"; echo "$snap" > "$S/snap"
+  echo "$round" > "$S/round"; echo "$snap" > "$S/snap"; cp "$S/task.md" "$S/task.seen"
 
   for r in $names; do
     printf '\n== %s: %s\n' "$r" "$(jq -r '.verdict' "$R/$r/reply.json")"
