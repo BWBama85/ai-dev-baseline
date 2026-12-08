@@ -574,6 +574,17 @@ t "and the next change is still carried on: exit 0" review
 t "as round 3"                          has "$T/review.out" "PASS (round 3, every reviewer)"
 t "on the task that passed, not the one of the refused attempt" has "$STUB/codex.prompt" "Make it count to three."
 t "which was never sent"                not has "$STUB/codex.prompt" "Make it count to four."
+echo other-edit >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "another edit"
+echo other-pass > "$PROJ/.git/baseline-review.last/pass"; stubs
+t "a closed review that is not the record of the pass on file is not carried on: exit 3" rc_is 3 review
+t "and a task is asked for"             has "$T/review.out" "the first round needs --task"
+review --task "$T/task"; echo restart-edit >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "an edit before a restart"
+stubs; rm -f "$PROVEN/codex"; echo "not json" > "$STUB/codex.reply"
+BASELINE_REVIEW_ATTEMPTS=1 t "a restart whose reviewer cannot be proven: exit 2" rc_is 2 review --restart --task "$T/task"
+stubs
+t "retried as its output says, without --restart, is still a new review" review --task "$T/task"
+t "from round 1"                        has "$T/review.out" "PASS (round 1, every reviewer)"
+t "with the whole change"               has "$STUB/codex.prompt" "BEGIN PATCH"
 git -C "$PROJ" switch -q main; echo moved > "$PROJ/main.txt"; git -C "$PROJ" add main.txt; git -C "$PROJ" commit -q -m "main moves on"
 git -C "$PROJ" switch -q work; git -C "$PROJ" merge -q --no-edit main; stubs
 t "after the default branch is brought in, the pass is not carried on: exit 3" rc_is 3 review
