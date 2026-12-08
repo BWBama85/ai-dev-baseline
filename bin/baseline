@@ -17,7 +17,11 @@
 #       round, and the reviewers are shown the lines removed and added. Round 1 sends the whole
 #       change. A later round sends what changed since the round before, and no patch when
 #       nothing did, and lets a reviewer raise only a finding said to be fixed that is not, or a
-#       defect in what changed or caused by it. A finding the author
+#       defect in what changed or caused by it.
+#       After a pass, the next review of the branch carries that review on as its next round, over
+#       what changed since the tree that passed, and needs no --task, when neither review was
+#       given --base and the base comes out the same. Otherwise, or with --restart, a new review
+#       starts at round 1. A finding the author
 #       disputes (a line "ID: reason" in the disputes file) is ruled on by every reviewer, and is
 #       dropped only when a majority of all agents, the author included, says it is not an issue.
 #       A change over 1,000 changed lines (left-out files not counted, a moved file counted as a
@@ -171,8 +175,9 @@ active_review() {
     { read -r repo; read -r session; } < "$f" || continue
     [ -d "$session" ] || continue
     # A session with no completed round counts only while its first round is actually running,
-    # which the review's lock shows. A first round that failed holds nothing back.
-    if [ "$(cat "$session/round" 2>/dev/null)" = 0 ]; then
+    # which the review's lock shows. A first round that failed holds nothing back, and nor does
+    # a copy of a review that passed whose next round was never sent.
+    if [ "$(cat "$session/round" 2>/dev/null)" = 0 ] || [ -e "$session/carried" ]; then
       pid=$(readlink "$session.lock" 2>/dev/null) || continue
       case "$pid" in ''|*[!0-9]*) continue ;; esac
       kill -0 "$pid" 2>/dev/null || continue
@@ -615,7 +620,7 @@ approval_of() {
 }
 
 cmd_review() {
-  local base="" parent="" task="" disputes="" reviewers="" restart=0 large=0 size retask=0 OLD OLDD GD ORDER ATTRS S R A round names r cand snap prev now must voters branch d bad tofix left_out pid mark why
+  local base="" parent="" task="" disputes="" reviewers="" restart=0 large=0 size retask=0 passed="" pbase pparent ppass given followup="" OLD OLDD GD ORDER ATTRS S R A round names r cand snap prev now must voters branch d bad tofix left_out pid mark why
   while [ $# -gt 0 ]; do
     case "$1" in
       --base)     [ $# -ge 2 ] || die "--base needs a ref";      base=$2;     shift 2 ;;
@@ -660,6 +665,9 @@ cmd_review() {
   # round failed: it keeps its reviewers and its base like any other, and only --restart starts
   # over. A changed task does not: the next round shows the reviewers what changed in it.
   if [ -d "$S" ] && [ "$(cat "$S/round" 2>/dev/null)" = 0 ] && [ ! -e "$S/sent" ]; then rm -rf "$S"; fi
+  # So does a copy of a review that passed whose next round never reached them: the review that
+  # passed is still closed, in $S.last.
+  if [ -d "$S" ] && [ -e "$S/carried" ]; then rm -rf "$S"; fi
 
   # A review in progress keeps the base it started with. Asking for another one is not ignored.
   if [ -d "$S" ] && [ -n "$base" ]; then
@@ -675,8 +683,14 @@ cmd_review() {
     die "the review in progress is by: $(cat "$S/reviewers" 2>/dev/null). To have '$reviewers' review, start over with --restart --task <file> $cand--reviewers '$reviewers'"
   fi
   if [ ! -d "$S" ]; then
-    [ -z "$disputes" ] || die "there is no review in progress to dispute"
-    [ -n "$task" ] || die "the first round needs --task <file>: what was asked and what done means"
+    # The pass on record for this branch, where the review that passed it is kept in this worktree.
+    A=$(approval_of "$branch") && [ -n "$A" ] || die "cannot find the git directory"
+    [ "$restart" -eq 1 ] || [ "$(cat "$S.last/branch" 2>/dev/null)" != "$branch" ] || [ ! -f "$A" ] ||
+      { read -r passed && read -r pbase && read -r pparent && read -r ppass; } < "$A" || passed=""
+    [ -n "$passed" ] || [ -z "$disputes" ] || die "there is no review in progress to dispute"
+    [ -n "$passed" ] || [ -n "$task" ] || die "the first round needs --task <file>: what was asked and what done means"
+    # The base as the command was given it, before it is looked up.
+    given=$base
     if [ -n "$base" ]; then
       # Stored as an object id, so that a later commit cannot move it.
       base=$(resolve_base "$base") || die "--base '$base' is not a branch, commit or tree here"
@@ -711,12 +725,38 @@ cmd_review() {
       done
       [ -n "$base" ] || die "cannot tell what this change is based on: no main or master branch here. Pass --base <ref>."
     fi
-    # Who reviews is settled as the review starts, and kept for all of it.
+    # A change made after a pass is reviewed as what changed since the tree that passed: the review
+    # that passed carries on as its next round when the command worked out the base, both then and
+    # now, and it comes out the same, and the files now differ from what passed. A base that moved
+    # starts a new review, and so does any review whose base was given with --base.
+    if [ -n "$passed" ]; then
+      snap=$(snapshot) || die "git could not snapshot the working tree. Check that user.name and user.email are set."
+    fi
+    # Who reviews is settled as the review starts, and kept for all of it. A pass is carried on
+    # only by the reviewers it would have now.
     choose_reviewers "$reviewers" || exit 3
     names=$NAMES
-    mkdir -p "$S" || die "cannot create $S"
-    printf '%s\n' "$branch" > "$S/branch"; printf '%s\n' "$base" > "$S/base"; echo 0 > "$S/round"; echo '[]' > "$S/ledger.json"
-    printf '%s\n' "$parent" > "$S/parent"; printf '%s\n' "$names" > "$S/reviewers"; printf '%s\n' "$FROM" > "$S/from"
+    if [ -n "$passed" ] && [ "$pbase" = "$base" ] && [ "$pparent" = "$parent" ] &&
+       [ -n "$ppass" ] && [ "$(cat "$S.last/pass" 2>/dev/null)" = "$ppass" ] &&
+       [ -z "$given" ] && [ -f "$S.last/base-arg" ] && [ -z "$(cat "$S.last/base-arg")" ] &&
+       git cat-file -e "$(cat "$S.last/snap" 2>/dev/null)^{commit}" 2>/dev/null &&
+       [ "$(git rev-parse "$snap^{tree}")" != "$passed" ]; then
+      # Other reviewers than the pass had are a new review, which only --restart starts.
+      [ "$names" = "$(cat "$S.last/reviewers" 2>/dev/null)" ] ||
+        die "the review that passed '$branch' was by: $(cat "$S.last/reviewers" 2>/dev/null), and this one would be by: $names. To have them review, start over with --restart --task <file>$([ -z "$reviewers" ] || printf " --reviewers '%s'" "$(printf '%s' "$reviewers" | tr ' ' ',')")"
+      # A copy, marked until its round reaches the reviewers, so that any stop before then
+      # leaves the review that passed as it was.
+      rm -rf "$S.next" && cp -R "$S.last" "$S.next" && : > "$S.next/carried" && : > "$S.next/carried-on" && mv "$S.next" "$S" ||
+        die "could not carry on the review kept in $S.last"
+      followup=$(cat "$S/round")
+    else
+      [ -z "$disputes" ] || die "there is no review in progress to dispute"
+      [ -n "$task" ] || die "the first round needs --task <file>: what was asked and what done means. '$branch' passed a review that cannot carry on here: it compared against another base or was given --base, the files are what it passed, or its record is not in this worktree."
+      mkdir -p "$S" || die "cannot create $S"
+      printf '%s\n' "$branch" > "$S/branch"; printf '%s\n' "$base" > "$S/base"; echo 0 > "$S/round"; echo '[]' > "$S/ledger.json"
+      printf '%s\n' "$parent" > "$S/parent"; printf '%s\n' "$names" > "$S/reviewers"; printf '%s\n' "$FROM" > "$S/from"
+      printf '%s\n' "$given" > "$S/base-arg"
+    fi
   fi
   # A session recorded before task.seen was kept answered on the task it holds.
   [ -e "$S/task.seen" ] || [ "$(cat "$S/round" 2>/dev/null)" = 0 ] || cp "$S/task.md" "$S/task.seen" ||
@@ -766,7 +806,9 @@ cmd_review() {
   # Deleted files left out of the patch, and of the delta, are laid out in the copy under these.
   OLD="$VIEW/.baseline-deleted.${W##*.}" OLDD="$VIEW/.baseline-deleted-since-last-round.${W##*.}"
   patch_of "$base" "$snap" "$R/left-out" "$OLD" > "$R/change.patch" || die "could not build the patch for this change"
-  if [ ! -s "$R/change.patch" ] && [ ! -s "$R/left-out" ]; then
+  # A review needs a difference from its base. One that carries on a pass does not: taking the
+  # whole change back after it passed is a change to review.
+  if [ ! -e "$S/carried-on" ] && [ ! -s "$R/change.patch" ] && [ ! -s "$R/left-out" ]; then
     rm -rf "$R"; [ "$round" -gt 1 ] || [ -e "$S/sent" ] || rm -rf "$S"
     die "nothing to review: no tracked difference from $(git rev-parse --short "$base"). Pass --base <ref> for another base; git add new files."
   fi
@@ -845,6 +887,7 @@ cmd_review() {
     else
       printf '\n## Round %s: only what changed since the last round\n\nThe whole change was open to review in round 1. In this round you may report only:\n\n- a finding listed below as fixed that is not in fact fixed;\n- a defect in what changed since the last round, or one that it causes elsewhere, such as in code that calls what it changed.\n' "$round"
       [ "$retask" -eq 0 ] || printf -- '- since the task changed (above): a way the change falls short of a line the edit added or changed, or something the edit dropped from the original request. A requirement the edit did not touch was open before.\n'
+      [ -z "$followup" ] || printf '\nEvery reviewer passed the change in round %s. What changed since the last round is what the author changed after that pass.\n' "$followup"
       printf '\nReport nothing else: the rest of the change was open to you before. A copy of every tracked file, as it is now, is in %s: read whatever you need there to judge what changed.\n' "$VIEW"
       jq -r --argjson round "$round" '
         def line: "- \(.id)  `\(.file):\(.line)`  \(.problem)";
@@ -889,14 +932,16 @@ cmd_review() {
     printf 'baseline review: round %s was not started\n\n' "$round"
     grep '^FIX' "$R/proof.out"
     printf '\n== result: FAIL. A reviewer is not proven, so nothing was sent to it and nothing was recorded.\n'
-    printf '   Fix the cause, then run the same command again, without --restart if it had it.\n'
+    # Nothing was sent, so a --restart is repeated: without it, a retry could carry on a pass instead.
+    if [ "$restart" -eq 1 ]; then printf '   Fix the cause, then run the same command again, --restart included.\n'
+    else printf '   Fix the cause, then run the same command again.\n'; fi
     return 2
   fi
 
   # From here the reviewers are looking at this branch again, which supersedes an earlier pass
   # of it, whatever becomes of this round.
   rm -f "$A"
-  : > "$S/sent"
+  : > "$S/sent"; rm -f "$S/carried"
   for r in $names; do ask "$r" "$R/prompt.md" "$W/$r" "$must" & done
   wait
   # Keep each reviewer's prompt, reply and log with the session; the copy of the files goes.
@@ -905,6 +950,7 @@ cmd_review() {
 
   printf 'baseline review: round %s, base %s, reviewers: %s%s\n' "$round" "$(git rev-parse --short "$base")" "$names" \
     "$(sed 's/^/ (from /; s/$/)/' "$S/from" 2>/dev/null)"
+  [ -z "$followup" ] || printf 'This carries on the review that passed in round %s: the reviewers were sent what changed since the tree that passed.\n' "$followup"
   [ "$retask" -eq 0 ] || printf 'The task changed since the last round, and the reviewers were shown how.\n'
   [ "$size" -le 300 ] || printf 'This change is %s changed lines: larger than a layer should be (about 300).\n' "$size"
   # A reviewer counts only with a reply that passes the same test again here, in this process.
@@ -988,8 +1034,10 @@ cmd_review() {
   # PASS is for one tree, and is announced only once that is on record. `baseline approved`
   # holds the commit that ships to it.
   # The pass goes on record for every worktree only once this review's own record is saved.
-  git rev-parse "$snap^{tree}" > "$S/tree" && [ -s "$S/tree" ] && rm -rf "$S.last" && mv "$S" "$S.last" &&
-    mkdir -p "$(dirname "$A")" && printf '%s\n%s\n%s\n' "$(cat "$S.last/tree")" "$base" "$parent" > "$A" || {
+  # The pass names itself, so that only the record of this very pass can carry it on later.
+  git rev-parse "$snap^{tree}" > "$S/tree" && [ -s "$S/tree" ] &&
+    printf '%s-%s-%s\n' "$(date +%s)" "$$" "$RANDOM" > "$S/pass" && rm -rf "$S.last" && mv "$S" "$S.last" &&
+    mkdir -p "$(dirname "$A")" && printf '%s\n%s\n%s\n%s\n' "$(cat "$S.last/tree")" "$base" "$parent" "$(cat "$S.last/pass")" > "$A" || {
     printf '\n== result: FAIL. Every reviewer passed, but the result could not be saved in %s.\n   Free the space or fix the permissions, then run %s review again.\n' "$S" "$SELF"
     return 1
   }
@@ -1017,7 +1065,7 @@ cmd_approved() {
   [ "$ref" != HEAD ] || { branch=$(git symbolic-ref --quiet HEAD 2>/dev/null) && branch=${branch#refs/heads/}; } || branch="(detached)"
   A=$(approval_of "$branch") || die "cannot find the git directory"
   # A review that has reached the reviewers is in progress. One that never started holds nothing.
-  if [ -d "$S" ] && [ "$(cat "$S/branch" 2>/dev/null)" = "$branch" ] && [ "$(cat "$S/round" 2>/dev/null)" != 0 ]; then
+  if [ -d "$S" ] && [ "$(cat "$S/branch" 2>/dev/null)" = "$branch" ] && [ "$(cat "$S/round" 2>/dev/null)" != 0 ] && [ ! -e "$S/carried" ]; then
     echo "NOT APPROVED: a newer review of $branch is in progress here and has not passed"; return 1
   fi
   if [ "$ref" = HEAD ]; then
