@@ -478,8 +478,8 @@ patch_of() {
       if [ "${raw[$i]##* }" = D ]; then
         rec="$rec, deleted"
         case "$p" in */*) q=${p%/*} ;; *) q=. ;; esac
-        { [ -d "$old" ] || mkdir "$old"; } && mkdir -p "$old/$q" && git cat-file blob "$from:$p" > "$old/$p" 2>/dev/null ||
-          { rm -f "$old/$p"; rec="$rec, not laid out"; }
+        { [ -d "$old" ] || mkdir "$old"; } && mkdir -p "$old/$q" && git cat-file blob "$from:$p" > "$old/$p" ||
+          { rm -f "$old/$p"; return 1; }
       fi
       printf '%s  (%s)\n' "$p" "$rec" >> "$list" || return 1
     fi

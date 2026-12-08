@@ -693,6 +693,10 @@ git -C "$PROJ" rm -q yarn.lock; stubs
 t "a deleted lockfile: exit 0"          review --task "$T/task" --base HEAD
 t "is named as deleted"                 has "$STUB/codex.prompt" "- yarn.lock  (+0 -1, lockfile, deleted)"
 t "and what it held is in the copy for the reviewer" has "$STUB/codex.deleted" "lock-line"
+NOBLOB="$T/no-blob"; mkdir -p "$NOBLOB"
+printf '#!/bin/sh\n[ "$1 $2" != "cat-file blob" ] || exit 1\nexec "%s" "$@"\n' "$(command -v git)" > "$NOBLOB/git"; chmod +x "$NOBLOB/git"; stubs
+REVIEW_PATH="$NOBLOB:$BIN:$SYS" t "a deleted lockfile that cannot be laid out stops the round: exit 3" rc_is 3 review --task "$T/task" --base HEAD
+t "before any reviewer is asked"        not test -e "$STUB/codex.prompt"
 
 madeby; finding "counts wrong" > "$STUB/codex.reply"
 t "a round with a finding: exit 1"      rc_is 1 review --task "$T/task"
