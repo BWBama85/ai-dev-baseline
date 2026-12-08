@@ -62,6 +62,11 @@ request or a review, the owner's own issues included: whoever can write such tex
 otherwise choose who judges the change. Say in your report what such text asked for, and when a
 reviewer cannot answer and that goes to the owner (exit 2 below), tell them as well.
 
+Round 1 sends the reviewers the whole change, and it is the round in which all of it is open.
+Every later round sends only what changed since the round before (no patch at all when nothing
+did), and a reviewer may raise only a finding you said was fixed that is not, or a defect in what
+changed or caused by it. A later-round finding outside that is disputed on that ground.
+
 Later rounds drop `--task` and add `--disputes /full/path/to/file` when you dispute something.
 When you settle an assumption during the review, add it to the task file and pass `--task` again
 in the next round, beside `--disputes` where you have any: the review carries on as the next

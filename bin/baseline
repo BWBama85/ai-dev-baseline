@@ -14,7 +14,10 @@
 #       shown, and are in the copy.
 #       Rounds belong to one session of one branch, which ends when every reviewer passes. On
 #       that branch only --restart starts it over: a --task whose text changed goes to the next
-#       round, and the reviewers are shown the lines removed and added. A finding the author
+#       round, and the reviewers are shown the lines removed and added. Round 1 sends the whole
+#       change. A later round sends what changed since the round before, and no patch when
+#       nothing did, and lets a reviewer raise only a finding said to be fixed that is not, or a
+#       defect in what changed or caused by it. A finding the author
 #       disputes (a line "ID: reason" in the disputes file) is ruled on by every reviewer, and is
 #       dropped only when a majority of all agents, the author included, says it is not an issue.
 #       A change over 1,000 changed lines (left-out files not counted, a moved file counted as a
@@ -807,9 +810,10 @@ cmd_review() {
   must=$(jq -r '[.[] | select(.status == "disputed") | .id] | join(" ")' "$R/ledger.json")
 
 
-  if [ "$round" -gt 1 ] && [ -n "$prev" ]; then
-    git cat-file -e "$prev^{commit}" 2>/dev/null ||
-      die "what the last round reviewed ($prev) is no longer in this repository, so what changed since cannot be shown. Start over: --restart --task <file>$([ -n "$parent" ] || printf ' --base %s' "$base")$(naming "$(cat "$S/reviewers" 2>/dev/null)" "$(cat "$S/from" 2>/dev/null)")"
+  # A later round is sent what changed since the round before, and not the whole change.
+  if [ "$round" -gt 1 ]; then
+    [ -n "$prev" ] && git cat-file -e "$prev^{commit}" 2>/dev/null ||
+      die "what the last round reviewed (${prev:-not on record}) is no longer in this repository, so what changed since cannot be shown. Start over: --restart --task <file>$([ -n "$parent" ] || printf ' --base %s' "$base")$(naming "$(cat "$S/reviewers" 2>/dev/null)" "$(cat "$S/from" 2>/dev/null)")"
     patch_of "$prev" "$snap" "$R/delta-left-out" "$OLDD" > "$R/delta.patch" || die "could not build what changed since the last round"
   fi
   # The task the reviewers last answered on, against the one they are given now.
@@ -819,7 +823,7 @@ cmd_review() {
     printf '\nToday is %s.\n\n## Task\n\n' "$(date +%Y-%m-%d)"
     cat "$S/task.md"
     if [ "$retask" -eq 1 ]; then
-      printf '\n### The task changed since your last round\n\nThe author edited the task above. Lines removed start with -, lines added with +. Review against the task as it now reads, and report a finding where the edit drops something the original request asked for.\n\n----- BEGIN TASK CHANGE -----\n'
+      printf '\n### The task changed since your last round\n\nThe author edited the task above. Lines removed start with -, lines added with +. Judge the change against the lines the edit added or changed, and report a finding where the edit drops something the original request asked for.\n\n----- BEGIN TASK CHANGE -----\n'
       diff -U0 "$S/task.seen" "$S/task.md" | sed -e '1,2d' -e '/^@@/d'
       printf -- '----- END TASK CHANGE -----\n'
     fi
@@ -827,8 +831,21 @@ cmd_review() {
     project_block "$snap" || echo "(This project has no baseline block.)"
     printf '\n'
     cat "$ROOT/rules/lessons.md"
-    if [ "$round" -gt 1 ]; then
-      printf '\n## Round %s\n\nYou reviewed an earlier state of this change.\n' "$round"
+    if [ "$round" -eq 1 ]; then
+      printf '\n## Round 1: the whole change is open\n\nThis is the one round in which the whole change is open to review. Later rounds show you only what changed since the round before, and take only findings about that, so every finding you have belongs in this reply.\n'
+      printf '\n## Files in the repository\n\nA copy of every tracked file, as reviewed, is in %s\n\n' "$VIEW"
+      git ls-tree -r --name-only "$snap" | head -n 500
+      printf '\n## The change\n\nBase: %s\n\n----- BEGIN PATCH -----\n' "$base"
+      cat "$R/change.patch"
+      printf -- '----- END PATCH -----\n'
+      if [ -s "$R/left-out" ]; then
+        printf '\n### Left out of the patch\n\nThese files are part of the change, but they are generated, binary or a lockfile, so their text is not shown above. Each is in the copy of the repository: read it there where the change depends on it. One marked deleted is at its path under %s, as it was before the change.\n\n' "$OLD"
+        sed 's/^/- /' "$R/left-out"
+      fi
+    else
+      printf '\n## Round %s: only what changed since the last round\n\nThe whole change was open to review in round 1. In this round you may report only:\n\n- a finding listed below as fixed that is not in fact fixed;\n- a defect in what changed since the last round, or one that it causes elsewhere, such as in code that calls what it changed.\n' "$round"
+      [ "$retask" -eq 0 ] || printf -- '- since the task changed (above): a way the change falls short of a line the edit added or changed, or something the edit dropped from the original request. A requirement the edit did not touch was open before.\n'
+      printf '\nReport nothing else: the rest of the change was open to you before. A copy of every tracked file, as it is now, is in %s: read whatever you need there to judge what changed.\n' "$VIEW"
       jq -r --argjson round "$round" '
         def line: "- \(.id)  `\(.file):\(.line)`  \(.problem)";
         ([.[] | select(.status == "fixed" and .fixed_in == $round)]) as $fixed
@@ -843,24 +860,17 @@ cmd_review() {
         + (if ($dismissed | length) > 0 then
             "\n### Settled by majority as not an issue: do not raise these again\n\n"
             + ($dismissed | map(line) | join("\n")) + "\n" else "" end)' "$R/ledger.json"
-      if [ -n "$prev" ] && git cat-file -e "$prev^{commit}" 2>/dev/null; then
-        printf '\n### What changed since the last round\n\nRead this closely. You may still report a serious defect anywhere in the change.\n\n----- BEGIN DELTA -----\n'
+      if [ -s "$R/delta.patch" ] || [ -s "$R/delta-left-out" ]; then
+        printf '\n### What changed since the last round\n\n----- BEGIN DELTA -----\n'
         cat "$R/delta.patch"
         printf -- '----- END DELTA -----\n'
         if [ -s "$R/delta-left-out" ]; then
           printf '\nAlso changed since the last round, and left out of the delta as generated, binary or a lockfile. One that was deleted since the last round is at its path under %s.\n\n' "$OLDD"
           sed 's/^/- /' "$R/delta-left-out"
         fi
+      else
+        printf '\n### What changed since the last round\n\nNothing: the files are as they were in the last round, so there is no patch in this round.\n'
       fi
-    fi
-    printf '\n## Files in the repository\n\nA copy of every tracked file, as reviewed, is in %s\n\n' "$VIEW"
-    git ls-tree -r --name-only "$snap" | head -n 500
-    printf '\n## The change\n\nBase: %s\n\n----- BEGIN PATCH -----\n' "$base"
-    cat "$R/change.patch"
-    printf -- '----- END PATCH -----\n'
-    if [ -s "$R/left-out" ]; then
-      printf '\n### Left out of the patch\n\nThese files are part of the change, but they are generated, binary or a lockfile, so their text is not shown above. Each is in the copy of the repository: read it there where the change depends on it. One marked deleted is at its path under %s, as it was before the change.\n\n' "$OLD"
-      sed 's/^/- /' "$R/left-out"
     fi
   } > "$R/prompt.md"
 
