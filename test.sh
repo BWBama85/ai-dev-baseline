@@ -579,12 +579,12 @@ echo other-pass > "$PROJ/.git/baseline-review.last/pass"; stubs
 t "a closed review that is not the record of the pass on file is not carried on: exit 3" rc_is 3 review
 t "and a task is asked for"             has "$T/review.out" "the first round needs --task"
 review --task "$T/task" --base main; echo base-edit >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "an edit after a pass"; stubs
-t "a pass is carried on for a review given its base as the first round was: exit 0" review --base main
-t "as its next round"                   has "$T/review.out" "carries on the review that passed in round 1"
-echo head-edit >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "an edit after that pass"; stubs
-t "but not for a base that has moved since, such as HEAD: exit 3" rc_is 3 review --base HEAD
+t "a pass whose first round was given --base is not carried on: exit 3" rc_is 3 review --base main
+t "nor without it: exit 3"              rc_is 3 review
 t "which asks for a task"               has "$T/review.out" "the first round needs --task"
-t "/peer-review starts such a review over, on the base PASS printed" grep -qF 'start a new review instead, with `--restart`' "$SRC/skills/peer-review/SKILL.md"
+t "/peer-review starts such a review over" grep -qF 'review instead, with `--restart`, `--task`' "$SRC/skills/peer-review/SKILL.md"
+review --task "$T/task"; echo head-edit >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "an edit after that pass"; stubs
+t "nor is a pass carried on for a review given --base: exit 3" rc_is 3 review --base HEAD
 review --task "$T/task"; git -C "$PROJ" rm -q -r -f .; git -C "$PROJ" checkout main -- .
 git -C "$PROJ" commit -q -m "take the whole change back"; stubs
 t "a revert of the whole change after a pass is carried on: exit 0" review
@@ -606,12 +606,6 @@ stubs
 t "retried as its output says, is still a new review" review --restart --task "$T/task"
 t "from round 1"                        has "$T/review.out" "PASS (round 1, every reviewer)"
 t "with the whole change"               has "$STUB/codex.prompt" "BEGIN PATCH"
-git -C "$PROJ" switch -q -c from-main main; echo head-based >> "$PROJ/app.txt"; stubs
-t "uncommitted work on a branch fresh from main passes against --base HEAD" review --task "$T/task" --base HEAD
-git -C "$PROJ" commit -q -am "what was reviewed"; echo "- one more" >> "$PROJ/AGENTS.md"; git -C "$PROJ" commit -q -am "a lesson"; stubs
-t "a bare review after it is not carried on, though the base it works out is that commit: exit 3" rc_is 3 review
-t "and asks for a task"                 has "$T/review.out" "the first round needs --task"
-git -C "$PROJ" switch -q work; git -C "$PROJ" branch -q -D from-main
 git -C "$PROJ" switch -q main; echo moved > "$PROJ/main.txt"; git -C "$PROJ" add main.txt; git -C "$PROJ" commit -q -m "main moves on"
 git -C "$PROJ" switch -q work; git -C "$PROJ" merge -q --no-edit main; stubs
 t "after the default branch is brought in, the pass is not carried on: exit 3" rc_is 3 review
@@ -622,6 +616,12 @@ t "against the new base"                has "$T/review.out" "PASS (round 1, ever
 echo after >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "after the second pass"; stubs
 t "--restart starts over even with a pass on record" review --restart --task "$T/task"
 t "at round 1"                          has "$T/review.out" "PASS (round 1, every reviewer)"
+git -C "$PROJ" switch -q -c from-main main; echo head-based >> "$PROJ/app.txt"; stubs
+t "uncommitted work on a branch fresh from main passes against --base HEAD" review --task "$T/task" --base HEAD
+git -C "$PROJ" commit -q -am "what was reviewed"; echo "- one more" >> "$PROJ/AGENTS.md"; git -C "$PROJ" commit -q -am "a lesson"; stubs
+t "a bare review after it is not carried on, though the base it works out is that commit: exit 3" rc_is 3 review
+t "and asks for a task"                 has "$T/review.out" "the first round needs --task"
+git -C "$PROJ" switch -q work; git -C "$PROJ" branch -q -D from-main
 git -C "$PROJ" switch -q work; git -C "$PROJ" reset -q --hard "$w0"; git -C "$PROJ" branch -f main "$m0"
 t "/peer-review says a change after a pass is reviewed without --task" grep -qF 'run step 2'"'"'s call again without `--task`' "$SRC/skills/peer-review/SKILL.md"
 t "and no longer says to start a new review after every change" not grep -qF -- 'start a **new** review from step 2' "$SRC/skills/peer-review/SKILL.md"

@@ -144,11 +144,10 @@ Then commit what was reviewed and check:
 
 Exit 0: the commit it names is exactly what the reviewers passed. Any other answer means the
 content changed after the pass, by a lesson line, a single edit or a staged leftover. Commit it
-and run step 2's call again without `--task`. Where the first round had `--base`, give it again
-as it was there (a branch such as `main` is looked up again). A name that moves with your
-branch, such as `HEAD`, is the exception: start a new review instead, with `--restart`,
-`--task`, `--base` set to the base id that `PASS` printed, and `--reviewers` again where the
-review named them. Otherwise, where the base comes out as the one the review passed on, the review that passed carries on as its next round, and
+and run step 2's call again without `--task`. Where the first round had `--base`, start a new
+review instead, with `--restart`, `--task`, `--base` as it fits now (the base id that `PASS`
+printed where the first round named `HEAD`), and `--reviewers` again where the review named
+them. Otherwise, where the base comes out as the one the review passed on, the review that passed carries on as its next round, and
 the reviewers are sent only what changed since the tree that passed. Where the base has moved
 (the default branch was brought in, or the layer below changed), the command says the first
 round needs `--task`: that is a new review, so pass `--task` again, and `--reviewers` again where

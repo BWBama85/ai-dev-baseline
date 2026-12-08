@@ -18,10 +18,10 @@
 #       change. A later round sends what changed since the round before, and no patch when
 #       nothing did, and lets a reviewer raise only a finding said to be fixed that is not, or a
 #       defect in what changed or caused by it.
-#       After a pass, the next review of the branch, given --base as the first round was (or not
-#       at all), carries that review on as its next round when the base comes out the same, over
-#       what changed since the tree that passed, and needs no --task. Where the base has moved,
-#       or with --restart, a new review starts at round 1. A finding the author
+#       After a pass, the next review of the branch carries that review on as its next round, over
+#       what changed since the tree that passed, and needs no --task, when neither review was
+#       given --base and the base comes out the same. Otherwise, or with --restart, a new review
+#       starts at round 1. A finding the author
 #       disputes (a line "ID: reason" in the disputes file) is ruled on by every reviewer, and is
 #       dropped only when a majority of all agents, the author included, says it is not an issue.
 #       A change over 1,000 changed lines (left-out files not counted, a moved file counted as a
@@ -726,16 +726,15 @@ cmd_review() {
       [ -n "$base" ] || die "cannot tell what this change is based on: no main or master branch here. Pass --base <ref>."
     fi
     # A change made after a pass is reviewed as what changed since the tree that passed: the review
-    # that passed carries on as its next round, when it was given its base the same way (named
-    # alike, or worked out by the command) and that comes out as the base it passed on, and the
-    # files now differ from what passed. A base that moved starts a new review, and so does one
-    # named in a way that cannot be looked up again, such as HEAD.
+    # that passed carries on as its next round when the command worked out the base, both then and
+    # now, and it comes out the same, and the files now differ from what passed. A base that moved
+    # starts a new review, and so does any review whose base was given with --base.
     if [ -n "$passed" ]; then
       snap=$(snapshot) || die "git could not snapshot the working tree. Check that user.name and user.email are set."
     fi
     if [ -n "$passed" ] && [ "$pbase" = "$base" ] && [ "$pparent" = "$parent" ] &&
        [ -n "$ppass" ] && [ "$(cat "$S.last/pass" 2>/dev/null)" = "$ppass" ] &&
-       [ -f "$S.last/base-arg" ] && [ "$(cat "$S.last/base-arg")" = "$given" ] &&
+       [ -z "$given" ] && [ -f "$S.last/base-arg" ] && [ -z "$(cat "$S.last/base-arg")" ] &&
        git cat-file -e "$(cat "$S.last/snap" 2>/dev/null)^{commit}" 2>/dev/null &&
        [ "$(git rev-parse "$snap^{tree}")" != "$passed" ]; then
       [ -z "$reviewers" ] || [ "$reviewers" = "$(cat "$S.last/reviewers" 2>/dev/null)" ] ||
