@@ -577,6 +577,9 @@ t "which was never sent"                not has "$STUB/codex.prompt" "Make it co
 echo reviewers-edit >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "an edit after a pass"; stubs
 REVIEWERS="" t "a pass is not carried on when the project's reviewers are not the ones it had: exit 3" rc_is 3 review
 t "and the reviewer left out is sent nothing" not test -e "$STUB/agy.prompt"
+REVIEWERS="gemini" t "nor by other reviewers named on the command, task or not: exit 3" rc_is 3 review --task "$T/task"
+t "which says to start over with --restart" has "$T/review.out" "start over with --restart --task <file> --reviewers 'gemini'"
+t "and asks nobody"                     not test -e "$STUB/agy.prompt" -o -e "$STUB/codex.prompt"
 echo other-edit >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "another edit"
 echo other-pass > "$PROJ/.git/baseline-review.last/pass"; stubs
 t "a closed review that is not the record of the pass on file is not carried on: exit 3" rc_is 3 review

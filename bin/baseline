@@ -740,7 +740,10 @@ cmd_review() {
        [ -n "$ppass" ] && [ "$(cat "$S.last/pass" 2>/dev/null)" = "$ppass" ] &&
        [ -z "$given" ] && [ -f "$S.last/base-arg" ] && [ -z "$(cat "$S.last/base-arg")" ] &&
        git cat-file -e "$(cat "$S.last/snap" 2>/dev/null)^{commit}" 2>/dev/null &&
-       [ "$(git rev-parse "$snap^{tree}")" != "$passed" ] && [ "$names" = "$(cat "$S.last/reviewers" 2>/dev/null)" ]; then
+       [ "$(git rev-parse "$snap^{tree}")" != "$passed" ]; then
+      # Other reviewers than the pass had are a new review, which only --restart starts.
+      [ "$names" = "$(cat "$S.last/reviewers" 2>/dev/null)" ] ||
+        die "the review that passed '$branch' was by: $(cat "$S.last/reviewers" 2>/dev/null), and this one would be by: $names. To have them review, start over with --restart --task <file>$([ -z "$reviewers" ] || printf " --reviewers '%s'" "$(printf '%s' "$reviewers" | tr ' ' ',')")"
       # A copy, marked until its round reaches the reviewers, so that any stop before then
       # leaves the review that passed as it was.
       rm -rf "$S.next" && cp -R "$S.last" "$S.next" && : > "$S.next/carried" && : > "$S.next/carried-on" && mv "$S.next" "$S" ||
@@ -748,7 +751,7 @@ cmd_review() {
       followup=$(cat "$S/round")
     else
       [ -z "$disputes" ] || die "there is no review in progress to dispute"
-      [ -n "$task" ] || die "the first round needs --task <file>: what was asked and what done means. '$branch' passed a review that cannot carry on here: it compared against another base or was given --base, it had other reviewers, the files are what it passed, or its record is not in this worktree."
+      [ -n "$task" ] || die "the first round needs --task <file>: what was asked and what done means. '$branch' passed a review that cannot carry on here: it compared against another base or was given --base, the files are what it passed, or its record is not in this worktree."
       mkdir -p "$S" || die "cannot create $S"
       printf '%s\n' "$branch" > "$S/branch"; printf '%s\n' "$base" > "$S/base"; echo 0 > "$S/round"; echo '[]' > "$S/ledger.json"
       printf '%s\n' "$parent" > "$S/parent"; printf '%s\n' "$names" > "$S/reviewers"; printf '%s\n' "$FROM" > "$S/from"
