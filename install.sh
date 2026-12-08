@@ -83,7 +83,7 @@ ours() {
 
 # Whether Pi gets the baseline: "on", "absent" (no agent directory), or "shared" when Pi's
 # directory or its skills directory is, holds, or lies inside ~/.claude or ~/.claude/skills. A link
-# there would then be both Claude's and Pi's, so Pi is left out and the install says so.
+# there could then be Claude's, Pi's or the owner's, so the installer changes nothing at all.
 pi_state() {
   local c p
   [ -d "$PI" ] || { echo absent; return; }
@@ -257,7 +257,7 @@ check() {
 $(wanted)
 EOF
   if [ "$PI_STATE" = shared ]; then
-    echo "note     Pi left out: its directory and ~/.claude overlap, so the baseline is set up for Claude only"
+    echo "MISSING  a place of Pi's own: $OVERLAP"; bad=1
   elif [ "$PI_STATE" = on ] && other=$(pi_other_instructions); then
     echo "MISSING  the baseline's rules in Pi: Pi reads $(short "$other") as its instructions instead"; bad=1
   fi
@@ -279,6 +279,11 @@ EOF
 }
 
 PI_STATE=$(pi_state)
+OVERLAP="Pi's directory $(short "$PI") and ~/.claude overlap, through the directories themselves or their skills/, so a link there could be Claude's, Pi's or yours. Give Pi a directory of its own (PI_CODING_AGENT_DIR) or make the two skills/ separate, then re-run."
+if [ "$PI_STATE" = shared ] && [ "$MODE" != check ]; then
+  problem "nothing was changed. $OVERLAP"
+  exit 1
+fi
 case "$MODE" in
   check) check; exit $? ;;
   uninstall)
@@ -299,7 +304,6 @@ case "$MODE" in
   install)
     prune 1
     link_all
-    [ "$PI_STATE" != shared ] || say "note     Pi left out: its directory and ~/.claude overlap, so the baseline is set up for Claude only"
     # The hook and the no-prompt entries run whatever is at ~/.claude/baseline, so they are written
     # only when that is this clone.
     if [ "$CLAUDE/baseline" -ef "$ROOT" ]; then settings 1
