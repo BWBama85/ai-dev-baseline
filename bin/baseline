@@ -429,15 +429,19 @@ snapshot() {
 # its lines added and removed, and why. One that $2 no longer has is laid out at its path under the
 # directory $4, made when the first one is, from where a reviewer can read what was deleted.
 patch_of() {
-  local from=$1 to=$2 list=$3 old=$4 marks="$W/_git/info/attributes" rec p q name why i=0 adds=() dels=() paths=() gen=()
+  local from=$1 to=$2 list=$3 old=$4 marks="$W/_git/info/attributes" rec p q name why ren=-M i=0 adds=() dels=() paths=() gen=() stat=()
   : > "$marks" && : > "$list" || return 1
-  snapgit diff --ignore-submodules=none --numstat --no-renames -z "$from" "$to" -- > "$list.num" ||
-    { rm -f "$list.num"; return 1; }
+  snapgit diff --ignore-submodules=none --numstat --no-renames -z "$from" "$to" -- > "$list.num" &&
+    snapgit diff --ignore-submodules=none --name-status --no-renames -z "$from" "$to" -- > "$list.stat" ||
+    { rm -f "$list.num" "$list.stat"; return 1; }
   while IFS= read -r -d '' rec; do
     adds+=("${rec%%$'\t'*}"); rec=${rec#*$'\t'}
     dels+=("${rec%%$'\t'*}"); paths+=("${rec#*$'\t'}")
   done < "$list.num"
-  rm -f "$list.num"
+  # The same paths in the same order, each with its status: D where $2 no longer has it.
+  while IFS= read -r -d '' rec && IFS= read -r -d '' p; do stat+=("$rec"); done < "$list.stat"
+  rm -f "$list.num" "$list.stat"
+  [ "${#stat[@]}" -eq "${#paths[@]}" ] || return 1
   if [ "${#paths[@]}" -gt 0 ]; then
     printf '%s\0' "${paths[@]}" | snapgit check-attr -z --stdin linguist-generated > "$list.attr" ||
       { rm -f "$list.attr"; return 1; }
@@ -462,7 +466,7 @@ patch_of() {
       printf '"/%s" -diff\n' "$q" >> "$marks" || return 1
       if [ "${adds[$i]}" = - ]; then rec="binary, $why"; else rec="+${adds[$i]} -${dels[$i]}, $why"; fi
       [ "$rec" != "binary, binary" ] || rec=binary
-      if [ ! -f "$VIEW/$p" ] && [ ! -L "$VIEW/$p" ]; then
+      if [ "${stat[$i]}" = D ]; then
         rec="$rec, deleted"
         case "$p" in */*) q=${p%/*} ;; *) q=. ;; esac
         { [ -d "$old" ] || mkdir "$old"; } && mkdir -p "$old/$q" && git cat-file blob "$from:$p" > "$old/$p" 2>/dev/null ||
@@ -472,10 +476,28 @@ patch_of() {
     fi
     i=$((i + 1))
   done
+  # A rename that pairs a file left out with one that is not would show as one binary difference,
+  # and hide the second: where there is one, the patch is built without rename detection.
+  snapgit diff -M --numstat -z "$from" "$to" -- . ':(exclude,glob)**/.gitattributes' > "$list.num" || { rm -f "$list.num"; return 1; }
+  while IFS= read -r -d '' rec; do
+    # A rename's record has no path of its own: its old and new paths follow it.
+    [ -z "${rec#*$'\t'*$'\t'}" ] || continue
+    IFS= read -r -d '' p && IFS= read -r -d '' q && printf '%s\0%s\0' "$p" "$q"
+  done < "$list.num" > "$list.pairs"
+  rm -f "$list.num"
+  if [ -s "$list.pairs" ]; then
+    snapgit check-attr -z --stdin diff < "$list.pairs" > "$list.attr" || { rm -f "$list.pairs" "$list.attr"; return 1; }
+    while IFS= read -r -d '' p && IFS= read -r -d '' p && IFS= read -r -d '' rec &&
+          IFS= read -r -d '' p && IFS= read -r -d '' p && IFS= read -r -d '' q; do
+      case "$rec/$q" in unset/unset) ;; unset/*|*/unset) ren=--no-renames; break ;; esac
+    done < "$list.attr"
+    rm -f "$list.attr"
+  fi
+  rm -f "$list.pairs"
   # Every file left out now shows as "Binary files ... differ", and so does no other: that section
-  # is dropped. The .gitattributes files come last, each as text and with no rename detection, so
-  # that no mark comes into force unseen.
-  snapgit diff --no-color --no-ext-diff --submodule=short --ignore-submodules=none "$from" "$to" -- . ':(exclude,glob)**/.gitattributes' > "$list.patch" ||
+  # is dropped. The .gitattributes files come last, as they are written (text, no converter, no
+  # rename detection), so that no mark comes into force unseen.
+  snapgit diff "$ren" --no-color --no-ext-diff --submodule=short --ignore-submodules=none "$from" "$to" -- . ':(exclude,glob)**/.gitattributes' > "$list.patch" ||
     { rm -f "$list.patch"; return 1; }
   awk 'function flush() { if (!bin) printf "%s", buf; buf = ""; bin = 0 }
        /^diff --git / { flush() }
@@ -483,7 +505,7 @@ patch_of() {
        { buf = buf $0 "\n" }
        END { flush() }' "$list.patch" || { rm -f "$list.patch"; return 1; }
   rm -f "$list.patch"
-  snapgit diff --no-color --no-ext-diff --text --no-renames "$from" "$to" -- ':(glob)**/.gitattributes'
+  snapgit diff --no-color --no-ext-diff --text --no-textconv --no-renames "$from" "$to" -- ':(glob)**/.gitattributes'
 }
 
 # Git on the reviewed snapshot alone: a repository of the round's own that borrows this one's
