@@ -907,6 +907,19 @@ echo '{}' > "$PROJ/data.wide"; git -C "$PROJ" add .gitattributes data.wide
 t "an external diff tool that makes one line into 1,500 is counted as it is sent: exit 3" rc_is 3 review --task "$T/task"
 git -C "$PROJ" config --unset diff.widen.command
 
+fresh; printf '#!/bin/sh\necho 0a1,1500\nsed "s/^/> /" "$5"\n' > "$T/normal"; chmod +x "$T/normal"
+printf '*.norm diff=normal\n' > "$PROJ/.gitattributes"; git -C "$PROJ" config diff.normal.command "$T/normal"
+lines "$PROJ/data.norm" 1500 norm; git -C "$PROJ" add .gitattributes data.norm
+t "an external diff tool that does not print a unified diff is counted by its lines: exit 3" rc_is 3 review --task "$T/task"
+git -C "$PROJ" config --unset diff.normal.command
+
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
+n=0; while [ "$n" -lt 501 ]; do echo "# template rule $n"; n=$((n + 1)); done > "$PROJ/attributes.template"
+git -C "$PROJ" add attributes.template; git -C "$PROJ" commit -q -m "a template"; git -C "$PROJ" mv attributes.template .gitattributes
+t "a template moved unchanged into place as .gitattributes: exit 0" review --task "$T/task" --base HEAD
+t "counts as a move too"                not has "$T/review.out" "larger than a layer should be"
+git -C "$PROJ" reset -q --hard HEAD~1; git -C "$PROJ" clean -q -f -d
+
 fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
 mkdir -p "$PROJ/olda"; n=0; while [ "$n" -lt 501 ]; do echo "# rule $n"; n=$((n + 1)); done > "$PROJ/olda/.gitattributes"
 git -C "$PROJ" add olda; git -C "$PROJ" commit -q -m "rules"; mkdir -p "$PROJ/newa"; git -C "$PROJ" mv olda/.gitattributes newa/.gitattributes

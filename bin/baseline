@@ -526,10 +526,9 @@ patch_of() {
       [ "${#dropped[@]}" -eq 0 ] || printf '%s\0' "${dropped[@]}" | xargs -0 -s 65536 git -c attr.tree="$to" diff --ignore-submodules=none --no-renames --diff-filter=D "$from" "$to" -- || return 1 ;;
   esac
   # How large the change is, for the size a review takes: the lines added and removed into $3.size,
-  # and each file's share into $3.top. It is counted on a diff made as the patch is, but between
-  # the two trees with every file left out taken away from both, which git can always build, so
-  # that renames are found across the whole change; renames are found whatever the project's
-  # settings say, and colour and prefixes are fixed so that the lines can be read.
+  # and each file's share into $3.top. It is counted between the two trees with every file left
+  # out taken away from both, which git can always build, so that renames are found across the
+  # whole change, whatever the project's settings say.
   for rec in "$from" "$to"; do
     rm -f "$list.idx"
     GIT_INDEX_FILE="$list.idx" git read-tree "$rec" &&
@@ -542,9 +541,23 @@ patch_of() {
     "git version 2."[0-9]|"git version 2."[0-9][!0-9]*|"git version 2."[1-3][0-9]*|"git version 2.4"[01]*) rec=vgit ;;
     *) rec="git -c attr.tree=$to" ;;
   esac
-  { $rec diff --ignore-submodules=none -M --no-color --src-prefix=a/ --dst-prefix=b/ "$cb" "$ct" -- . ':(exclude,glob)**/.gitattributes' &&
-    git diff --no-ext-diff --text --no-textconv -M --no-color --src-prefix=a/ --dst-prefix=b/ "$from" "$to" -- ':(glob)**/.gitattributes'; } > "$list.count" ||
-    { rm -f "$list.count"; return 1; }
+  # Two counts, and the larger is the size: the lines git counts as changed, and the lines of the
+  # diff as the patch shows it (a converter or an external tool can show many more). Both are one
+  # diff over every file sent, .gitattributes included, read as text.
+  $rec diff --ignore-submodules=none -M --text --no-color --src-prefix=a/ --dst-prefix=b/ "$cb" "$ct" -- > "$list.count" &&
+    git diff --ignore-submodules=none -M --text --numstat -z "$cb" "$ct" -- > "$list.num" ||
+    { rm -f "$list.count" "$list.num"; return 1; }
+  while IFS= read -r -d '' rec; do
+    p=${rec#*$'\t'*$'\t'}
+    # A moved file's record has no path of its own: its old and new paths follow it.
+    [ -n "$p" ] || { IFS= read -r -d '' p && IFS= read -r -d '' p; } || return 1
+    q=${rec%%$'\t'*}; rec=${rec#*$'\t'}; rec=${rec%%$'\t'*}
+    case "$q$rec" in *[!0-9]*) q=0 rec=0 ;; esac
+    # One line per file: the name as a patch header would spell it, with no newline in it.
+    case "$p" in *$'\n'*) p=${p//$'\n'/\\n} ;; esac
+    printf '%s  %s\n' "$((q + rec))" "$p"
+  done < "$list.num" > "$list.ntop" || { rm -f "$list.count" "$list.num" "$list.ntop"; return 1; }
+  rm -f "$list.num"
   awk -v top="$list.top" '
     function flush() { if (n) { total += n; print n "  " name > top }; n = 0; name = "" }
     function strip(x) { if (x ~ /^"/) x = substr(x, 2, length(x) - 2); sub(/^[ab]\//, "", x); return x }
@@ -553,8 +566,10 @@ patch_of() {
     !hunk && /^\+\+\+ / { if (substr($0, 5) != "/dev/null") name = strip(substr($0, 5)) }
     /^@@/ { hunk = 1; next }
     hunk && /^[-+]/ { n++ }
-    END { flush(); print total + 0 }' "$list.count" > "$list.size" || { rm -f "$list.count"; return 1; }
+    END { flush(); print total + 0 }' "$list.count" > "$list.size" || { rm -f "$list.count" "$list.ntop"; return 1; }
   rm -f "$list.count"; [ -e "$list.top" ] || : > "$list.top"
+  q=$(awk '{ t += $1 } END { print t + 0 }' "$list.ntop")
+  if [ "$q" -gt "$(cat "$list.size")" ]; then echo "$q" > "$list.size"; mv "$list.ntop" "$list.top"; else rm -f "$list.ntop"; fi
   # The .gitattributes files come last, as they are written (text, no converter or external tool,
   # no rename detection), so that no mark comes into force unseen.
   git diff --no-ext-diff --text --no-textconv --no-renames "$from" "$to" -- ':(glob)**/.gitattributes'
