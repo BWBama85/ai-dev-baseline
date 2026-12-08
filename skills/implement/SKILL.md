@@ -136,8 +136,8 @@ only on `PASS`, and `PASS` is for one exact tree. What you ship is that tree:
 
 `--notes` gives the outcome of each note the pass listed (`/peer-review` step 4), and is left
 out where it listed none. Exit 0 names the commit that is exactly what the reviewers passed.
-Where it names a note with no outcome, or refuses the notes file, correct the file and run it
-again. Anything else means something changed after the pass: commit it and review again, as
+Where it names a note with no outcome, or one fixed in a commit the branch no longer holds, or
+refuses the notes file, correct the file and run it again. Anything else means something changed after the pass: commit it and review again, as
 `/peer-review` step 4 says.
 
 Then ship the layer (step 6, as far as its pull request) and start the next one at step 2.
@@ -163,8 +163,8 @@ again.
   That pushes every layer and opens or updates their pull requests as one stack, each based on
   the layer below. Give a new pull request its title and body with `gh pr edit <number>`.
 - The body says what changed, how it was checked, and the review result: reviewers, rounds, and
-  any finding the majority dropped. Where the pass had notes, a section `## Review notes` holds
-  the lines `baseline approved` printed. Where the layer has an issue it ends with
+  any finding the majority dropped. Where `baseline approved` printed "Review notes" lines, a
+  section `## Review notes` holds all of them. Where the layer has an issue it ends with
   `Closes #<the layer's issue>`.
 - If the project has CI, wait for its result. Red is diagnosed and fixed, and a fix goes back
   through step 5.

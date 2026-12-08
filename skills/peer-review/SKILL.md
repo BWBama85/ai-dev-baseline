@@ -155,7 +155,7 @@ by itself. Give each one outcome:
 
 Write the outcomes to a file, one line per note: `ID: fixed <commit id>`, `ID: filed <issue
 number>` or `ID: left <reason>`, and record them with the `approved --notes` call below. That
-works at any time, during a review as well, and after the branch has moved on: a fix is
+works whenever no review round is running, after the branch has moved on as well: a fix is
 committed, recorded, and then reviewed as below. The notes stay on the branch's record whatever
 becomes of the review (another round, `--restart`, a new base), and `approved` refuses while one
 of them has no outcome.
@@ -170,8 +170,9 @@ Exit 0: the commit it names is exactly what the reviewers passed, and every note
 record has an outcome. It then prints the "Review notes" lines: they go in the pull request's body under that
 heading, or, with no pull request, in the message of a commit of their own at the end
 (`git commit --allow-empty`): its tree is the one that passed, and every commit a note names
-stays on the branch. Where it names a note with no outcome, or refuses the notes file, correct
-the file and run it again: the pass still holds. Any other answer means the
+stays on the branch. Where it names a note with no outcome, or one fixed in a commit the branch
+no longer holds (a rebase rewrites them), or refuses the notes file, correct the file and run it
+again: the pass still holds. Any other answer means the
 content changed after the pass, by a lesson line, a single edit or a staged leftover. Commit it
 and run step 2's call again without `--task`. Where the first round had `--base`, start a new
 review instead, with `--restart`, `--task`, `--base` as it fits now (the base id that `PASS`
