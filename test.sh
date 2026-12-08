@@ -751,9 +751,12 @@ t "and names both its paths"            sh -c 'grep -qF -- "- web/yarn.lock  (+0
 
 fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
 mkdir -p "$PROJ/x"; echo x-content > "$PROJ/x/a.txt"; git -C "$PROJ" add x; git -C "$PROJ" commit -q -m "a directory"
-git -C "$PROJ" rm -q -r x; printf 'bin\0\1' > "$PROJ/x"; git -C "$PROJ" add x
+git -C "$PROJ" rm -q -r x; printf 'bin\0\1' > "$PROJ/x"; printf 'gen-extra\n' > "$PROJ/snap/extra.json"; git -C "$PROJ" add x snap
 t "a binary file where a directory was: exit 0" review --task "$T/task" --base HEAD
 t "still sends the files deleted from that directory" has "$STUB/codex.prompt" "-x-content"
+t "names the binary file"               has "$STUB/codex.prompt" "- x  (binary)"
+t "and still leaves out a generated file changed beside it" not has "$STUB/codex.prompt" "gen-extra"
+t "which is named"                      has "$STUB/codex.prompt" "- snap/extra.json  (+1 -0, generated)"
 
 # 3,000 paths of about 760 bytes: more than the 2 MB a Linux command line holds, and macOS's 1 MB.
 fresh; long=$(printf '%0250d' 0); deep="gen/$long/$long/$long"; mkdir -p "$PROJ/$deep"
@@ -769,6 +772,10 @@ echo sub-source > "$PROJ/sub/s.txt"; git -C "$PROJ" add sub/s.txt
 t "an untracked .gitattributes: exit 0" review --task "$T/task"
 t "marks nothing: the tracked file under it is sent" has "$STUB/codex.prompt" "+sub-source"
 t "and is not named as left out"        not has "$STUB/codex.prompt" "- sub/s.txt"
+OLDGIT="$T/oldgit"; mkdir -p "$OLDGIT"
+printf '#!/bin/sh\n[ "$1" != version ] || { echo "git version 2.41.0"; exit 0; }\nexec "%s" "$@"\n' "$(command -v git)" > "$OLDGIT/git"; chmod +x "$OLDGIT/git"; stubs
+REVIEW_PATH="$OLDGIT:$BIN:$SYS" t "on a git without attr.tree as well: exit 0" review --task "$T/task"
+t "the tracked file under it is sent"   has "$STUB/codex.prompt" "+sub-source"
 fresh; mkdir -p "$PROJ/.git/info"; printf '*.txt linguist-generated\n' > "$PROJ/.git/info/attributes"
 printf '*.txt linguist-generated\n' > "$T/owner-attributes"; git -C "$PROJ" config core.attributesFile "$T/owner-attributes"
 t "a mark in .git/info/attributes or the owner's attributes file: exit 0" review --task "$T/task"
@@ -916,8 +923,6 @@ t "even when git is configured to ignore submodules in diffs" has "$STUB/codex.p
 git -C "$WITHSUB" config diff.submodule diff; stubs
 t "a submodule shown as a diff, as the project asks: exit 0" review --task "$T/task"
 t "has the lines changed inside it sent" has "$STUB/codex.prompt" "+v2"
-t "but not a lockfile's"                not has "$STUB/codex.prompt" "lock-in-sub"
-t "which is named"                      has "$STUB/codex.prompt" "- dep/package-lock.json  (+1 -0, lockfile)"
 git -C "$WITHSUB" config diff.submodule log; mkdir -p "$WITHSUB/d"; echo lock-d > "$WITHSUB/d/yarn.lock"; git -C "$WITHSUB" add d; stubs
 t "a submodule shown as a log, right after a file left out: exit 0" review --task "$T/task"
 t "keeps its summary"                   has "$STUB/codex.prompt" "> two"

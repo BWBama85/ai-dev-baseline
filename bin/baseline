@@ -430,9 +430,10 @@ snapshot() {
 # longer has is laid out at its path under the directory $4, made when the first one is, from where
 # a reviewer can read what was deleted. What is left out is decided on the copy of the reviewed
 # tree, so an untracked .gitattributes decides nothing. The patch is rendered in this repository
-# with all its settings, the reviewed tree's .gitattributes read through attr.tree (git 2.42).
+# with all its settings, the reviewed tree's .gitattributes read through attr.tree (git 2.42). A
+# submodule shown inline is shown whole: its files are another repository's (#722).
 patch_of() {
-  local from=$1 to=$2 list=$3 old=$4 rec p q name why fp i=0 adds=() dels=() paths=() gen=() raw=()
+  local from=$1 to=$2 list=$3 old=$4 rec p q name why fp i=0 adds=() dels=() paths=() gen=() raw=() out=() dropped=()
   : > "$list" && : > "$list.info" || return 1
   vgit diff --ignore-submodules=none --numstat --no-renames -z "$from" "$to" -- > "$list.num" &&
     vgit diff --ignore-submodules=none --raw --no-abbrev --no-renames -z "$from" "$to" -- > "$list.raw" ||
@@ -467,6 +468,7 @@ patch_of() {
       # The file as $2 has it (its new mode and id: mode 0 where it was deleted), for the index below.
       rec=${raw[$i]#* }; q=${rec#* * }
       printf '%s %s\t%s\0' "${rec%% *}" "${q%% *}" "$p" >> "$list.info" || return 1
+      out+=("$p")
       if [ "${adds[$i]}" = - ]; then rec="binary, $why"; else rec="+${adds[$i]} -${dels[$i]}, $why"; fi
       [ "$rec" != "binary, binary" ] || rec=binary
       if [ "${raw[$i]##* }" = D ]; then
@@ -480,35 +482,36 @@ patch_of() {
     i=$((i + 1))
   done
   # The patch compares $2 with $1 as it would be with every file left out already as $2 has it, so
-  # those show no change, in one diff with the project's own settings. That tree must differ from
-  # $1 in the files left out and nothing else: git puts a file where a directory was by dropping
-  # the directory. Where it does, the whole change is sent.
+  # those show no change, in one diff with the project's own settings. Git puts a file where a
+  # directory was by dropping the directory: a path dropped like that is shown on its own after.
   fp=$from
   if [ -s "$list.info" ]; then
     rm -f "$list.idx"
     if GIT_INDEX_FILE="$list.idx" git read-tree "$from" && GIT_INDEX_FILE="$list.idx" git update-index -z --index-info < "$list.info" &&
-       rec=$(GIT_INDEX_FILE="$list.idx" git write-tree) &&
-       [ "$(git diff --ignore-submodules=none --name-only --no-renames -z "$from" "$rec" -- | tr -cd '\000' | wc -c)" -eq "$(tr -cd '\000' < "$list.info" | wc -c)" ]
-    then fp=$rec
-    else : > "$list"; fi 2>/dev/null
-    rm -f "$list.idx"
+       rec=$(GIT_INDEX_FILE="$list.idx" git write-tree) && git diff --ignore-submodules=none --name-only --no-renames -z "$from" "$rec" -- > "$list.fp"
+    then
+      fp=$rec i=0
+      # Both lists are in git's order, and every file left out is in the second.
+      while IFS= read -r -d '' p; do
+        if [ "$i" -lt "${#out[@]}" ] && [ "$p" = "${out[$i]}" ]; then i=$((i + 1)); else dropped+=(":(literal)$p"); fi
+      done < "$list.fp"
+      [ "$i" -eq "${#out[@]}" ] || { fp=$from dropped=(); : > "$list"; }
+    else
+      : > "$list"
+    fi 2>/dev/null
+    rm -f "$list.idx" "$list.fp"
   fi
   rm -f "$list.info"
-  # A lockfile inside a submodule that the project shows as a diff is left out too, by its name.
-  git -c attr.tree="$to" diff --ignore-submodules=none "$fp" "$to" -- . ':(exclude,glob)**/.gitattributes' > "$list.patch" || { rm -f "$list.patch"; return 1; }
-  awk -v out="$list" '
-    function flush() { if (lock) printf "%s  (+%d -%d, lockfile)\n", path, a, d >> out; else printf "%s", buf
-                       buf = ""; lock = 0; a = 0; d = 0 }
-    /^diff --git / || /^Submodule / { flush(); head = /^diff --git / }
-    head && /^(---|\+\+\+) / { p = substr($0, 5)
-      if (p != "/dev/null") { gsub(/^"|"$/, "", p); sub(/^[ab]\//, "", p); path = p; n = p; sub(/.*\//, "", n)
-        if (n ~ /^(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|composer\.lock|Cargo\.lock|Gemfile\.lock|poetry\.lock|uv\.lock|go\.sum)$/) lock = 1 } }
-    head && /^@@/ { head = 0 }
-    !head && /^\+/ { a++ }
-    !head && /^-/ { d++ }
-    { buf = buf $0 "\n" }
-    END { flush() }' "$list.patch" || { rm -f "$list.patch"; return 1; }
-  rm -f "$list.patch"
+  # A git older than 2.42 has no attr.tree: it renders from inside the copy, which reads the same
+  # attributes and cannot show the inside of a submodule.
+  case "$(git version)" in
+    "git version 2."[0-9]|"git version 2."[0-9][!0-9]*|"git version 2."[1-3][0-9]*|"git version 2.4"[01]*)
+      vgit diff --ignore-submodules=none "$fp" "$to" -- . ':(exclude,glob)**/.gitattributes' || return 1
+      [ "${#dropped[@]}" -eq 0 ] || vgit diff --ignore-submodules=none --no-renames "$from" "$to" -- "${dropped[@]}" || return 1 ;;
+    *)
+      git -c attr.tree="$to" diff --ignore-submodules=none "$fp" "$to" -- . ':(exclude,glob)**/.gitattributes' || return 1
+      [ "${#dropped[@]}" -eq 0 ] || git -c attr.tree="$to" diff --ignore-submodules=none --no-renames "$from" "$to" -- "${dropped[@]}" || return 1 ;;
+  esac
   # The .gitattributes files come last, as they are written (text, no converter or external tool,
   # no rename detection), so that no mark comes into force unseen.
   git diff --no-ext-diff --text --no-textconv --no-renames "$from" "$to" -- ':(glob)**/.gitattributes'
