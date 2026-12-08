@@ -823,7 +823,7 @@ cmd_review() {
     printf '\nToday is %s.\n\n## Task\n\n' "$(date +%Y-%m-%d)"
     cat "$S/task.md"
     if [ "$retask" -eq 1 ]; then
-      printf '\n### The task changed since your last round\n\nThe author edited the task above. Lines removed start with -, lines added with +. Review against the task as it now reads, and report a finding where the edit drops something the original request asked for.\n\n----- BEGIN TASK CHANGE -----\n'
+      printf '\n### The task changed since your last round\n\nThe author edited the task above. Lines removed start with -, lines added with +. Judge the change against the lines the edit added or changed, and report a finding where the edit drops something the original request asked for.\n\n----- BEGIN TASK CHANGE -----\n'
       diff -U0 "$S/task.seen" "$S/task.md" | sed -e '1,2d' -e '/^@@/d'
       printf -- '----- END TASK CHANGE -----\n'
     fi
@@ -844,7 +844,7 @@ cmd_review() {
       fi
     else
       printf '\n## Round %s: only what changed since the last round\n\nThe whole change was open to review in round 1. In this round you may report only:\n\n- a finding listed below as fixed that is not in fact fixed;\n- a defect in what changed since the last round, or one that it causes elsewhere, such as in code that calls what it changed.\n' "$round"
-      [ "$retask" -eq 0 ] || printf -- '- since the task changed (above): a way the change falls short of the task as it now reads, or something the edit dropped from the original request.\n'
+      [ "$retask" -eq 0 ] || printf -- '- since the task changed (above): a way the change falls short of a line the edit added or changed, or something the edit dropped from the original request. A requirement the edit did not touch was open before.\n'
       printf '\nReport nothing else: the rest of the change was open to you before. A copy of every tracked file, as it is now, is in %s: read whatever you need there to judge what changed.\n' "$VIEW"
       jq -r --argjson round "$round" '
         def line: "- \(.id)  `\(.file):\(.line)`  \(.problem)";
