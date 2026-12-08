@@ -26,9 +26,10 @@ Pi sessions get the baseline too: its rules, its lessons and its five skills.
 
 - The installer takes back only the links it makes, each known by its name and exact target,
   retired skills included, and the links baseline v3 made at v3's own paths. Before, it removed
-  any link into its clone under `~/.claude`, `~/.codex` and `~/.gemini`. A link of yours into the
-  clone is now left alone wherever it is, and one at a path the installer wants is reported
-  instead of replaced.
+  any link into its clone under `~/.claude`, `~/.codex` and `~/.gemini`. Any other link into the
+  clone is now left alone, and one at a path the installer wants is reported instead of
+  replaced. A link at one of the installer's names that holds exactly the target it writes there
+  is the installer's, whoever made it.
 
 ### Fixed
 
