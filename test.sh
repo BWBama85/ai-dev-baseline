@@ -181,6 +181,12 @@ ln -s "$CLONE/skills/peer-review" "$PIDIR/skills/review"
 ln -s "$CLONE/skills/retired" "$PIDIR/skills/retired"
 t "install takes back a skill link of its own that no release has any more" sh -c '"$1/install.sh" && ! test -L "$2/skills/retired"' _ "$CLONE" "$PIDIR"
 t "and keeps a link of the owner's into this clone under another name" test -L "$PIDIR/skills/review"
+rm "$PIDIR/APPEND_SYSTEM.md"
+ln -s "$CLONE/rules/baseline.md" "$PIDIR/APPEND_SYSTEM.md"
+t "install reports a link of the owner's into this clone at a path it wants in Pi's directory" rc_is 1 "$CLONE/install.sh"
+t "and leaves it pointing where the owner pointed it" test "$(readlink "$PIDIR/APPEND_SYSTEM.md")" = "$CLONE/rules/baseline.md"
+rm "$PIDIR/APPEND_SYSTEM.md"
+t "install recovers once that is moved too" "$CLONE/install.sh"
 mkdir -p "$HOME/other pi"
 # shellcheck disable=SC2088  # Pi expands a leading tilde in this variable itself
 PI_CODING_AGENT_DIR="~/other pi" "$CLONE/install.sh" > /dev/null 2>&1

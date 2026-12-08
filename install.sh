@@ -137,7 +137,9 @@ link_all() {
       continue
     elif [ "$link" -ef "$target" ] && [ -L "$link" ]; then
       continue
-    elif [ -L "$link" ] && ours "$link"; then
+    # A link into this clone under ~/.claude was made by this install or by v3. Pi's directory is
+    # the owner's: a link there that is not already right is reported like any other entry.
+    elif [ -L "$link" ] && ours "$link" && [ "${link#"$PI"/}" = "$link" ]; then
       rm -f "$link"
     elif [ -e "$link" ] || [ -L "$link" ]; then
       echo "PROBLEM  $(short "$link") exists and is not this install's. Left alone; move it aside and re-run." >&2
