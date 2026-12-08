@@ -99,20 +99,28 @@ made() {
   [ -L "$1" ] && [ "$(readlink "$1")" = "$t" ]
 }
 
-# True when the link $1 is one baseline v3 made: in a directory v3 wrote to, and named like what it
-# points to in the tree v3 kept in this clone (agents/, scripts/), which v4 does not have.
+# True when the link $1 is one baseline v3 made. v3 kept its files in agents/<agent>/ and scripts/,
+# which v4 does not have, and linked each one into that agent's directory at the same relative path
+# (its own files also under ai-dev-baseline/, Gemini's under config/).
 v3_link() {
-  local t rest=""
-  case "$1" in "$CLAUDE"/*|"$HOME/.codex"/*|"$HOME/.gemini"/*) ;; *) return 1 ;; esac
+  local a rel t rest=""
+  case "$1" in
+    "$CLAUDE"/*) a=claude rel=${1#"$CLAUDE"/} ;;
+    "$HOME/.codex"/*) a=codex rel=${1#"$HOME/.codex"/} ;;
+    "$HOME/.gemini"/*) a=gemini rel=${1#"$HOME/.gemini"/} ;;
+    *) return 1 ;;
+  esac
   [ -L "$1" ] || return 1
   t=$(readlink "$1") || return 1
   case "$t" in /*) ;; *) t="$(dirname "$1")/$t" ;; esac
   while [ ! -d "$t" ] && [ "$t" != "/" ]; do rest="/${t##*/}$rest"; t=$(dirname "$t"); done
-  t=$(cd "$t" 2>/dev/null && pwd -P) || return 1
-  t=$t$rest
-  [ "${1##*/}" = "${t##*/}" ] || return 1
-  case "$t/" in "$ROOT/agents/"*|"$ROOT/scripts/"*) return 0 ;; esac
-  return 1
+  t=$(cd "$t" 2>/dev/null && pwd -P)$rest || return 1
+  case "$t" in
+    "$ROOT/agents/$a/"*) t=${t#"$ROOT/agents/$a/"} ;;
+    "$ROOT/scripts/"*) t=${t#"$ROOT/"} ;;
+    *) return 1 ;;
+  esac
+  [ "$rel" = "$t" ] || [ "$rel" = "ai-dev-baseline/$t" ] || [ "$rel" = "config/$t" ]
 }
 
 # Pi reads one instructions file from its directory: the first of these names it finds. Prints
