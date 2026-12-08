@@ -75,7 +75,7 @@ Do not describe the solution. The reviewers judge the change against this text.
   layers under it.
 - **A branch that already exists and is too large** (the review refused it): first commit
   everything the review covered, uncommitted edits included, so that the old branch holds all of
-  it. File the layers the same way, then build them as a stack on what the refused change was
+  it; where those edits sit on the default branch, create a branch for them before committing. File the layers the same way, then build them as a stack on what the refused change was
   reviewed against (the default branch, or the layer below it in an existing stack), bottom
   first, taking each layer's part of the work from the old branch (`git checkout <old branch> --
   <paths>`, or the commits that belong to it), and leave the old branch as it is until the stack

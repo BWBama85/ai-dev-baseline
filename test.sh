@@ -874,9 +874,26 @@ t "nor does the round say it is large"  not has "$T/review.out" "larger than a l
 
 fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
 lines "$PROJ/moved.txt" 1500 moved; git -C "$PROJ" add moved.txt; git -C "$PROJ" commit -q -m "a big file"
-git -C "$PROJ" mv moved.txt lib-moved.txt
-t "a moved file counts as a move: exit 0" review --task "$T/task" --base HEAD
+git -C "$PROJ" mv moved.txt lib-moved.txt; git -C "$PROJ" config diff.renames false
+t "a moved file counts as a move, even where the project turns rename detection off: exit 0" review --task "$T/task" --base HEAD
+git -C "$PROJ" config --unset diff.renames
 git -C "$PROJ" reset -q --hard HEAD~1; git -C "$PROJ" clean -q -f -d
+
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
+mkdir -p "$PROJ/src"; lines "$PROJ/src/table.txt" 1500 table; git -C "$PROJ" add src; git -C "$PROJ" commit -q -m "a table"
+git -C "$PROJ" mv src/table.txt table.txt; rmdir "$PROJ/src"; printf 'src linguist-generated\n' > "$PROJ/.gitattributes"; echo generated > "$PROJ/src"
+git -C "$PROJ" add .gitattributes src
+t "a move out of a directory a generated file took over counts as a move: exit 0" review --task "$T/task" --base HEAD
+git -C "$PROJ" reset -q --hard HEAD~1; git -C "$PROJ" clean -q -f -d
+
+fresh; git -C "$PROJ" config color.diff always; lines "$PROJ/big.txt" 1001 hand; git -C "$PROJ" add big.txt
+t "a change over the size is refused with the project's diff in colour: exit 3" rc_is 3 review --task "$T/task"
+git -C "$PROJ" config --unset color.diff
+
+fresh; git -C "$PROJ" config diff.noprefix true; mkdir -p "$PROJ/a"; lines "$PROJ/a/schema.sql" 1001 sql; git -C "$PROJ" add a
+t "a change over the size with the project's prefixes off: exit 3" rc_is 3 review --task "$T/task"
+t "names the file by its whole path"    has "$T/review.out" "  1001  a/schema.sql"
+git -C "$PROJ" config --unset diff.noprefix
 
 fresh; finding "counts wrong" > "$STUB/codex.reply"
 t "a small change with a finding: exit 1" rc_is 1 review --task "$T/task"
