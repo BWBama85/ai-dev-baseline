@@ -191,6 +191,15 @@ ln -s "$CLONE/skills/peer-review" "$PIDIR/skills/review"
 ln -s "$CLONE/skills/retired" "$PIDIR/skills/retired"
 t "install takes back a skill link of its own that no release has any more" sh -c '"$1/install.sh" && ! test -L "$2/skills/retired"' _ "$CLONE" "$PIDIR"
 t "and keeps a link of the owner's into this clone under another name" test -L "$PIDIR/skills/review"
+ln -s "$CLONE/skills/gone" "$PIDIR/skills/alias-of-gone"
+t "and one of the owner's to something the clone no longer has" sh -c '"$1/install.sh" && test -L "$2/skills/alias-of-gone"' _ "$CLONE" "$PIDIR"
+ln -s "$CLONE/skills/plan" "$T/dotfiles-plan"
+rm "$PIDIR/skills/plan"
+ln -s "$T/dotfiles-plan" "$PIDIR/skills/plan"
+t "install reports a link at a skill's name that reaches it through one of the owner's" rc_is 1 "$CLONE/install.sh"
+t "and uninstall leaves that link as it was" sh -c '"$1/uninstall.sh"; test "$(readlink "$2/skills/plan")" = "$3"' _ "$CLONE" "$PIDIR" "$T/dotfiles-plan"
+rm "$PIDIR/skills/plan"
+t "install is whole again once it is moved" "$CLONE/install.sh"
 # Which of these directories are links to one another does not change whose a link is.
 mv "$HOME/.claude/skills" "$T/claude-skills-aside"
 ln -s "$PIDIR/skills" "$HOME/.claude/skills"
@@ -229,8 +238,8 @@ mkdir -p "$HOME/other pi"
 # shellcheck disable=SC2088  # Pi expands a leading tilde in this variable itself
 PI_CODING_AGENT_DIR="~/other pi" "$CLONE/install.sh" > /dev/null 2>&1
 t "a moved agent directory is found the way Pi finds it, tilde included" test "$HOME/other pi/skills/adopt" -ef "$CLONE/skills/adopt"
-PI_CODING_AGENT_DIR="$HOME/other pi" "$CLONE/uninstall.sh" > /dev/null 2>&1
-t "and uninstall finds its links there" not test -e "$HOME/other pi/skills/adopt"
+PI_CODING_AGENT_DIR="$HOME/other pi/" "$CLONE/uninstall.sh" > /dev/null 2>&1
+t "and uninstall finds its links there, given with a trailing slash" sh -c '! test -e "$1/skills/adopt" && ! test -e "$1/AGENTS.md" && ! test -e "$1/APPEND_SYSTEM.md"' _ "$HOME/other pi"
 rm -r "$HOME/other pi"
 rm -f "$HOME/.claude/skills/adopt"
 ln -s "$CLONE/agents/claude/skills/adopt" "$HOME/.claude/skills/adopt"
@@ -1505,7 +1514,7 @@ t "uninstall keeps the owner's hook"   test "$(jq -r '.hooks.Stop[0].hooks[0].co
 t "uninstall keeps the owner's skill"  has "$HOME/.claude/skills/mine/SKILL.md" mine
 t "uninstall removes Pi's links"       sh -c '! test -e "$1/AGENTS.md" && ! test -e "$1/APPEND_SYSTEM.md" && ! test -e "$1/skills/adopt"' _ "$PIDIR"
 t "and keeps Pi's own settings"        has "$PIDIR/settings.json" theirs
-t "and the owner's link under another name" test -L "$PIDIR/skills/review"
+t "and the owner's link under another name" sh -c 'test -L "$1/review" && test -L "$1/alias-of-gone"' _ "$PIDIR/skills"
 t "--check fails after uninstall"      rc_is 1 "$CLONE/install.sh" --check
 
 # --- ~/.claude that is itself a symlink -------------------------------------------------------

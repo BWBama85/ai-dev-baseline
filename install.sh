@@ -7,14 +7,13 @@
 #   --quiet                   Print problems only.
 #
 # It owns three things and nothing else:
-#   - symlinks under ~/.claude, ~/.codex, ~/.gemini and Pi's agent directory that it makes, and those
-#     that point into this clone at something it no longer has (left by an earlier release);
+#   - the symlinks into this clone it makes under ~/.claude and Pi's agent directory, each known by
+#     its name and exact target, and those baseline v3 made there and under ~/.codex and ~/.gemini;
 #   - hook entries in ~/.claude/settings.json that run a script it installed;
 #   - the entries in that file that let `baseline ready|review|approved|pr|answer|doctor` run outside the Bash sandbox
 #     without a permission prompt (the reviewers' CLIs cannot start inside the sandbox).
 # Anything else at a path it wants is reported and left alone, a link of the owner's into this clone
-# included. Links left by baseline v3 point at files this clone no longer has, so the same rule
-# removes them.
+# included.
 #
 # Runs on bash 3.2 and later.
 
@@ -30,6 +29,7 @@ HOOK_CMD='"$HOME/.claude/baseline/hooks/session-start.sh"'
 # installed, which is where that directory exists.
 PI=${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}
 case "$PI" in \~|\~/*) PI="$HOME${PI#\~}" ;; esac
+PI=${PI%"${PI##*[!/]}"}   # without trailing slashes, so the names below are the ones find prints
 MODE=install
 QUIET=0
 PROBLEMS=0
@@ -83,16 +83,31 @@ ours() {
   return 1
 }
 
-# True when the link $1 points into this clone at something it no longer has: left by an earlier
-# release, v3's files or a skill since retired.
-stale() { ours "$1" && [ ! -e "$1" ]; }
-
-# True when the link $1 is one the install makes: at its name, and pointing at its target.
+# True when the link $1 is one an install writes, by this release or an earlier one: at one of its
+# names, holding exactly the target it writes there. A skill's link keeps that shape after the
+# skill is retired. Any other link is the owner's, whatever it points to.
 made() {
-  local target link
-  while IFS="$(printf '\t')" read -r target link; do
-    [ "$link" = "$1" ] && [ -L "$1" ] && [ "$1" -ef "$target" ] && return 0
-  done < <(wanted)
+  local t
+  case "$1" in
+    "$CLAUDE/baseline") t=$ROOT ;;
+    "$CLAUDE/rules/baseline.md"|"$PI/AGENTS.md") t=$ROOT/rules/baseline.md ;;
+    "$CLAUDE/rules/baseline-lessons.md"|"$PI/APPEND_SYSTEM.md") t=$ROOT/rules/lessons.md ;;
+    "$CLAUDE/skills/"*|"$PI/skills/"*) t=$ROOT/skills/${1##*/} ;;
+    *) return 1 ;;
+  esac
+  [ -L "$1" ] && [ "$(readlink "$1")" = "$t" ]
+}
+
+# True when the link $1 points into the tree baseline v3 kept in this clone (agents/, scripts/),
+# which v4 does not have. v3 made those links.
+v3_link() {
+  local t rest=""
+  [ -L "$1" ] || return 1
+  t=$(readlink "$1") || return 1
+  case "$t" in /*) ;; *) t="$(dirname "$1")/$t" ;; esac
+  while [ ! -d "$t" ] && [ "$t" != "/" ]; do rest="/${t##*/}$rest"; t=$(dirname "$t"); done
+  t=$(cd "$t" 2>/dev/null && pwd -P) || return 1
+  case "$t$rest/" in "$ROOT/agents/"*|"$ROOT/scripts/"*) return 0 ;; esac
   return 1
 }
 
@@ -102,21 +117,23 @@ pi_other_instructions() {
   local f
   for f in AGENTS.override.md AGENTS.md AGENTS.MD CLAUDE.md CLAUDE.MD; do
     [ -f "$PI/$f" ] || continue
-    [ "$PI/$f" -ef "$ROOT/rules/baseline.md" ] && return 1
+    # On a case-insensitive disk AGENTS.MD is the AGENTS.md the install made.
+    if made "$PI/AGENTS.md" && [ "$PI/$f" -ef "$PI/AGENTS.md" ]; then return 1; fi
     printf '%s\n' "$PI/$f"; return 0
   done
   return 1
 }
 
-# Remove the links that are this install's: the stale ones, and with $1 = 0 (uninstall) also the
-# ones it makes. A link of the owner's into this clone at something it has is never taken, so it
-# does not matter which of these directories are links to one another.
+# Remove the links that are this install's and not wanted: v3's, a retired skill's, and with $1 = 0
+# (uninstall) every one. Ownership is decided by the link alone, so it does not matter which of
+# these directories are links to one another.
 prune() {
   local keep=$1 link dir
   # Each directory a link is made in is searched in its own right, since any of them may itself be
   # a symlink (a dotfiles setup), which find follows only where it starts.
   while IFS= read -r link; do
-    stale "$link" || { [ "$keep" -eq 0 ] && made "$link"; } || continue
+    v3_link "$link" || made "$link" || continue
+    if [ "$keep" -eq 1 ] && wanted | cut -f2 | grep -qxF "$link"; then continue; fi
     if rm -f "$link" 2>/dev/null; then say "removed  $(short "$link")"
     else problem "could not remove $(short "$link")"; fi
   done < <(for dir in "$CLAUDE" "$CLAUDE/skills" "$CLAUDE/rules" "$HOME/.codex" "$HOME/.codex/skills" "$HOME/.gemini" "$PI" "$PI/skills"; do
@@ -136,9 +153,9 @@ link_all() {
     if [ "$link" = "$PI/AGENTS.md" ] && other=$(pi_other_instructions); then
       echo "PROBLEM  Pi reads its instructions from one file, and $(short "$other") is not this install's, so Pi was not given the baseline's rules. Left alone; move it aside and re-run." >&2
       continue
-    elif [ "$link" -ef "$target" ] && [ -L "$link" ]; then
+    elif made "$link"; then
       continue
-    elif stale "$link"; then
+    elif v3_link "$link"; then
       rm -f "$link"
     elif [ -e "$link" ] || [ -L "$link" ]; then
       echo "PROBLEM  $(short "$link") exists and is not this install's. Left alone; move it aside and re-run." >&2
@@ -230,7 +247,7 @@ settings() {
 check() {
   local target link other bad=0
   while IFS="$(printf '\t')" read -r target link; do
-    if [ -L "$link" ] && [ "$link" -ef "$target" ]; then echo "ok       $(short "$link")"
+    if made "$link" && [ -e "$link" ]; then echo "ok       $(short "$link")"
     else echo "MISSING  $(short "$link")"; bad=1; fi
   done <<EOF
 $(wanted)

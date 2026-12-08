@@ -66,8 +66,8 @@ those paths is reported and left alone, and so is any other instructions file of
 (`AGENTS.override.md`, `CLAUDE.md`): Pi reads only one. Pi reviewing, where it is named, reads
 none of them.
 
-The installer removes only the links it makes and links left pointing at something the clone no
-longer has, from an earlier release. A link of yours into the clone is left alone wherever it is.
+The installer removes only the links it makes, each known by its name and exact target, and those
+baseline v3 made. Any other link is yours, wherever it points, and is left alone.
 
 **No prompts.** The reviewers' CLIs cannot start inside Claude Code's Bash sandbox. The installer
 therefore adds `baseline ready|review|approved|pr|answer|doctor` to `sandbox.excludedCommands`
