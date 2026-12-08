@@ -578,8 +578,8 @@ echo other-edit >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "another edit"
 echo other-pass > "$PROJ/.git/baseline-review.last/pass"; stubs
 t "a closed review that is not the record of the pass on file is not carried on: exit 3" rc_is 3 review
 t "and a task is asked for"             has "$T/review.out" "the first round needs --task"
-review --task "$T/task"; echo base-edit >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "an edit after a pass"; stubs
-t "a pass is carried on for a review given the base it passed on: exit 0" review --base main
+review --task "$T/task" --base main; echo base-edit >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "an edit after a pass"; stubs
+t "a pass is carried on for a review given its base as the first round was: exit 0" review --base main
 t "as its next round"                   has "$T/review.out" "carries on the review that passed in round 1"
 echo head-edit >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "an edit after that pass"; stubs
 t "but not for a base that has moved since, such as HEAD: exit 3" rc_is 3 review --base HEAD
@@ -595,7 +595,10 @@ finding "counts wrong" > "$STUB/codex.reply"; review --restart --task "$T/task"
 git -C "$PROJ" reset -q --hard "$w1"; stubs
 t "a review that never passed still stops on no difference from its base: exit 3" rc_is 3 review
 t "before any reviewer is asked"        not test -e "$STUB/codex.prompt"
-review --task "$T/task"; echo restart-edit >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "an edit before a restart"
+echo restart-base >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "a change to pass"; stubs
+t "a change that passes before a restart: exit 0" review --restart --task "$T/task"
+t "is approved"                         approved
+echo restart-edit >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "an edit before a restart"
 stubs; rm -f "$PROVEN/codex"; echo "not json" > "$STUB/codex.reply"
 BASELINE_REVIEW_ATTEMPTS=1 t "a restart whose reviewer cannot be proven: exit 2" rc_is 2 review --restart --task "$T/task"
 t "says to run it again with --restart" has "$T/review.out" "--restart included"
@@ -603,6 +606,12 @@ stubs
 t "retried as its output says, is still a new review" review --restart --task "$T/task"
 t "from round 1"                        has "$T/review.out" "PASS (round 1, every reviewer)"
 t "with the whole change"               has "$STUB/codex.prompt" "BEGIN PATCH"
+git -C "$PROJ" switch -q -c from-main main; echo head-based >> "$PROJ/app.txt"; stubs
+t "uncommitted work on a branch fresh from main passes against --base HEAD" review --task "$T/task" --base HEAD
+git -C "$PROJ" commit -q -am "what was reviewed"; echo "- one more" >> "$PROJ/AGENTS.md"; git -C "$PROJ" commit -q -am "a lesson"; stubs
+t "a bare review after it is not carried on, though the base it works out is that commit: exit 3" rc_is 3 review
+t "and asks for a task"                 has "$T/review.out" "the first round needs --task"
+git -C "$PROJ" switch -q work; git -C "$PROJ" branch -q -D from-main
 git -C "$PROJ" switch -q main; echo moved > "$PROJ/main.txt"; git -C "$PROJ" add main.txt; git -C "$PROJ" commit -q -m "main moves on"
 git -C "$PROJ" switch -q work; git -C "$PROJ" merge -q --no-edit main; stubs
 t "after the default branch is brought in, the pass is not carried on: exit 3" rc_is 3 review
