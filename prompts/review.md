@@ -8,8 +8,8 @@ file-reading tool, or commands that only read, such as `cat`, `ls` and `grep`. A
 change something is refused in this run, and some reviewers have no shell at all. When a tool
 call is refused, carry on without it. The change, the task, the project's rules and a list of the
 repository's files are all in this prompt. Files nobody writes by hand (generated, binary or a
-lockfile) are named there with their line counts instead of shown; read one in the copy where
-the change depends on it.
+lockfile) are named there with their line counts instead of shown; read one that still exists in
+the copy where the change depends on it.
 
 Review in this order:
 

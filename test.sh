@@ -643,52 +643,70 @@ unset BASELINE_REVIEW_ATTEMPTS
 
 # --- review: files nobody writes by hand -------------------------------------------------------
 
-# Each kind left out of the patch: marked generated, marked -diff, binary, and a lockfile. The
-# .gitattributes that marks them, itself marked, is still sent in full.
+# Each kind left out of the patch: marked generated, marked -diff, binary, binary and generated,
+# and a lockfile. The .gitattributes that marks them, itself marked generated and -diff, is still
+# sent in full and as text.
 madeby() {
   fresh
   mkdir -p "$PROJ/snap"
-  printf 'snap/** linguist-generated\nraw.dat -diff\n.gitattributes linguist-generated\nkept.json linguist-generated=false\n' > "$PROJ/.gitattributes"
+  printf 'snap/** linguist-generated\nraw.dat -diff\n*.gif linguist-generated\n.gitattributes linguist-generated -diff\nkept.json linguist-generated=false\n' > "$PROJ/.gitattributes"
   printf 'generated-line-%s\n' 1 2 3 > "$PROJ/snap/db.json"
   printf 'lock-line\n' > "$PROJ/yarn.lock"
   printf 'raw-line\n' > "$PROJ/raw.dat"
   printf 'GIF89a\0\1\2' > "$PROJ/logo.gif"
+  printf 'blob\0\1\2' > "$PROJ/blob.bin"
   printf 'kept-line\n' > "$PROJ/kept.json"
-  git -C "$PROJ" add .gitattributes snap yarn.lock raw.dat logo.gif kept.json
+  git -C "$PROJ" add .gitattributes snap yarn.lock raw.dat logo.gif blob.bin kept.json
 }
 madeby
 t "a change with generated files passes: exit 0" review --task "$T/task"
 t "a generated file's text is not sent" not has "$STUB/codex.prompt" "generated-line-1"
-t "it is named with its lines added and removed" has "$STUB/codex.prompt" "- snap/db.json  +3 -0 (generated)"
+t "it is named with its lines added and removed" has "$STUB/codex.prompt" "- snap/db.json  (+3 -0, generated)"
 t "a lockfile's text is not sent"       not has "$STUB/codex.prompt" "lock-line"
-t "it is named"                         has "$STUB/codex.prompt" "- yarn.lock  +1 -0 (lockfile)"
+t "it is named"                         has "$STUB/codex.prompt" "- yarn.lock  (+1 -0, lockfile)"
 t "a file marked -diff is not sent"     not has "$STUB/codex.prompt" "raw-line"
 t "it is named as binary"               has "$STUB/codex.prompt" "- raw.dat  (binary)"
-t "a binary file is named"              has "$STUB/codex.prompt" "- logo.gif  (binary)"
+t "a binary file is named"              has "$STUB/codex.prompt" "- blob.bin  (binary)"
+t "a binary file marked generated is named as both" has "$STUB/codex.prompt" "- logo.gif  (binary, generated)"
 t "a file marked generated=false is sent" has "$STUB/codex.prompt" "+kept-line"
 t "the rest of the change is still sent" has "$STUB/codex.prompt" "+brand-new-file"
-t ".gitattributes is sent in full, even marked generated" has "$STUB/codex.prompt" "+snap/** linguist-generated"
+t ".gitattributes is sent in full as text, even marked generated and -diff" has "$STUB/codex.prompt" "+snap/** linguist-generated"
 t "the reviewer is told where to read them" has "$STUB/codex.prompt" "### Left out of the patch"
 t "each is still in the copy"           has "$STUB/codex.view" "yarn.lock"
-t "the command prints what it left out" has "$T/review.out" "     snap/db.json  +3 -0 (generated)"
-t "and the lockfile"                    has "$T/review.out" "     yarn.lock  +1 -0 (lockfile)"
+t "the command prints what it left out" has "$T/review.out" "     snap/db.json  (+3 -0, generated)"
+t "and the lockfile"                    has "$T/review.out" "     yarn.lock  (+1 -0, lockfile)"
 git -C "$PROJ" add -u; git -C "$PROJ" commit -q -m "with generated files"
 t "the pass covers the files left out"  approved
 echo changed >> "$PROJ/snap/db.json"; git -C "$PROJ" commit -q -am "a generated file changed after the pass"
 t "so changing one after the pass is not approved" not approved
+git -C "$PROJ" rm -q yarn.lock; stubs
+t "a deleted lockfile: exit 0"          review --task "$T/task" --base HEAD
+t "is named as deleted"                 has "$STUB/codex.prompt" "- yarn.lock  (+0 -1, lockfile, deleted)"
 
 madeby; finding "counts wrong" > "$STUB/codex.reply"
 t "a round with a finding: exit 1"      rc_is 1 review --task "$T/task"
 printf 'generated-line-new\n' >> "$PROJ/snap/db.json"; git -C "$PROJ" add snap/db.json; echo fixed >> "$PROJ/app.txt"; stubs
 t "the next round passes: exit 0"       review
 t "its delta leaves the generated file out" not has "$STUB/codex.prompt" "generated-line-new"
-t "and names it"                        has "$STUB/codex.prompt" "- snap/db.json  +1 -0 (generated)"
+t "and names it"                        has "$STUB/codex.prompt" "- snap/db.json  (+1 -0, generated)"
 t "while the rest of the delta is sent" has "$STUB/codex.prompt" "+fixed"
 
-fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d; git -C "$PROJ" commit -q --allow-empty -m mark
+fresh; mkdir -p "$PROJ/sub"; printf '*.txt linguist-generated\n' > "$PROJ/sub/.gitattributes"
+echo sub-source > "$PROJ/sub/s.txt"; git -C "$PROJ" add sub/s.txt
+t "an untracked .gitattributes: exit 0" review --task "$T/task"
+t "marks nothing: the tracked file under it is sent" has "$STUB/codex.prompt" "+sub-source"
+t "and is not named as left out"        not has "$STUB/codex.prompt" "- sub/s.txt"
+
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
+mkdir -p "$PROJ/tools"; printf 'ELF\0\1' > "$PROJ/tools/parser"; git -C "$PROJ" add tools; git -C "$PROJ" commit -q -m "a binary"
+git -C "$PROJ" rm -q tools/parser; mkdir -p "$PROJ/tools/parser"; echo handwritten-source > "$PROJ/tools/parser/main.go"; git -C "$PROJ" add tools
+t "a binary file replaced by a directory: exit 0" review --task "$T/task" --base HEAD
+t "the source under it is still sent"   has "$STUB/codex.prompt" "+handwritten-source"
+
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
 printf 'lock-only\n' > "$PROJ/go.sum"; git -C "$PROJ" add go.sum
 t "a change of only a lockfile is still reviewed" review --task "$T/task" --base HEAD
-t "by name"                             has "$STUB/codex.prompt" "- go.sum  +1 -0 (lockfile)"
+t "by name"                             has "$STUB/codex.prompt" "- go.sum  (+1 -0, lockfile)"
 
 # --- review: the edges -----------------------------------------------------------------------
 

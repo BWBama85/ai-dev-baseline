@@ -134,7 +134,7 @@ sees the project is not set up and runs `/adopt`, which adds one block to `AGENT
 That block, plus an `@AGENTS.md` line in `CLAUDE.md` and a `linguist-generated` mark in
 `.gitattributes` for each generated file it finds, is the whole footprint. `AGENTS.md` is the one instruction file Claude, Codex and Gemini all read. No config
 file, state directory, per-project hook or CI is added, so adopting cannot break a project, and
-removing the block undoes it.
+removing the block, and any `linguist-generated` lines it added to `.gitattributes`, undoes it.
 
 **Who reviews.** Codex, unless one of two things names the reviewers. Each is a full list:
 `codex,gemini` is Gemini beside Codex, and `gemini` alone is Gemini in its place.

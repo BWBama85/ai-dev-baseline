@@ -426,11 +426,13 @@ snapshot() {
 # The patch from commit $1 to commit $2, on stdout, without the text of the files nobody writes by
 # hand: one git treats as binary (a `-diff` mark included), one marked `linguist-generated`, and a
 # lockfile of a well-known name. Each file left out is added to the file $3 as one line: its path,
-# its lines added and removed, and why. A .gitattributes file is always in the patch, since it is
-# what marks the others. Attributes are read from $2, so a change is judged by the marks it carries.
+# its lines added and removed, and why. A .gitattributes file is always in the patch, as text,
+# since it is what marks the others. Git runs on the copy $VIEW of the snapshot $2 and its index
+# $W/_index, so the marks are the ones the change carries and never an untracked file's.
+snapgit() { GIT_INDEX_FILE="$W/_index" git --work-tree="$VIEW" "$@"; }
 patch_of() {
-  local from=$1 to=$2 list=$3 rec p name why i=0 adds=() dels=() paths=() gen=() ex=()
-  git -c attr.tree="$to" diff --ignore-submodules=none --numstat --no-renames -z "$from" "$to" -- > "$list.num" ||
+  local from=$1 to=$2 list=$3 rec p name why kept i=0 adds=() dels=() paths=() gen=() ex=()
+  snapgit diff --ignore-submodules=none --numstat --no-renames -z "$from" "$to" -- > "$list.num" ||
     { rm -f "$list.num"; return 1; }
   while IFS= read -r -d '' rec; do
     adds+=("${rec%%$'\t'*}"); rec=${rec#*$'\t'}
@@ -439,7 +441,7 @@ patch_of() {
   rm -f "$list.num"
   : > "$list" || return 1
   [ "${#paths[@]}" -gt 0 ] || return 0
-  printf '%s\0' "${paths[@]}" | git -c attr.tree="$to" check-attr -z --stdin linguist-generated > "$list.attr" ||
+  printf '%s\0' "${paths[@]}" | snapgit check-attr -z --stdin linguist-generated > "$list.attr" ||
     { rm -f "$list.attr"; return 1; }
   # Three fields per path, in the order the paths were given: the path, the attribute, its value.
   while IFS= read -r -d '' p && IFS= read -r -d '' p && IFS= read -r -d '' rec; do gen+=("$rec"); done < "$list.attr"
@@ -455,12 +457,19 @@ patch_of() {
     esac
     if [ -n "$why" ]; then
       ex+=(":(exclude,literal)$p")
-      if [ "$why" = binary ]; then printf '%s  (binary)\n' "$p"
-      else printf '%s  +%s -%s (%s)\n' "$p" "${adds[$i]}" "${dels[$i]}" "$why"; fi >> "$list"
+      if [ "${adds[$i]}" = - ]; then rec="binary, $why"; else rec="+${adds[$i]} -${dels[$i]}, $why"; fi
+      [ "$rec" != "binary, binary" ] || rec=binary
+      [ -e "$VIEW/$p" ] || [ -L "$VIEW/$p" ] || rec="$rec, deleted"
+      printf '%s  (%s)\n' "$p" "$rec" >> "$list"
     fi
     i=$((i + 1))
   done
-  git -c attr.tree="$to" diff --ignore-submodules=none "$from" "$to" -- . ${ex[@]+"${ex[@]}"}
+  # A path left out also leaves out what lies under it, which matters where a file on one side is
+  # a directory on the other. Then nothing is left out: the patch is sent whole.
+  kept=$(snapgit diff --ignore-submodules=none --numstat --no-renames -z "$from" "$to" -- . ${ex[@]+"${ex[@]}"} | tr -cd '\000' | wc -c) || return 1
+  if [ "$kept" -ne $(( ${#paths[@]} - ${#ex[@]} )) ]; then ex=(); : > "$list"; fi
+  # Every file still in the patch is text to git, but for a .gitattributes marked -diff: --text shows it.
+  snapgit diff --ignore-submodules=none --text "$from" "$to" -- . ${ex[@]+"${ex[@]}"}
 }
 
 # The object id a --base argument names: a branch of that name first, then any commit, then a tree.
@@ -624,6 +633,16 @@ cmd_review() {
   [ -z "$bad" ] || die "staged and unstaged changes differ in: $bad. Stage or unstage them, so that what is reviewed is what gets committed."
   snap=$(snapshot) || die "git could not snapshot the working tree. Check that user.name and user.email are set."
   A=$(approval_of "$branch") && [ -n "$A" ] || die "cannot find the git directory"
+  # Reviewers are pointed at a copy of the snapshot in a directory outside the repository, so they
+  # start among the tracked files as reviewed, and their CLIs do not pick up instruction files
+  # from the working directory above. The copy is every tracked file, untransformed.
+  W=$(mktemp -d "${TMPDIR:-/tmp}/baseline-round.XXXXXX") || die "cannot create a temporary directory"
+  W=$(cd "$W" && pwd -P)
+  # Each reviewer also gets a directory here named after it. No reviewer's name starts with "_".
+  VIEW="$W/_view"
+  mkdir "$VIEW" && GIT_INDEX_FILE="$W/_index" git read-tree "$snap" &&
+    GIT_INDEX_FILE="$W/_index" git checkout-index -a -f --prefix="$VIEW/" ||
+    die "could not lay out a copy of the tracked files"
   # A submodule moving to another commit is part of the change, whatever diff.ignoreSubmodules says.
   patch_of "$base" "$snap" "$R/left-out" > "$R/change.patch" || die "could not build the patch for this change"
   if [ ! -s "$R/change.patch" ] && [ ! -s "$R/left-out" ]; then
@@ -652,16 +671,6 @@ cmd_review() {
         else . end)' "$S/ledger.json" > "$R/ledger.json" || die "the session ledger is unreadable; run with --restart --task <file>$(naming "$(cat "$S/reviewers" 2>/dev/null)" "$(cat "$S/from" 2>/dev/null)")"
   must=$(jq -r '[.[] | select(.status == "disputed") | .id] | join(" ")' "$R/ledger.json")
 
-  # Reviewers are pointed at a copy of the snapshot in a directory outside the repository, so they
-  # start among the tracked files as reviewed, and their CLIs do not pick up instruction files
-  # from the working directory above. The copy is every tracked file, untransformed.
-  W=$(mktemp -d "${TMPDIR:-/tmp}/baseline-round.XXXXXX") || die "cannot create a temporary directory"
-  W=$(cd "$W" && pwd -P)
-  # Each reviewer also gets a directory here named after it. No reviewer's name starts with "_".
-  VIEW="$W/_view"
-  mkdir "$VIEW" && GIT_INDEX_FILE="$W/_index" git read-tree "$snap" &&
-    GIT_INDEX_FILE="$W/_index" git checkout-index -a -f --prefix="$VIEW/" ||
-    die "could not lay out a copy of the tracked files"
 
   # The task the reviewers last answered on, against the one they are given now.
   [ "$round" -eq 1 ] || [ ! -f "$S/task.seen" ] || cmp -s "$S/task.seen" "$S/task.md" || retask=1
@@ -710,7 +719,7 @@ cmd_review() {
     cat "$R/change.patch"
     printf -- '----- END PATCH -----\n'
     if [ -s "$R/left-out" ]; then
-      printf '\n### Left out of the patch\n\nThese files are part of the change, but they are generated, binary or a lockfile, so their text is not shown above. Each is in the copy of the repository: read it there where the change depends on it.\n\n'
+      printf '\n### Left out of the patch\n\nThese files are part of the change, but they are generated, binary or a lockfile, so their text is not shown above. Each one not marked deleted is in the copy of the repository: read it there where the change depends on it.\n\n'
       sed 's/^/- /' "$R/left-out"
     fi
   } > "$R/prompt.md"
@@ -807,7 +816,7 @@ cmd_review() {
     printf '\n== not reviewed, because untracked (git add a file to include it):\n%s\n' "$left_out"
   fi
   if [ -s "$R/left-out" ]; then
-    printf '\n== sent by name only, as generated, binary or a lockfile (the reviewers can read each in the copy;\n   mark a generated file linguist-generated in .gitattributes to have it left out too):\n'
+    printf '\n== sent by name only, as generated, binary or a lockfile (the reviewers can read each that is not deleted in the copy;\n   mark a generated file linguist-generated in .gitattributes to have it left out too):\n'
     sed 's/^/     /' "$R/left-out"
   fi
 
