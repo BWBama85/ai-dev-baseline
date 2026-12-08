@@ -343,6 +343,7 @@ done
 n=$(( $(cat "$STUB/codex.n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$STUB/codex.n"
 cat > "$STUB/codex.prompt"
 ls -a "$dir" > "$STUB/codex.view" 2>/dev/null
+find "$dir" -path '*/.baseline-deleted*' -type f -exec cat {} + > "$STUB/codex.deleted" 2>/dev/null
 echo "$dir" > "$STUB/codex.viewpath"
 [ ! -f "$STUB/codex.sleep" ] || exec sleep "$(cat "$STUB/codex.sleep")"
 [ ! -f "$STUB/codex.deaf" ] || { trap "" TERM; sleep "$(cat "$STUB/codex.deaf")"; }
@@ -656,7 +657,9 @@ madeby() {
   printf 'GIF89a\0\1\2' > "$PROJ/logo.gif"
   printf 'blob\0\1\2' > "$PROJ/blob.bin"
   printf 'kept-line\n' > "$PROJ/kept.json"
-  git -C "$PROJ" add .gitattributes snap yarn.lock raw.dat logo.gif blob.bin kept.json
+  printf 'star-line\n' > "$PROJ/gen*.txt"; printf 'hand-text\n' > "$PROJ/gen-hand.txt"
+  printf 'gen\\*.txt linguist-generated\n' >> "$PROJ/.gitattributes"
+  git -C "$PROJ" add .gitattributes snap yarn.lock raw.dat logo.gif blob.bin kept.json "gen*.txt" gen-hand.txt
 }
 madeby
 t "a change with generated files passes: exit 0" review --task "$T/task"
@@ -669,10 +672,13 @@ t "it is named as binary"               has "$STUB/codex.prompt" "- raw.dat  (bi
 t "a binary file is named"              has "$STUB/codex.prompt" "- blob.bin  (binary)"
 t "a binary file marked generated is named as both" has "$STUB/codex.prompt" "- logo.gif  (binary, generated)"
 t "a file marked generated=false is sent" has "$STUB/codex.prompt" "+kept-line"
+t "a generated file named with a glob character is named" has "$STUB/codex.prompt" "- gen*.txt  (+1 -0, generated)"
+t "and a file its name would match as a pattern is sent" has "$STUB/codex.prompt" "+hand-text"
 t "the rest of the change is still sent" has "$STUB/codex.prompt" "+brand-new-file"
 t ".gitattributes is sent in full as text, even marked generated and -diff" has "$STUB/codex.prompt" "+snap/** linguist-generated"
 t "and once"                            test "$(grep -c -F -- '+snap/** linguist-generated' "$STUB/codex.prompt")" = 1
 t "the reviewer is told where to read them" has "$STUB/codex.prompt" "### Left out of the patch"
+t "and no section of the patch is left for them" not has "$STUB/codex.prompt" "Binary files"
 t "each is still in the copy"           has "$STUB/codex.view" "yarn.lock"
 t "the command prints what it left out" has "$T/review.out" "     snap/db.json  (+3 -0, generated)"
 t "and the lockfile"                    has "$T/review.out" "     yarn.lock  (+1 -0, lockfile)"
@@ -683,6 +689,7 @@ t "so changing one after the pass is not approved" not approved
 git -C "$PROJ" rm -q yarn.lock; stubs
 t "a deleted lockfile: exit 0"          review --task "$T/task" --base HEAD
 t "is named as deleted"                 has "$STUB/codex.prompt" "- yarn.lock  (+0 -1, lockfile, deleted)"
+t "and what it held is in the copy for the reviewer" has "$STUB/codex.deleted" "lock-line"
 
 madeby; finding "counts wrong" > "$STUB/codex.reply"
 t "a round with a finding: exit 1"      rc_is 1 review --task "$T/task"
@@ -691,12 +698,34 @@ t "the next round passes: exit 0"       review
 t "its delta leaves the generated file out" not has "$STUB/codex.prompt" "generated-line-new"
 t "and names it"                        has "$STUB/codex.prompt" "- snap/db.json  (+1 -0, generated)"
 t "while the rest of the delta is sent" has "$STUB/codex.prompt" "+fixed"
+finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
+git -C "$PROJ" rm -q yarn.lock; stubs
+t "a round that takes the lockfile back out passes: exit 0" review
+t "the delta names it as deleted"       has "$STUB/codex.prompt" "- yarn.lock  (+0 -1, lockfile, deleted)"
+t "what it held is in the copy"         has "$STUB/codex.deleted" "lock-line"
+t "and the command prints it among the changes since the last round" sh -c 'grep -A3 "of what changed since the last round" "$1" | grep -qF "yarn.lock  (+0 -1, lockfile, deleted)"' _ "$T/review.out"
+
+# 3,000 paths of about 760 bytes: more than the 2 MB a Linux command line holds, and macOS's 1 MB.
+fresh; long=$(printf '%0250d' 0); deep="gen/$long/$long/$long"; mkdir -p "$PROJ/$deep"
+printf '* linguist-generated\n' > "$PROJ/gen/.gitattributes"
+n=0; while [ "$n" -lt 3000 ]; do echo "$n" > "$PROJ/$deep/f-$n"; n=$((n + 1)); done
+git -C "$PROJ" add gen
+t "a change with more generated paths than one command line holds: exit 0" review --task "$T/task"
+t "still sends the handwritten change"  has "$STUB/codex.prompt" "+three"
+t "and names the generated files"       has "$STUB/codex.prompt" "- $deep/f-2999  (+1 -0, generated)"
 
 fresh; mkdir -p "$PROJ/sub"; printf '*.txt linguist-generated\n' > "$PROJ/sub/.gitattributes"
 echo sub-source > "$PROJ/sub/s.txt"; git -C "$PROJ" add sub/s.txt
 t "an untracked .gitattributes: exit 0" review --task "$T/task"
 t "marks nothing: the tracked file under it is sent" has "$STUB/codex.prompt" "+sub-source"
 t "and is not named as left out"        not has "$STUB/codex.prompt" "- sub/s.txt"
+fresh; mkdir -p "$PROJ/sub4"; printf '*.arc diff=archive\n' > "$PROJ/sub4/.gitattributes"; echo arc-line > "$PROJ/sub4/x.arc"
+git -C "$PROJ" add sub4; git -C "$PROJ" config diff.archive.binary true
+t "a file the project's own diff driver makes binary: exit 0" review --task "$T/task"
+t "is named as binary"                  has "$STUB/codex.prompt" "- sub4/x.arc  (binary)"
+t "and its text is not sent"            not has "$STUB/codex.prompt" "arc-line"
+git -C "$PROJ" config --unset diff.archive.binary
+
 fresh; mkdir -p "$PROJ/.git/info"; printf '*.txt linguist-generated\n' > "$PROJ/.git/info/attributes"
 printf '*.txt linguist-generated\n' > "$T/owner-attributes"; git -C "$PROJ" config core.attributesFile "$T/owner-attributes"
 t "a mark in .git/info/attributes or the owner's attributes file: exit 0" review --task "$T/task"

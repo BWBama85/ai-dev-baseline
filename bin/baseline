@@ -426,9 +426,11 @@ snapshot() {
 # The patch from commit $1 to commit $2, on stdout, without the text of the files nobody writes by
 # hand: one git treats as binary (a `-diff` mark included), one marked `linguist-generated`, and a
 # lockfile of a well-known name. Each file left out is added to the file $3 as one line: its path,
-# its lines added and removed, and why.
+# its lines added and removed, and why. One that $2 no longer has is laid out at its path under the
+# directory $4, made when the first one is, from where a reviewer can read what was deleted.
 patch_of() {
-  local from=$1 to=$2 list=$3 rec p name why i=0 j=0 adds=() dels=() paths=() gen=() out=() ex=() kept=() back=()
+  local from=$1 to=$2 list=$3 old=$4 marks="$W/_git/info/attributes" rec p q name why i=0 adds=() dels=() paths=() gen=()
+  : > "$marks" && : > "$list" || return 1
   snapgit diff --ignore-submodules=none --numstat --no-renames -z "$from" "$to" -- > "$list.num" ||
     { rm -f "$list.num"; return 1; }
   while IFS= read -r -d '' rec; do
@@ -436,14 +438,14 @@ patch_of() {
     dels+=("${rec%%$'\t'*}"); paths+=("${rec#*$'\t'}")
   done < "$list.num"
   rm -f "$list.num"
-  : > "$list" || return 1
-  [ "${#paths[@]}" -gt 0 ] || return 0
-  printf '%s\0' "${paths[@]}" | snapgit check-attr -z --stdin linguist-generated > "$list.attr" ||
-    { rm -f "$list.attr"; return 1; }
-  # Three fields per path, in the order the paths were given: the path, the attribute, its value.
-  while IFS= read -r -d '' p && IFS= read -r -d '' p && IFS= read -r -d '' rec; do gen+=("$rec"); done < "$list.attr"
-  rm -f "$list.attr"
-  [ "${#gen[@]}" -eq "${#paths[@]}" ] || return 1
+  if [ "${#paths[@]}" -gt 0 ]; then
+    printf '%s\0' "${paths[@]}" | snapgit check-attr -z --stdin linguist-generated > "$list.attr" ||
+      { rm -f "$list.attr"; return 1; }
+    # Three fields per path, in the order the paths were given: the path, the attribute, its value.
+    while IFS= read -r -d '' p && IFS= read -r -d '' p && IFS= read -r -d '' rec; do gen+=("$rec"); done < "$list.attr"
+    rm -f "$list.attr"
+    [ "${#gen[@]}" -eq "${#paths[@]}" ] || return 1
+  fi
   while [ "$i" -lt "${#paths[@]}" ]; do
     p=${paths[$i]} name=${paths[$i]##*/} why=""
     [ "${adds[$i]}" != - ] || why=binary
@@ -452,41 +454,42 @@ patch_of() {
       package-lock.json|pnpm-lock.yaml|yarn.lock|composer.lock|Cargo.lock|Gemfile.lock|poetry.lock|uv.lock|go.sum) why=lockfile ;;
       .gitattributes) why="" ;;
     esac
-    out+=("${why:+1}")
     if [ -n "$why" ]; then
-      ex+=(":(exclude,literal)$p")
+      # A mark git ranks above every .gitattributes: this one path, anchored, its glob characters
+      # escaped and the whole C-quoted. A mark on a path never reaches what lies under it.
+      q=${p//\\/\\\\}; q=${q//\*/\\*}; q=${q//\?/\\?}; q=${q//\[/\\[}
+      q=${q//\\/\\\\}; q=${q//\"/\\\"}; q=${q//$'\n'/\\n}; q=${q//$'\t'/\\t}
+      printf '"/%s" -diff\n' "$q" >> "$marks" || return 1
       if [ "${adds[$i]}" = - ]; then rec="binary, $why"; else rec="+${adds[$i]} -${dels[$i]}, $why"; fi
       [ "$rec" != "binary, binary" ] || rec=binary
-      [ -f "$VIEW/$p" ] || [ -L "$VIEW/$p" ] || rec="$rec, deleted"
-      printf '%s  (%s)\n' "$p" "$rec" >> "$list"
+      if [ ! -f "$VIEW/$p" ] && [ ! -L "$VIEW/$p" ]; then
+        rec="$rec, deleted"
+        case "$p" in */*) q=${p%/*} ;; *) q=. ;; esac
+        { [ -d "$old" ] || mkdir "$old"; } && mkdir -p "$old/$q" && git cat-file blob "$from:$p" > "$old/$p" 2>/dev/null ||
+          { rm -f "$old/$p"; rec="$rec, not laid out"; }
+      fi
+      printf '%s  (%s)\n' "$p" "$rec" >> "$list" || return 1
     fi
     i=$((i + 1))
   done
-  # The .gitattributes files go last, each as text and with no rename detection, so that no mark
-  # comes into force unseen.
-  ex+=(':(exclude,glob)**/.gitattributes')
-  # A path left out also leaves out what lies under it, where a file on one side is a directory on
-  # the other. Each file that should be in the patch and is not is added back by its own name.
-  # Both lists come from the same diff, so one is the other with some paths taken out.
-  snapgit diff --ignore-submodules=none --numstat --no-renames -z "$from" "$to" -- . "${ex[@]}" > "$list.num" ||
-    { rm -f "$list.num"; return 1; }
-  while IFS= read -r -d '' rec; do kept+=("${rec#*$'\t'*$'\t'}"); done < "$list.num"
-  rm -f "$list.num"
-  i=0
-  while [ "$i" -lt "${#paths[@]}" ]; do
-    if [ "$j" -lt "${#kept[@]}" ] && [ "${kept[$j]}" = "${paths[$i]}" ]; then j=$((j + 1))
-    elif [ -z "${out[$i]}" ] && [ "${paths[$i]##*/}" != .gitattributes ]; then back+=(":(literal)${paths[$i]}"); fi
-    i=$((i + 1))
-  done
-  snapgit diff --ignore-submodules=none "$from" "$to" -- . "${ex[@]}" || return 1
-  [ "${#back[@]}" -eq 0 ] || snapgit diff --ignore-submodules=none "$from" "$to" -- "${back[@]}" || return 1
-  snapgit diff --text --no-renames "$from" "$to" -- ':(glob)**/.gitattributes'
+  # Every file left out now shows as "Binary files ... differ", and so does no other: that section
+  # is dropped. The .gitattributes files come last, each as text and with no rename detection, so
+  # that no mark comes into force unseen.
+  snapgit diff --no-color --no-ext-diff --submodule=short --ignore-submodules=none "$from" "$to" -- . ':(exclude,glob)**/.gitattributes' > "$list.patch" ||
+    { rm -f "$list.patch"; return 1; }
+  awk 'function flush() { if (!bin) printf "%s", buf; buf = ""; bin = 0 }
+       /^diff --git / { flush() }
+       /^Binary files / { bin = 1 }
+       { buf = buf $0 "\n" }
+       END { flush() }' "$list.patch" || { rm -f "$list.patch"; return 1; }
+  rm -f "$list.patch"
+  snapgit diff --no-color --no-ext-diff --text --no-renames "$from" "$to" -- ':(glob)**/.gitattributes'
 }
 
 # Git on the reviewed snapshot alone: a repository of the round's own that borrows this one's
-# objects, with the copy $VIEW as its work tree and $W/_index as its index. Only the .gitattributes
-# files of the snapshot mark anything: not this repository's info/attributes, nor the owner's or
-# the system's attributes file.
+# objects and settings, with the copy $VIEW as its work tree and $W/_index as its index. Its
+# attributes are the snapshot's .gitattributes files and the marks patch_of writes, and not this
+# repository's info/attributes, nor the owner's or the system's attributes file.
 snapgit() {
   GIT_DIR="$W/_git" GIT_INDEX_FILE="$W/_index" GIT_ATTR_NOSYSTEM=1 git -c core.attributesFile=/dev/null --work-tree="$VIEW" "$@"
 }
@@ -527,7 +530,7 @@ approval_of() {
 }
 
 cmd_review() {
-  local base="" parent="" task="" disputes="" reviewers="" restart=0 retask=0 S R A round names r cand snap prev now must voters branch d bad tofix left_out pid mark why
+  local base="" parent="" task="" disputes="" reviewers="" restart=0 retask=0 OLD OLDD S R A round names r cand snap prev now must voters branch d bad tofix left_out pid mark why
   while [ $# -gt 0 ]; do
     case "$1" in
       --base)     [ $# -ge 2 ] || die "--base needs a ref";      base=$2;     shift 2 ;;
@@ -663,10 +666,14 @@ cmd_review() {
     GIT_INDEX_FILE="$W/_index" git checkout-index -a -f --prefix="$VIEW/" ||
     die "could not lay out a copy of the tracked files"
   git init -q --bare --template= --object-format="$(git rev-parse --show-object-format)" "$W/_git" &&
-    printf '%s/objects\n' "$(cd "$(git rev-parse --git-common-dir)" && pwd -P)" > "$W/_git/objects/info/alternates" ||
+    printf '%s/objects\n' "$(cd "$(git rev-parse --git-common-dir)" && pwd -P)" > "$W/_git/objects/info/alternates" &&
+    mkdir -p "$W/_git/info" && git config -f "$W/_git/config" --add include.path "$(cd "$(git rev-parse --git-common-dir)" && pwd -P)/config" &&
+    git config -f "$W/_git/config" --add include.path "$(abspath "$(git rev-parse --git-path config.worktree)")" ||
     die "could not set up a repository for the copy"
   # A submodule moving to another commit is part of the change, whatever diff.ignoreSubmodules says.
-  patch_of "$base" "$snap" "$R/left-out" > "$R/change.patch" || die "could not build the patch for this change"
+  # Deleted files left out of the patch, and of the delta, are laid out in the copy under these.
+  OLD="$VIEW/.baseline-deleted.${W##*.}" OLDD="$VIEW/.baseline-deleted-since-last-round.${W##*.}"
+  patch_of "$base" "$snap" "$R/left-out" "$OLD" > "$R/change.patch" || die "could not build the patch for this change"
   if [ ! -s "$R/change.patch" ] && [ ! -s "$R/left-out" ]; then
     rm -rf "$R"; [ "$round" -gt 1 ] || [ -e "$S/sent" ] || rm -rf "$S"
     die "nothing to review: no tracked difference from $(git rev-parse --short "$base"). Pass --base <ref> for another base; git add new files."
@@ -727,10 +734,10 @@ cmd_review() {
             + ($dismissed | map(line) | join("\n")) + "\n" else "" end)' "$R/ledger.json"
       if [ -n "$prev" ] && git cat-file -e "$prev^{commit}" 2>/dev/null; then
         printf '\n### What changed since the last round\n\nRead this closely. You may still report a serious defect anywhere in the change.\n\n----- BEGIN DELTA -----\n'
-        patch_of "$prev" "$snap" "$R/delta-left-out"
+        patch_of "$prev" "$snap" "$R/delta-left-out" "$OLDD"
         printf -- '----- END DELTA -----\n'
         if [ -s "$R/delta-left-out" ]; then
-          printf '\nAlso changed since the last round, and left out of the delta as generated, binary or a lockfile:\n\n'
+          printf '\nAlso changed since the last round, and left out of the delta as generated, binary or a lockfile. One that was deleted since the last round is at its path under %s.\n\n' "$OLDD"
           sed 's/^/- /' "$R/delta-left-out"
         fi
       fi
@@ -741,7 +748,7 @@ cmd_review() {
     cat "$R/change.patch"
     printf -- '----- END PATCH -----\n'
     if [ -s "$R/left-out" ]; then
-      printf '\n### Left out of the patch\n\nThese files are part of the change, but they are generated, binary or a lockfile, so their text is not shown above. Each one not marked deleted is in the copy of the repository: read it there where the change depends on it.\n\n'
+      printf '\n### Left out of the patch\n\nThese files are part of the change, but they are generated, binary or a lockfile, so their text is not shown above. Each is in the copy of the repository: read it there where the change depends on it. One marked deleted is at its path under %s, as it was before the change.\n\n' "$OLD"
       sed 's/^/- /' "$R/left-out"
     fi
   } > "$R/prompt.md"
@@ -838,8 +845,12 @@ cmd_review() {
     printf '\n== not reviewed, because untracked (git add a file to include it):\n%s\n' "$left_out"
   fi
   if [ -s "$R/left-out" ]; then
-    printf '\n== sent by name only, as generated, binary or a lockfile (the reviewers can read each that is not deleted in the copy;\n   mark a generated file linguist-generated in .gitattributes to have it left out too):\n'
+    printf '\n== sent by name only, as generated, binary or a lockfile (the reviewers can read each in the copy;\n   mark a generated file linguist-generated in .gitattributes to have it left out too):\n'
     sed 's/^/     /' "$R/left-out"
+  fi
+  if [ -s "$R/delta-left-out" ]; then
+    printf '\n== of what changed since the last round, sent by name only:\n'
+    sed 's/^/     /' "$R/delta-left-out"
   fi
 
   if [ -n "$tofix" ]; then
