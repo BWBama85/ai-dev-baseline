@@ -887,6 +887,20 @@ finding "counts wrong" > "$STUB/codex.reply"
 t "with --large it goes on: exit 1"     rc_is 1 review --large
 stubs; echo again >> "$PROJ/grown.txt"; git -C "$PROJ" add grown.txt
 t "and the review it let through stays let through: exit 0" review
+fresh; printf '.gitattributes -diff\n' > "$PROJ/.gitattributes"; n=0
+while [ "$n" -lt 1001 ]; do echo "# rule $n"; n=$((n + 1)); done >> "$PROJ/.gitattributes"; git -C "$PROJ" add .gitattributes
+t "a .gitattributes over the size, marked -diff itself, is refused: exit 3" rc_is 3 review --task "$T/task"
+
+fresh; printf 'one\n' > "$PROJ/$(printf 'notes\n1001')"; git -C "$PROJ" add -A -- "$(printf 'notes\n1001')"
+t "a file whose name holds a newline and a number is counted by its lines: exit 0" review --task "$T/task"
+
+fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
+printf 'Something else entirely.\n' > "$T/task-other"; lines "$PROJ/grown.txt" 1100 grown; git -C "$PROJ" add grown.txt; stubs
+t "a refused later round that carries a new task: exit 3" rc_is 3 review --task "$T/task-other"
+t "leaves the task the review was answering" has "$PROJ/.git/baseline-review/task.md" "Make it count to three."
+
+fresh; mkdir -p "$PROJ/sub"; printf '*.txt -diff\n' > "$PROJ/sub/.gitattributes"; lines "$PROJ/sub/s.txt" 1001 sub; git -C "$PROJ" add sub/s.txt
+REVIEW_PATH="$OLDGIT:$BIN:$SYS" t "on a git without attr.tree, a file an untracked rule calls binary still counts: exit 3" rc_is 3 review --task "$T/task"
 git -C "$PROJ" switch -q work; git -C "$PROJ" reset -q --hard "$WORKTIP"; git -C "$PROJ" clean -q -f -d
 
 # --- review: the edges -----------------------------------------------------------------------
@@ -1029,6 +1043,15 @@ t "an untracked file inside a submodule does not block approval" approved
 echo more >> "$WITHSUB/app.txt"; stubs
 t "nor does it block a review of other work" review --task "$T/task" --base HEAD
 rm "$WITHSUB/dep/build.log"; git -C "$WITHSUB" commit -q -am "more"
+n=0; while [ "$n" -lt 1500 ]; do echo "sub-$n"; n=$((n + 1)); done > "$SUBREPO/big.txt"
+git -C "$SUBREPO" add big.txt; git -C "$SUBREPO" commit -q -m big
+git -C "$WITHSUB/dep" -c protocol.file.allow=always pull -q origin main; git -C "$WITHSUB" add dep
+git -C "$WITHSUB" config diff.submodule diff; stubs
+case "$(git version)" in
+  "git version 2."[0-9][!0-9]*|"git version 2."[1-3][0-9]*|"git version 2.4"[01]*) ;;
+  *) t "a submodule update shown inline over the size is refused: exit 3" rc_is 3 review --task "$T/task" --base HEAD ;;
+esac
+git -C "$WITHSUB" config --unset diff.submodule
 git -C "$WITHSUB" rm -q --cached dep; rm -rf "$WITHSUB/dep"; echo gen-dep > "$WITHSUB/dep"
 printf 'dep linguist-generated\n' > "$WITHSUB/.gitattributes"; git -C "$WITHSUB" add dep .gitattributes; stubs
 t "a submodule replaced by a generated file: exit 0" review --task "$T/task" --base HEAD

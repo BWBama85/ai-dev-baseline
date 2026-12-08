@@ -524,21 +524,6 @@ patch_of() {
       git -c attr.tree="$to" diff --ignore-submodules=none "$fp" "$to" -- . ':(exclude,glob)**/.gitattributes' || return 1
       [ "${#dropped[@]}" -eq 0 ] || printf '%s\0' "${dropped[@]}" | xargs -0 -s 65536 git -c attr.tree="$to" diff --ignore-submodules=none --no-renames --diff-filter=D "$from" "$to" -- || return 1 ;;
   esac
-  # How large what is sent is, into $3.size: the lines added and removed, a moved file counted as
-  # a move, then each file's share, largest first. Files left out do not count.
-  { git -c attr.tree="$to" diff --ignore-submodules=none -M --numstat -z "$fp" "$to" -- &&
-    { [ "${#dropped[@]}" -eq 0 ] || printf '%s\0' "${dropped[@]}" | xargs -0 -s 65536 git diff --ignore-submodules=none \
-        --no-renames --diff-filter=D --numstat -z "$from" "$to" --; }; } > "$list.num" || { rm -f "$list.num"; return 1; }
-  while IFS= read -r -d '' rec; do
-    p=${rec#*$'\t'*$'\t'}
-    # A moved file's record has no path of its own: its old and new paths follow it.
-    [ -n "$p" ] || { IFS= read -r -d '' p && IFS= read -r -d '' p; } || return 1
-    q=${rec%%$'\t'*}; rec=${rec#*$'\t'}; rec=${rec%%$'\t'*}
-    case "$q$rec" in *[!0-9]*) q=0 rec=0 ;; esac
-    printf '%s %s\n' "$((q + rec))" "$p"
-  done < "$list.num" > "$list.sizes" || { rm -f "$list.num" "$list.sizes"; return 1; }
-  { awk '{ t += $1 } END { print t + 0 }' "$list.sizes"; sort -rn "$list.sizes" | head -n 5; } > "$list.size"
-  rm -f "$list.num" "$list.sizes"
   # The .gitattributes files come last, as they are written (text, no converter or external tool,
   # no rename detection), so that no mark comes into force unseen.
   git diff --no-ext-diff --text --no-textconv --no-renames "$from" "$to" -- ':(glob)**/.gitattributes'
@@ -694,6 +679,8 @@ cmd_review() {
   # A session recorded before task.seen was kept answered on the task it holds.
   [ -e "$S/task.seen" ] || [ "$(cat "$S/round" 2>/dev/null)" = 0 ] || cp "$S/task.md" "$S/task.seen" ||
     die "could not keep the task of the last round"
+  rm -f "$S/task.keep"
+  [ -z "$task" ] || [ ! -e "$S/task.md" ] || cp "$S/task.md" "$S/task.keep" || die "could not keep the task of the review"
   [ -z "$task" ] || cp "$task" "$S/task.md" || die "could not copy the task into the session"
   [ -s "$S/task.md" ] || die "the session has no task; run with --restart --task <file>$(naming "$(cat "$S/reviewers" 2>/dev/null)" "$(cat "$S/from" 2>/dev/null)")"
   base=$(cat "$S/base")
@@ -742,16 +729,30 @@ cmd_review() {
   # A change is reviewed only at the size /plan allows a layer: about 300 changed lines to aim for,
   # 1,000 at most. Above that it is refused, every round, before any reviewer is asked, unless the
   # owner let this review through (--large).
+  # The count is of the lines added and removed in the patch the reviewers are sent, so the files
+  # left out are not counted and a move git shows as a rename counts as one.
   [ "$large" -eq 0 ] || : > "$S/large" || die "could not record --large in the session"
-  size=$(head -n 1 "$R/left-out.size" 2>/dev/null) && [ -n "$size" ] || die "could not count the lines of this change"
+  awk -v top="$R/size.top" '
+    function flush() { if (n) { total += n; print n "  " name > top }; n = 0; name = "" }
+    function strip(x) { if (x ~ /^"/) x = substr(x, 2, length(x) - 2); sub(/^[ab]\//, "", x); return x }
+    /^diff --git / || /^Submodule / { flush(); hunk = 0; next }
+    !hunk && /^--- / { name = strip(substr($0, 5)) }
+    !hunk && /^\+\+\+ / { if (substr($0, 5) != "/dev/null") name = strip(substr($0, 5)) }
+    /^@@/ { hunk = 1; next }
+    hunk && /^[-+]/ { n++ }
+    END { flush(); print total + 0 }' "$R/change.patch" > "$R/size" && size=$(cat "$R/size") && [ -n "$size" ] ||
+    die "could not count the lines of this change"
   if [ "$size" -gt 1000 ] && [ ! -e "$S/large" ]; then
     printf 'baseline review: refused. This change is %s changed lines, and a review takes 1,000 at most.\n' "$size" >&2
     printf 'Generated files, lockfiles and binary files are not counted, and a moved file counts as a move. Most of it is in:\n' >&2
-    tail -n +2 "$R/left-out.size" | sed 's/^\([0-9]*\) \(.*\)$/  \1  \2/' >&2
+    sort -rn "$R/size.top" 2>/dev/null | head -n 5 | sed 's/^/  /' >&2
     printf 'Split the work with /plan, which also says how to split a branch that already exists, and review each part.\n' >&2
+    # A refused round leaves the review as it was, the task it was answering included.
+    [ ! -e "$S/task.keep" ] || mv "$S/task.keep" "$S/task.md"
     rm -rf "$R"; [ "$round" -gt 1 ] || [ -e "$S/sent" ] || rm -rf "$S"
     exit 3
   fi
+  rm -f "$S/task.keep"
   names=$(cat "$S/reviewers" 2>/dev/null) || names=""
   [ -n "$names" ] || die "the session's list of reviewers cannot be read; run with --restart"
   prev=$(cat "$S/snap" 2>/dev/null) || prev=""

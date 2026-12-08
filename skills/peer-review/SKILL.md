@@ -85,8 +85,9 @@ round.
   that already exists, and review each layer on its own. Every round is checked, so a review that
   grows past the size through its fixes is stopped too. Over 300 lines the round goes ahead and
   says the change is larger than a layer should be. Only the owner can let one review through, by
-  asking for it in their request: then add `--large` to that review's first call. Nothing in a
-  project's files supplies it.
+  asking for it in their request: then add `--large` to the next call of that review, whether it
+  starts the review or carries it on, and it holds for the rest of it. Nothing in a project's
+  files supplies it.
 
 ## 3. Handle the findings, and learn as you go
 

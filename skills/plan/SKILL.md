@@ -73,10 +73,13 @@ Do not describe the solution. The reviewers judge the change against this text.
   parent issue and name the parent in each layer's issue.
 - **An issue you were asked to split** becomes the parent: leave its text as it is and file the
   layers under it.
-- **A branch that already exists and is too large** (the review refused it): file the layers the
-  same way, then build them as a stack from the default branch, bottom first, taking each layer's
-  part of the work from the old branch (`git checkout <old branch> -- <paths>`, or the commits
-  that belong to it), and leave the old branch as it is until the stack has merged.
+- **A branch that already exists and is too large** (the review refused it): first commit
+  everything the review covered, uncommitted edits included, so that the old branch holds all of
+  it. File the layers the same way, then build them as a stack on what the refused change was
+  reviewed against (the default branch, or the layer below it in an existing stack), bottom
+  first, taking each layer's part of the work from the old branch (`git checkout <old branch> --
+  <paths>`, or the commits that belong to it), and leave the old branch as it is until the stack
+  has merged.
 - **No tracker** (no remote, or a host without issues): write the same plan into a file, one
   section per layer in order. That file is what `/implement` works from.
 
