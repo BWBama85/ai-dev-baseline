@@ -436,8 +436,8 @@ snapshot() {
 # with all its settings, the reviewed tree's .gitattributes read through attr.tree (git 2.42). A
 # submodule shown inline is shown whole: its files are another repository's (#722).
 patch_of() {
-  local from=$1 to=$2 list=$3 old=$4 rec p q name why fp cb ct i=0 adds=() dels=() paths=() gen=() raw=() out=() dropped=() cx=()
-  : > "$list" && : > "$list.info" && : > "$list.rinfo" || return 1
+  local from=$1 to=$2 list=$3 old=$4 rec p q name why fp cb="" ct="" i=0 adds=() dels=() paths=() gen=() raw=() out=() dropped=()
+  : > "$list" && : > "$list.info" && : > "$list.paths" || return 1
   vgit diff --ignore-submodules=none --numstat --no-renames -z "$from" "$to" -- > "$list.num" &&
     vgit diff --ignore-submodules=none --raw --no-abbrev --no-renames -z "$from" "$to" -- > "$list.raw" ||
     { rm -f "$list.num" "$list.raw"; return 1; }
@@ -474,9 +474,7 @@ patch_of() {
       # The file as $2 has it (its new mode and id: mode 0 where it was deleted), for the index below.
       rec=${raw[$i]#* }; q=${rec#* * }
       printf '%s %s\t%s\0' "${rec%% *}" "${q%% *}" "$p" >> "$list.info" || return 1
-      # And as $1 has it (mode 0 where it was added), for the count below.
-      rec=${raw[$i]#:}; q=${rec#* * }
-      printf '%s %s\t%s\0' "${rec%% *}" "${q%% *}" "$p" >> "$list.rinfo" || return 1
+      printf '%s\0' "$p" >> "$list.paths" || return 1
       out+=("$p")
       if [ "${adds[$i]}" = - ]; then rec="binary, $why"; else rec="+${adds[$i]} -${dels[$i]}, $why"; fi
       [ "$rec" != "binary, binary" ] || rec=binary
@@ -527,27 +525,25 @@ patch_of() {
       git -c attr.tree="$to" diff --ignore-submodules=none "$fp" "$to" -- . ':(exclude,glob)**/.gitattributes' || return 1
       [ "${#dropped[@]}" -eq 0 ] || printf '%s\0' "${dropped[@]}" | xargs -0 -s 65536 git -c attr.tree="$to" diff --ignore-submodules=none --no-renames --diff-filter=D "$from" "$to" -- || return 1 ;;
   esac
-  # How large the change is, for the size a review takes: the lines added and removed with every
-  # file left out unchanged, into $3.size, and each file's share into $3.top. It has a diff of its
-  # own, the same whatever the project's display settings: every file read as text, nothing
-  # converted, renames found, plain prefixes. The files left out are put back as $1 has them in
-  # $2, so that a move out of a directory a left-out file took over is still seen as a move; where
-  # git cannot build that tree without dropping a path, the tree the patch was made from is used.
-  cb=$from ct=$to
-  if [ -s "$list.rinfo" ]; then
+  # How large the change is, for the size a review takes: the lines added and removed into $3.size,
+  # and each file's share into $3.top. It is counted on a diff made as the patch is, but between
+  # the two trees with every file left out taken away from both, which git can always build, so
+  # that renames are found across the whole change; renames are found whatever the project's
+  # settings say, and colour and prefixes are fixed so that the lines can be read.
+  for rec in "$from" "$to"; do
     rm -f "$list.idx"
-    if GIT_INDEX_FILE="$list.idx" git read-tree "$to" && GIT_INDEX_FILE="$list.idx" git update-index -z --index-info < "$list.rinfo" &&
-       rec=$(GIT_INDEX_FILE="$list.idx" git write-tree) &&
-       [ "$(git diff --ignore-submodules=none --name-only --no-renames -z "$to" "$rec" -- | tr -cd '\000' | wc -c)" -eq "${#out[@]}" ]
-    then ct=$rec
-    else cb=$fp; [ "${#dropped[@]}" -eq 0 ] || cx=("${dropped[@]}")
-    fi 2>/dev/null
-    rm -f "$list.idx"
-  fi
-  rm -f "$list.rinfo"
-  { git diff --ignore-submodules=none -M --text --no-textconv --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ "$cb" "$ct" -- &&
-    { [ "${#cx[@]}" -eq 0 ] || printf '%s\0' "${cx[@]}" | xargs -0 -s 65536 git diff --ignore-submodules=none --no-renames \
-        --diff-filter=D --text --no-textconv --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ "$from" "$to" --; }; } > "$list.count" ||
+    GIT_INDEX_FILE="$list.idx" git read-tree "$rec" &&
+      GIT_INDEX_FILE="$list.idx" git update-index -z --force-remove --stdin < "$list.paths" &&
+      q=$(GIT_INDEX_FILE="$list.idx" git write-tree) || { rm -f "$list.idx" "$list.paths"; return 1; }
+    if [ -z "$cb" ]; then cb=$q; else ct=$q; fi
+  done
+  rm -f "$list.idx" "$list.paths"
+  case "$(git version)" in
+    "git version 2."[0-9]|"git version 2."[0-9][!0-9]*|"git version 2."[1-3][0-9]*|"git version 2.4"[01]*) rec=vgit ;;
+    *) rec="git -c attr.tree=$to" ;;
+  esac
+  { $rec diff --ignore-submodules=none -M --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ "$cb" "$ct" -- . ':(exclude,glob)**/.gitattributes' &&
+    git diff --no-ext-diff --text --no-textconv --no-renames --no-color --src-prefix=a/ --dst-prefix=b/ "$from" "$to" -- ':(glob)**/.gitattributes'; } > "$list.count" ||
     { rm -f "$list.count"; return 1; }
   awk -v top="$list.top" '
     function flush() { if (n) { total += n; print n "  " name > top }; n = 0; name = "" }

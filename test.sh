@@ -886,6 +886,21 @@ git -C "$PROJ" add .gitattributes src
 t "a move out of a directory a generated file took over counts as a move: exit 0" review --task "$T/task" --base HEAD
 git -C "$PROJ" reset -q --hard HEAD~1; git -C "$PROJ" clean -q -f -d
 
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
+mkdir -p "$PROJ/src"; lines "$PROJ/src/table.txt" 1500 table; echo generated-lib > "$PROJ/lib"
+printf 'src linguist-generated\nlib linguist-generated\n' > "$PROJ/.gitattributes"
+git -C "$PROJ" add src lib .gitattributes; git -C "$PROJ" commit -q -m "a table, and a generated file"
+git -C "$PROJ" rm -q lib; mkdir -p "$PROJ/lib"; git -C "$PROJ" mv src/table.txt lib/table.txt; rmdir "$PROJ/src"; echo generated > "$PROJ/src"
+git -C "$PROJ" add src lib
+t "a move between two directories generated files gave up and took over counts as a move: exit 0" review --task "$T/task" --base HEAD
+git -C "$PROJ" reset -q --hard HEAD~1; git -C "$PROJ" clean -q -f -d
+
+fresh; printf '#!/bin/sh\nn=0; while [ "$n" -lt 1500 ]; do echo "pretty-$n"; n=$((n + 1)); done\n' > "$T/pretty"; chmod +x "$T/pretty"
+printf '*.json diff=pretty\n' > "$PROJ/.gitattributes"; git -C "$PROJ" config diff.pretty.textconv "$T/pretty"
+echo '{}' > "$PROJ/data.json"; git -C "$PROJ" add .gitattributes data.json
+t "a converter that makes one line into 1,500 is counted as it is sent: exit 3" rc_is 3 review --task "$T/task"
+git -C "$PROJ" config --unset diff.pretty.textconv
+
 fresh; git -C "$PROJ" config color.diff always; lines "$PROJ/big.txt" 1001 hand; git -C "$PROJ" add big.txt
 t "a change over the size is refused with the project's diff in colour: exit 3" rc_is 3 review --task "$T/task"
 git -C "$PROJ" config --unset color.diff
@@ -1068,6 +1083,7 @@ case "$(git version)" in
   "git version 2."[0-9][!0-9]*|"git version 2."[1-3][0-9]*|"git version 2.4"[01]*) ;;
   *) t "a submodule update shown inline over the size is refused: exit 3" rc_is 3 review --task "$T/task" --base HEAD ;;
 esac
+REVIEW_PATH="$OLDGIT:$BIN:$SYS" t "a git that cannot show it inline counts what it does show: exit 0" review --task "$T/task" --base HEAD
 git -C "$WITHSUB" config --unset diff.submodule
 git -C "$WITHSUB" rm -q --cached dep; rm -rf "$WITHSUB/dep"; echo gen-dep > "$WITHSUB/dep"
 printf 'dep linguist-generated\n' > "$WITHSUB/.gitattributes"; git -C "$WITHSUB" add dep .gitattributes; stubs
