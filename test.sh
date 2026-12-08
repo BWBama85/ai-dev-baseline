@@ -644,6 +644,9 @@ unset BASELINE_REVIEW_ATTEMPTS
 
 # --- review: files nobody writes by hand -------------------------------------------------------
 
+# These tests commit to the work branch; it is put back as it was at the end.
+WORKTIP=$(git -C "$PROJ" rev-parse work)
+
 # Each kind left out of the patch: marked generated, marked -diff, binary, binary and generated,
 # and a lockfile. The .gitattributes that marks them, itself marked generated and -diff, is still
 # sent in full and as text.
@@ -775,20 +778,21 @@ t "a relative attributes file that marks a file -diff: exit 0" review --task "$T
 t "has the file named as binary"        has "$STUB/codex.prompt" "- data.dat2  (binary)"
 git -C "$PROJ" config --unset core.attributesFile
 
-fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
+fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task" --base HEAD
 printf '%s\n' 0123456789abcdef0123456789abcdef01234567 > "$PROJ/.git/baseline-review/snap"; echo more >> "$PROJ/app.txt"; stubs
 t "a later round whose last snapshot is gone is refused: exit 3" rc_is 3 review
-t "and says to start over"              has "$T/review.out" "Start over: --restart --task <file>"
+t "and says to start over, from the same base" has "$T/review.out" "Start over: --restart --task <file> --base $(git -C "$PROJ" rev-parse HEAD)"
 t "before any reviewer is asked"        not test -e "$STUB/codex.prompt"
 
 # 3,000 paths of about 760 bytes: more than the 2 MB a Linux command line holds, and macOS's 1 MB.
-fresh; long=$(printf '%0250d' 0); deep="gen/$long/$long/$long"; mkdir -p "$PROJ/$deep"
-printf '* linguist-generated\n' > "$PROJ/gen/.gitattributes"
-n=0; while [ "$n" -lt 3000 ]; do echo "$n" > "$PROJ/$deep/f-$n"; n=$((n + 1)); done
-git -C "$PROJ" add gen
-t "a change with more generated paths than one command line holds: exit 0" review --task "$T/task"
-t "still sends the handwritten change"  has "$STUB/codex.prompt" "+three"
-t "and names the generated files"       has "$STUB/codex.prompt" "- $deep/f-2999  (+1 -0, generated)"
+long=$(printf '%0250d' 0)
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
+hw="hw/$long/$long/$long"; mkdir -p "$PROJ/$hw"
+n=0; while [ "$n" -lt 3000 ]; do echo "$n" > "$PROJ/$hw/f-$n"; n=$((n + 1)); done
+git -C "$PROJ" add hw; git -C "$PROJ" commit -q -m "handwritten files"
+git -C "$PROJ" rm -q -r hw; printf 'bin\0' > "$PROJ/hw"; git -C "$PROJ" add hw
+t "a binary file where that many handwritten files were: exit 0" review --task "$T/task" --base HEAD
+t "sends their deletion"                has "$STUB/codex.prompt" "diff --git a/$hw/f-2999 b/$hw/f-2999"
 
 fresh; mkdir -p "$PROJ/sub"; printf '*.txt linguist-generated -diff\n' > "$PROJ/sub/.gitattributes"
 echo sub-source > "$PROJ/sub/s.txt"; git -C "$PROJ" add sub/s.txt
@@ -836,6 +840,8 @@ fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
 printf 'lock-only\n' > "$PROJ/go.sum"; git -C "$PROJ" add go.sum
 t "a change of only a lockfile is still reviewed" review --task "$T/task" --base HEAD
 t "by name"                             has "$STUB/codex.prompt" "- go.sum  (+1 -0, lockfile)"
+
+git -C "$PROJ" switch -q work; git -C "$PROJ" reset -q --hard "$WORKTIP"; git -C "$PROJ" clean -q -f -d
 
 # --- review: the edges -----------------------------------------------------------------------
 
@@ -945,8 +951,15 @@ t "a submodule update is reviewed" review --task "$T/task"
 t "even when git is configured to ignore submodules in diffs" has "$STUB/codex.prompt" "$NEWDEP"
 git -C "$WITHSUB" config diff.submodule diff; printf 'dep linguist-generated\n' > "$WITHSUB/.gitattributes"; git -C "$WITHSUB" add .gitattributes; stubs
 t "a submodule shown as a diff, as the project asks: exit 0" review --task "$T/task"
-t "has the lines changed inside it sent" has "$STUB/codex.prompt" "+v2"
+# Git renders a submodule inline from 2.42 on, where the patch is rendered with attr.tree.
+case "$(git version)" in
+  "git version 2."[0-9][!0-9]*|"git version 2."[1-3][0-9]*|"git version 2.4"[01]*) ;;
+  *) t "has the lines changed inside it sent" has "$STUB/codex.prompt" "+v2" ;;
+esac
 t "even where a generated rule matches the submodule's path" not has "$STUB/codex.prompt" "- dep  ("
+stubs; REVIEW_PATH="$OLDGIT:$BIN:$SYS" t "on a git without attr.tree: exit 0" review --task "$T/task"
+t "the submodule update is still sent"  has "$STUB/codex.prompt" "Submodule dep"
+t "and is not named as left out"        not has "$STUB/codex.prompt" "- dep  ("
 git -C "$WITHSUB" rm -q --cached .gitattributes; rm -f "$WITHSUB/.gitattributes"
 git -C "$WITHSUB" config diff.submodule log; mkdir -p "$WITHSUB/d"; echo lock-d > "$WITHSUB/d/yarn.lock"; git -C "$WITHSUB" add d; stubs
 t "a submodule shown as a log, right after a file left out: exit 0" review --task "$T/task"
@@ -970,6 +983,11 @@ t "an untracked file inside a submodule does not block approval" approved
 echo more >> "$WITHSUB/app.txt"; stubs
 t "nor does it block a review of other work" review --task "$T/task" --base HEAD
 rm "$WITHSUB/dep/build.log"; git -C "$WITHSUB" commit -q -am "more"
+git -C "$WITHSUB" rm -q --cached dep; rm -rf "$WITHSUB/dep"; echo gen-dep > "$WITHSUB/dep"
+printf 'dep linguist-generated\n' > "$WITHSUB/.gitattributes"; git -C "$WITHSUB" add dep .gitattributes; stubs
+t "a submodule replaced by a generated file: exit 0" review --task "$T/task" --base HEAD
+t "leaves the file out"                 not has "$STUB/codex.prompt" "gen-dep"
+t "and names it as having been a submodule" has "$STUB/codex.prompt" "- dep  (+1 -1, generated, was a submodule)"
 
 TRUNK="$T/trunk"; mkdir -p "$TRUNK"; git -C "$TRUNK" init -q -b trunk
 echo hello > "$TRUNK/first.txt"; PROJ=$TRUNK; stubs
