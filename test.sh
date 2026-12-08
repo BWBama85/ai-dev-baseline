@@ -578,11 +578,15 @@ echo other-edit >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "another edit"
 echo other-pass > "$PROJ/.git/baseline-review.last/pass"; stubs
 t "a closed review that is not the record of the pass on file is not carried on: exit 3" rc_is 3 review
 t "and a task is asked for"             has "$T/review.out" "the first round needs --task"
+review --task "$T/task"; echo base-edit >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "an edit after a pass"; stubs
+t "a pass is not carried on for a review given --base: exit 3" rc_is 3 review --base "$(git -C "$PROJ" rev-parse main)"
+t "which asks for a task"               has "$T/review.out" "the first round needs --task"
 review --task "$T/task"; echo restart-edit >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "an edit before a restart"
 stubs; rm -f "$PROVEN/codex"; echo "not json" > "$STUB/codex.reply"
 BASELINE_REVIEW_ATTEMPTS=1 t "a restart whose reviewer cannot be proven: exit 2" rc_is 2 review --restart --task "$T/task"
+t "says to run it again with --restart" has "$T/review.out" "--restart included"
 stubs
-t "retried as its output says, without --restart, is still a new review" review --task "$T/task"
+t "retried as its output says, is still a new review" review --restart --task "$T/task"
 t "from round 1"                        has "$T/review.out" "PASS (round 1, every reviewer)"
 t "with the whole change"               has "$STUB/codex.prompt" "BEGIN PATCH"
 git -C "$PROJ" switch -q main; echo moved > "$PROJ/main.txt"; git -C "$PROJ" add main.txt; git -C "$PROJ" commit -q -m "main moves on"
@@ -1340,6 +1344,15 @@ t "a release waits while a first round is running" has "$T/update.out" "update d
 wait
 PATH="$BIN:$SYS" "$BASELINE" update > "$T/update.out" 2>&1
 t "and is installed once that round has failed without completing" at v4.0.5a
+fresh; w0=$(git -C "$PROJ" rev-parse work); review --task "$T/task"; git -C "$PROJ" commit -q -am "what was reviewed"
+echo carried-edit >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "an edit after the pass"
+stubs; mv "$CLONE/.git/baseline-proven/codex" "$T/proven.keep"; echo "this is not json" > "$STUB/codex.reply"
+BASELINE_REVIEW_ATTEMPTS=1 t "a follow-up round whose reviewer cannot be proven: exit 2" rc_is 2 review
+mv "$T/proven.keep" "$CLONE/.git/baseline-proven/codex"
+release v4.0.5b
+PATH="$BIN:$SYS" "$BASELINE" update > "$T/update.out" 2>&1
+t "holds no release back"               at v4.0.5b
+git -C "$PROJ" reset -q --hard "$w0"
 
 # A task changed during a review: the review goes on, and the reviewers see what changed.
 REVIEWERS="codex,gemini"
@@ -1396,7 +1409,7 @@ fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
 release v4.0.6
 PATH="$BIN:$SYS" "$BASELINE" update > "$T/update.out" 2>&1
 t "a release waits while a review is between rounds" has "$T/update.out" "update deferred"
-t "and the install has not moved"       at v4.0.5a
+t "and the install has not moved"       at v4.0.5b
 stubs; review
 PATH="$BIN:$SYS" "$BASELINE" update > "$T/update.out" 2>&1
 t "once the review has passed, the release is installed" at v4.0.6
