@@ -464,6 +464,9 @@ patch_of() {
       package-lock.json|pnpm-lock.yaml|yarn.lock|composer.lock|Cargo.lock|Gemfile.lock|poetry.lock|uv.lock|go.sum) why=lockfile ;;
       .gitattributes) why="" ;;
     esac
+    # A submodule (mode 160000 on either side) is shown as the project's settings say, whatever
+    # matches its path.
+    case "${raw[$i]}" in :160000\ *|:*\ 160000\ *) why="" ;; esac
     if [ -n "$why" ]; then
       # The file as $2 has it (its new mode and id: mode 0 where it was deleted), for the index below.
       rec=${raw[$i]#* }; q=${rec#* * }
@@ -495,7 +498,8 @@ patch_of() {
       fp=$rec i=0
       # Both lists are in git's order, and every file left out is in the second.
       while IFS= read -r -d '' p; do
-        if [ "$i" -lt "${#out[@]}" ] && [ "$p" = "${out[$i]}" ]; then i=$((i + 1)); else dropped+=(":(literal)$p"); fi
+        if [ "$i" -lt "${#out[@]}" ] && [ "$p" = "${out[$i]}" ]; then i=$((i + 1))
+        elif [ "${p##*/}" != .gitattributes ]; then dropped+=(":(literal)$p"); fi
       done < "$list.fp"
       [ "$i" -eq "${#out[@]}" ] || { fp=$from dropped=(); : > "$list"; }
     else
@@ -521,8 +525,11 @@ patch_of() {
 
 # Git in this repository, reading attributes from the copy of the reviewed tree and its index. It
 # runs from inside the copy: from elsewhere, git reads them from where it runs.
-# A diff.orderFile named relative to the checkout is given by its full path, which the copy lacks.
-vgit() { ( cd "$VIEW" && GIT_DIR="$GD" GIT_INDEX_FILE="$W/_index" git ${ORDER:+-c diff.orderFile="$ORDER"} --work-tree="$VIEW" "$@" ); }
+# A diff.orderFile or core.attributesFile named relative to the checkout is given by its full path.
+vgit() {
+  ( cd "$VIEW" && GIT_DIR="$GD" GIT_INDEX_FILE="$W/_index" git ${ORDER:+-c diff.orderFile="$ORDER"} \
+      ${ATTRS:+-c core.attributesFile="$ATTRS"} --work-tree="$VIEW" "$@" )
+}
 
 # The object id a --base argument names: a branch of that name first, then any commit, then a tree.
 resolve_base() {
@@ -560,7 +567,7 @@ approval_of() {
 }
 
 cmd_review() {
-  local base="" parent="" task="" disputes="" reviewers="" restart=0 retask=0 OLD OLDD GD ORDER S R A round names r cand snap prev now must voters branch d bad tofix left_out pid mark why
+  local base="" parent="" task="" disputes="" reviewers="" restart=0 retask=0 OLD OLDD GD ORDER ATTRS S R A round names r cand snap prev now must voters branch d bad tofix left_out pid mark why
   while [ $# -gt 0 ]; do
     case "$1" in
       --base)     [ $# -ge 2 ] || die "--base needs a ref";      base=$2;     shift 2 ;;
@@ -698,6 +705,8 @@ cmd_review() {
   GD=$(git rev-parse --absolute-git-dir) || die "cannot find the git directory"
   ORDER=$(git config --path --get diff.orderFile 2>/dev/null) || ORDER=""
   case "$ORDER" in ""|/*) ;; *) ORDER="$REPO/$ORDER" ;; esac
+  ATTRS=$(git config --path --get core.attributesFile 2>/dev/null) || ATTRS=""
+  case "$ATTRS" in ""|/*) ;; *) ATTRS="$REPO/$ATTRS" ;; esac
   # A repository of nothing but attributes, which patch_of asks about the copy.
   git init -q --bare --template= "$W/_attr" || die "could not set up a repository for the copy"
   # A submodule moving to another commit is part of the change, whatever diff.ignoreSubmodules says.
@@ -731,7 +740,9 @@ cmd_review() {
   must=$(jq -r '[.[] | select(.status == "disputed") | .id] | join(" ")' "$R/ledger.json")
 
 
-  if [ "$round" -gt 1 ] && [ -n "$prev" ] && git cat-file -e "$prev^{commit}" 2>/dev/null; then
+  if [ "$round" -gt 1 ] && [ -n "$prev" ]; then
+    git cat-file -e "$prev^{commit}" 2>/dev/null ||
+      die "what the last round reviewed ($prev) is no longer in this repository, so what changed since cannot be shown. Start over: --restart --task <file>$(naming "$(cat "$S/reviewers" 2>/dev/null)" "$(cat "$S/from" 2>/dev/null)")"
     patch_of "$prev" "$snap" "$R/delta-left-out" "$OLDD" > "$R/delta.patch" || die "could not build what changed since the last round"
   fi
   # The task the reviewers last answered on, against the one they are given now.

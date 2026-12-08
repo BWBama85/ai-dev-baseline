@@ -750,13 +750,14 @@ t "sends no line of it"                 not has "$STUB/codex.prompt" "dep-5-bump
 t "and names both its paths"            sh -c 'grep -qF -- "- web/yarn.lock  (+0 -10, lockfile, deleted)" "$1" && grep -qF -- "- app/yarn.lock  (+10 -0, lockfile)" "$1"' _ "$STUB/codex.prompt"
 
 fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
-mkdir -p "$PROJ/x"; echo x-content > "$PROJ/x/a.txt"; git -C "$PROJ" add x; git -C "$PROJ" commit -q -m "a directory"
+mkdir -p "$PROJ/x"; echo x-content > "$PROJ/x/a.txt"; echo x-rule > "$PROJ/x/.gitattributes"; git -C "$PROJ" add x; git -C "$PROJ" commit -q -m "a directory"
 git -C "$PROJ" rm -q -r x; printf 'bin\0\1' > "$PROJ/x"; printf 'gen-extra\n' > "$PROJ/snap/extra.json"; git -C "$PROJ" add x snap
 t "a binary file where a directory was: exit 0" review --task "$T/task" --base HEAD
 t "still sends the files deleted from that directory" has "$STUB/codex.prompt" "-x-content"
 t "names the binary file"               has "$STUB/codex.prompt" "- x  (binary)"
 t "and still leaves out a generated file changed beside it" not has "$STUB/codex.prompt" "gen-extra"
 t "which is named"                      has "$STUB/codex.prompt" "- snap/extra.json  (+1 -0, generated)"
+t "and a .gitattributes deleted with the directory is shown once" test "$(grep -c -F -- 'diff --git a/x/.gitattributes' "$STUB/codex.prompt")" = 1
 
 fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
 echo webfile-content > "$PROJ/webf"; git -C "$PROJ" add webf; git -C "$PROJ" commit -q -m "a file"
@@ -766,6 +767,19 @@ t "a lockfile in a directory where a file was, with a relative order file: exit 
 t "sends the file's deletion"           has "$STUB/codex.prompt" "-webfile-content"
 t "and none of the lockfile"            not has "$STUB/codex.prompt" "lock-under-webf"
 git -C "$PROJ" config --unset diff.orderFile
+
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
+printf '*.dat2 -diff\n' > "$PROJ/.git/extra-attributes"; git -C "$PROJ" config core.attributesFile .git/extra-attributes
+echo dat-text > "$PROJ/data.dat2"; git -C "$PROJ" add data.dat2
+t "a relative attributes file that marks a file -diff: exit 0" review --task "$T/task" --base HEAD
+t "has the file named as binary"        has "$STUB/codex.prompt" "- data.dat2  (binary)"
+git -C "$PROJ" config --unset core.attributesFile
+
+fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
+printf '%s\n' 0123456789abcdef0123456789abcdef01234567 > "$PROJ/.git/baseline-review/snap"; echo more >> "$PROJ/app.txt"; stubs
+t "a later round whose last snapshot is gone is refused: exit 3" rc_is 3 review
+t "and says to start over"              has "$T/review.out" "Start over: --restart --task <file>"
+t "before any reviewer is asked"        not test -e "$STUB/codex.prompt"
 
 # 3,000 paths of about 760 bytes: more than the 2 MB a Linux command line holds, and macOS's 1 MB.
 fresh; long=$(printf '%0250d' 0); deep="gen/$long/$long/$long"; mkdir -p "$PROJ/$deep"
@@ -929,9 +943,11 @@ git -C "$WITHSUB" config diff.ignoreSubmodules all
 PROJ=$WITHSUB; stubs
 t "a submodule update is reviewed" review --task "$T/task"
 t "even when git is configured to ignore submodules in diffs" has "$STUB/codex.prompt" "$NEWDEP"
-git -C "$WITHSUB" config diff.submodule diff; stubs
+git -C "$WITHSUB" config diff.submodule diff; printf 'dep linguist-generated\n' > "$WITHSUB/.gitattributes"; git -C "$WITHSUB" add .gitattributes; stubs
 t "a submodule shown as a diff, as the project asks: exit 0" review --task "$T/task"
 t "has the lines changed inside it sent" has "$STUB/codex.prompt" "+v2"
+t "even where a generated rule matches the submodule's path" not has "$STUB/codex.prompt" "- dep  ("
+git -C "$WITHSUB" rm -q --cached .gitattributes; rm -f "$WITHSUB/.gitattributes"
 git -C "$WITHSUB" config diff.submodule log; mkdir -p "$WITHSUB/d"; echo lock-d > "$WITHSUB/d/yarn.lock"; git -C "$WITHSUB" add d; stubs
 t "a submodule shown as a log, right after a file left out: exit 0" review --task "$T/task"
 t "keeps its summary"                   has "$STUB/codex.prompt" "> two"
