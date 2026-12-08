@@ -736,7 +736,7 @@ cmd_review() {
         die "the review that passed '$branch' was by: $(cat "$S.last/reviewers" 2>/dev/null). To have '$reviewers' review, start over with --restart --task <file>$([ -n "$parent" ] || printf ' --base %s' "$base") --reviewers '$reviewers'"
       # A copy, marked until its round reaches the reviewers, so that any stop before then
       # leaves the review that passed as it was.
-      rm -rf "$S.next" && cp -R "$S.last" "$S.next" && : > "$S.next/carried" && mv "$S.next" "$S" ||
+      rm -rf "$S.next" && cp -R "$S.last" "$S.next" && : > "$S.next/carried" && : > "$S.next/carried-on" && mv "$S.next" "$S" ||
         die "could not carry on the review kept in $S.last"
       followup=$(cat "$S/round")
     else
@@ -798,10 +798,10 @@ cmd_review() {
   # Deleted files left out of the patch, and of the delta, are laid out in the copy under these.
   OLD="$VIEW/.baseline-deleted.${W##*.}" OLDD="$VIEW/.baseline-deleted-since-last-round.${W##*.}"
   patch_of "$base" "$snap" "$R/left-out" "$OLD" > "$R/change.patch" || die "could not build the patch for this change"
-  # A review starts only on a difference. A later round goes on without one: what changed since
-  # the last round, a revert of the whole change included, is still to be reviewed.
-  if [ "$round" -eq 1 ] && [ ! -s "$R/change.patch" ] && [ ! -s "$R/left-out" ]; then
-    rm -rf "$R"; [ -e "$S/sent" ] || rm -rf "$S"
+  # A review needs a difference from its base. One that carries on a pass does not: taking the
+  # whole change back after it passed is a change to review.
+  if [ ! -e "$S/carried-on" ] && [ ! -s "$R/change.patch" ] && [ ! -s "$R/left-out" ]; then
+    rm -rf "$R"; [ "$round" -gt 1 ] || [ -e "$S/sent" ] || rm -rf "$S"
     die "nothing to review: no tracked difference from $(git rev-parse --short "$base"). Pass --base <ref> for another base; git add new files."
   fi
   # A change is reviewed only at the size /plan allows a layer: about 300 changed lines to aim for,

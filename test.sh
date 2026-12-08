@@ -590,6 +590,11 @@ git -C "$PROJ" commit -q -m "take the whole change back"; stubs
 t "a revert of the whole change after a pass is carried on: exit 0" review
 t "with the removal sent"               sh -c 'sed -n "/BEGIN DELTA/,/END DELTA/p" "$1" | grep -qxF -- "-brand-new-file"' _ "$STUB/codex.prompt"
 t "and its tree is approved"            approved
+w1=$(git -C "$PROJ" rev-parse HEAD); echo not-yet-passed >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "a change"
+finding "counts wrong" > "$STUB/codex.reply"; review --restart --task "$T/task"
+git -C "$PROJ" reset -q --hard "$w1"; stubs
+t "a review that never passed still stops on no difference from its base: exit 3" rc_is 3 review
+t "before any reviewer is asked"        not test -e "$STUB/codex.prompt"
 review --task "$T/task"; echo restart-edit >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "an edit before a restart"
 stubs; rm -f "$PROVEN/codex"; echo "not json" > "$STUB/codex.reply"
 BASELINE_REVIEW_ATTEMPTS=1 t "a restart whose reviewer cannot be proven: exit 2" rc_is 2 review --restart --task "$T/task"
