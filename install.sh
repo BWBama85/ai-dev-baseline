@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install, check or remove the baseline for Claude Code.
+# Install, check or remove the baseline for Claude Code, and for Pi where Pi is installed.
 #
 #   ./install.sh              Link this clone into ~/.claude and write its settings entries. Idempotent.
 #   ./install.sh --check      Report what is linked and written. Exit 1 if anything is missing.
@@ -7,12 +7,13 @@
 #   --quiet                   Print problems only.
 #
 # It owns three things and nothing else:
-#   - symlinks under ~/.claude, ~/.codex and ~/.gemini that point into this clone;
+#   - the symlinks into this clone it makes under ~/.claude and Pi's agent directory, each known by
+#     its name and exact target, and those baseline v3 made there and under ~/.codex and ~/.gemini;
 #   - hook entries in ~/.claude/settings.json that run a script it installed;
 #   - the entries in that file that let `baseline ready|review|approved|pr|answer|doctor` run outside the Bash sandbox
 #     without a permission prompt (the reviewers' CLIs cannot start inside the sandbox).
-# Anything else at a path it wants is reported and left alone. Links and hooks left by baseline
-# v3 point into this clone too, so the same rule removes them.
+# Anything else at a path it wants is reported and left alone, a link of the owner's into this clone
+# included.
 #
 # Runs on bash 3.2 and later.
 
@@ -24,6 +25,11 @@ SETTINGS="$CLAUDE/settings.json"
 # Claude Code hands a hook command to a shell. Stored literally, with $HOME left for that shell
 # to expand, it survives any character a home directory can hold.
 HOOK_CMD='"$HOME/.claude/baseline/hooks/session-start.sh"'
+# Pi's agent directory, found the way Pi finds it. Pi gets the same rules and skills where it is
+# installed, which is where that directory exists.
+PI=${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}
+case "$PI" in \~|\~/*) PI="$HOME${PI#\~}" ;; esac
+PI=${PI%"${PI##*[!/]}"}   # without trailing slashes, so the names below are the ones find prints
 MODE=install
 QUIET=0
 PROBLEMS=0
@@ -52,10 +58,16 @@ wanted() {
   printf '%s\t%s\n' "$ROOT" "$CLAUDE/baseline"
   printf '%s\t%s\n' "$ROOT/rules/baseline.md" "$CLAUDE/rules/baseline.md"
   printf '%s\t%s\n' "$ROOT/rules/lessons.md" "$CLAUDE/rules/baseline-lessons.md"
+  # Pi reads one instructions file and one addition to its system prompt from that directory.
+  if [ -d "$PI" ]; then
+    printf '%s\t%s\n' "$ROOT/rules/baseline.md" "$PI/AGENTS.md"
+    printf '%s\t%s\n' "$ROOT/rules/lessons.md" "$PI/APPEND_SYSTEM.md"
+  fi
   for d in "$ROOT"/skills/*/; do
     [ -f "${d}SKILL.md" ] || continue
     d=${d%/}
     printf '%s\t%s\n' "$d" "$CLAUDE/skills/${d##*/}"
+    [ ! -d "$PI" ] || printf '%s\t%s\n' "$d" "$PI/skills/${d##*/}"
   done
 }
 
@@ -71,17 +83,72 @@ ours() {
   return 1
 }
 
-# Remove every symlink into this clone that is not in the wanted set ($1: 1 keeps the wanted set).
+# True when the link $1 is one an install writes, by this release or an earlier one: at one of its
+# names, holding exactly the target it writes there. A skill's link keeps that shape after the
+# skill is retired. Any other link is the owner's, whatever it points to.
+made() {
+  local t
+  case "$1" in
+    "$CLAUDE/baseline") t=$ROOT ;;
+    "$CLAUDE/rules/baseline.md"|"$PI/AGENTS.md") t=$ROOT/rules/baseline.md ;;
+    "$CLAUDE/rules/baseline-lessons.md"|"$PI/APPEND_SYSTEM.md") t=$ROOT/rules/lessons.md ;;
+    "$CLAUDE/skills/"*/*|"$PI/skills/"*/*) return 1 ;;
+    "$CLAUDE/skills/"*|"$PI/skills/"*) t=$ROOT/skills/${1##*/} ;;
+    *) return 1 ;;
+  esac
+  [ -L "$1" ] && [ "$(readlink "$1")" = "$t" ]
+}
+
+# True when the link $1 is one baseline v3 made. v3 kept its files in agents/<agent>/ and scripts/,
+# which v4 does not have, and linked each one into that agent's directory at the same relative path,
+# or below ai-dev-baseline/ there for Claude and Codex and below config/ for Gemini.
+v3_link() {
+  local a sub rel t rest=""
+  case "$1" in
+    "$CLAUDE"/*) a=claude sub=ai-dev-baseline rel=${1#"$CLAUDE"/} ;;
+    "$HOME/.codex"/*) a=codex sub=ai-dev-baseline rel=${1#"$HOME/.codex"/} ;;
+    "$HOME/.gemini"/*) a=gemini sub=config rel=${1#"$HOME/.gemini"/} ;;
+    *) return 1 ;;
+  esac
+  [ -L "$1" ] || return 1
+  t=$(readlink "$1") || return 1
+  case "$t" in /*) ;; *) t="$(dirname "$1")/$t" ;; esac
+  while [ ! -d "$t" ] && [ "$t" != "/" ]; do rest="/${t##*/}$rest"; t=$(dirname "$t"); done
+  t=$(cd "$t" 2>/dev/null && pwd -P)$rest || return 1
+  case "$t" in
+    "$ROOT/agents/$a/"*) t=${t#"$ROOT/agents/$a/"} ;;
+    "$ROOT/scripts/"*) t=${t#"$ROOT/"} ;;
+    *) return 1 ;;
+  esac
+  [ "$rel" = "$t" ] || [ "$rel" = "$sub/$t" ]
+}
+
+# Pi reads one instructions file from its directory: the first of these names it finds. Prints
+# that file when it is not the baseline's rules, which Pi then does not read.
+pi_other_instructions() {
+  local f
+  for f in AGENTS.override.md AGENTS.md AGENTS.MD CLAUDE.md CLAUDE.MD; do
+    [ -f "$PI/$f" ] || continue
+    # On a case-insensitive disk AGENTS.MD is the AGENTS.md the install made.
+    if made "$PI/AGENTS.md" && [ "$PI/$f" -ef "$PI/AGENTS.md" ]; then return 1; fi
+    printf '%s\n' "$PI/$f"; return 0
+  done
+  return 1
+}
+
+# Remove the links that are this install's and not wanted: v3's, a retired skill's, and with $1 = 0
+# (uninstall) every one. Ownership is decided by the link alone, so it does not matter which of
+# these directories are links to one another.
 prune() {
   local keep=$1 link dir
   # Each directory a link is made in is searched in its own right, since any of them may itself be
   # a symlink (a dotfiles setup), which find follows only where it starts.
   while IFS= read -r link; do
-    ours "$link" || continue
+    v3_link "$link" || made "$link" || continue
     if [ "$keep" -eq 1 ] && wanted | cut -f2 | grep -qxF "$link"; then continue; fi
     if rm -f "$link" 2>/dev/null; then say "removed  $(short "$link")"
     else problem "could not remove $(short "$link")"; fi
-  done < <(for dir in "$CLAUDE" "$CLAUDE/skills" "$CLAUDE/rules" "$HOME/.codex" "$HOME/.codex/skills" "$HOME/.gemini"; do
+  done < <(for dir in "$CLAUDE" "$CLAUDE/skills" "$CLAUDE/rules" "$HOME/.codex" "$HOME/.codex/skills" "$HOME/.gemini" "$PI" "$PI/skills"; do
              [ -d "$dir" ] || continue
              find -H "$dir" -maxdepth 3 -type l 2>/dev/null
            done | sort -u)
@@ -93,11 +160,14 @@ prune() {
 }
 
 link_all() {
-  local target link
+  local target link other
   wanted | while IFS="$(printf '\t')" read -r target link; do
-    if [ "$link" -ef "$target" ] && [ -L "$link" ]; then
+    if [ "$link" = "$PI/AGENTS.md" ] && other=$(pi_other_instructions); then
+      echo "PROBLEM  Pi reads its instructions from one file, and $(short "$other") is not this install's, so Pi was not given the baseline's rules. Left alone; move it aside and re-run." >&2
       continue
-    elif [ -L "$link" ] && ours "$link"; then
+    elif made "$link"; then
+      continue
+    elif v3_link "$link"; then
       rm -f "$link"
     elif [ -e "$link" ] || [ -L "$link" ]; then
       echo "PROBLEM  $(short "$link") exists and is not this install's. Left alone; move it aside and re-run." >&2
@@ -187,13 +257,16 @@ settings() {
 }
 
 check() {
-  local target link bad=0
+  local target link other bad=0
   while IFS="$(printf '\t')" read -r target link; do
-    if [ -L "$link" ] && [ "$link" -ef "$target" ]; then echo "ok       $(short "$link")"
+    if made "$link" && [ -e "$link" ]; then echo "ok       $(short "$link")"
     else echo "MISSING  $(short "$link")"; bad=1; fi
   done <<EOF
 $(wanted)
 EOF
+  if [ -d "$PI" ] && other=$(pi_other_instructions); then
+    echo "MISSING  the baseline's rules in Pi: Pi reads $(short "$other") as its instructions instead"; bad=1
+  fi
   if command -v jq >/dev/null 2>&1 && [ -f "$SETTINGS" ] &&
      jq -e --arg cmd "$HOOK_CMD" '[.hooks.SessionStart[]?.hooks[]?.command] | index($cmd) != null' "$SETTINGS" >/dev/null 2>&1; then
     echo "ok       update hook in $(short "$SETTINGS")"

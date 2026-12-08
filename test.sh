@@ -20,7 +20,7 @@ export GIT_CONFIG_GLOBAL="$T/gitconfig"
 # A caller's GIT_DIR or GIT_INDEX_FILE would aim the fixture commands at the caller's repository.
 # shellcheck disable=SC2046
 unset $(git rev-parse --local-env-vars)
-unset BASELINE_REVIEW_TIMEOUT BASELINE_REVIEW_ATTEMPTS CODEX_HOME
+unset BASELINE_REVIEW_TIMEOUT BASELINE_REVIEW_ATTEMPTS CODEX_HOME PI_CODING_AGENT_DIR
 mkdir -p "$HOME" "$TMPDIR"
 
 FAIL=0
@@ -105,6 +105,7 @@ t "removes v3 links under ~/.codex"   not test -L "$HOME/.codex/skills/debug"
 t "keeps the owner's skill"           has "$HOME/.claude/skills/mine/SKILL.md" mine
 t "keeps the owner's rule"            has "$HOME/.claude/rules/context7.md" mine
 t "keeps a link that points elsewhere" test -L "$HOME/.claude/skills/foreign"
+t "makes nothing for Pi where Pi is not installed" not test -e "$HOME/.pi"
 t "wires exactly one update hook" test "$(jq --arg c "$HOOK_CMD" '[.hooks.SessionStart[].hooks[] | select(.command == $c)] | length' "$S")" = 1
 t "the hook command runs from a home with a space in it" sh -c "$HOOK_CMD"
 t "removes every v3 hook"       not grep -qE 'implement-issue-gate|state-claim-gate|session-currency' "$S"
@@ -146,6 +147,119 @@ t "install fails when ~/.claude/baseline is someone else's" rc_is 1 "$CLONE/inst
 t "and then wires no hook into it" not grep -q session-start.sh "$S"
 rm -r "$HOME/.claude/baseline"
 t "install recovers once that is moved" "$CLONE/install.sh"
+
+# --- Pi, where it is installed ---------------------------------------------------------------
+
+PIDIR="$HOME/.pi/agent"
+mkdir -p "$PIDIR"
+echo '{"theirs": true}' > "$PIDIR/settings.json"
+t "install links into Pi's agent directory once it exists" "$CLONE/install.sh"
+t "Pi gets the rules as its instructions file" test "$PIDIR/AGENTS.md" -ef "$CLONE/rules/baseline.md"
+t "and the shared lessons as an addition to its system prompt" test "$PIDIR/APPEND_SYSTEM.md" -ef "$CLONE/rules/lessons.md"
+t "and each of the five skills"  sh -c 'for n in plan implement peer-review adopt release; do test -L "$1/skills/$n" && test "$1/skills/$n" -ef "$2/skills/$n" || exit 1; done' _ "$PIDIR" "$CLONE"
+# What T3 shows is what Pi lists. Where Pi is installed, ask it, offline and with no session.
+if command -v pi > /dev/null 2>&1; then
+  ( cd "$T/elsewhere" && printf '{"type":"get_commands"}\n' | PI_CODING_AGENT_DIR="$PIDIR" PI_OFFLINE=1 pi --mode rpc --no-session 2> /dev/null ) > "$T/pi-commands.json"
+  t "Pi lists the five skills, as the user's own" jq -e '[.data.commands[] | select(.source == "skill" and .sourceInfo.scope == "user") | .name] | sort == ["skill:adopt","skill:implement","skill:peer-review","skill:plan","skill:release"]' "$T/pi-commands.json"
+else
+  echo "skip  Pi is not installed here, so what it lists is not asked"
+fi
+t "and keeps Pi's own settings"  has "$PIDIR/settings.json" theirs
+rm "$PIDIR/skills/plan"
+t "--check fails when one of Pi's links is missing" rc_is 1 "$CLONE/install.sh" --check
+t "and install puts it back"     sh -c '"$1/install.sh" && test "$2/skills/plan" -ef "$1/skills/plan"' _ "$CLONE" "$PIDIR"
+rm "$PIDIR/AGENTS.md"
+echo "the owner's own Pi instructions" > "$PIDIR/AGENTS.md"
+t "install reports an instructions file of the owner's in Pi's directory" rc_is 1 "$CLONE/install.sh"
+t "and leaves it alone"          has "$PIDIR/AGENTS.md" "the owner's own Pi instructions"
+rm "$PIDIR/AGENTS.md"
+t "install recovers once it is moved" "$CLONE/install.sh"
+echo "the owner's override" > "$PIDIR/AGENTS.override.md"
+t "install reports an instructions file Pi would read in place of the rules" rc_is 1 "$CLONE/install.sh"
+t "--check fails while it is there" rc_is 1 "$CLONE/install.sh" --check
+t "and the file is left alone"   has "$PIDIR/AGENTS.override.md" "the owner's override"
+rm "$PIDIR/AGENTS.override.md" "$PIDIR/AGENTS.md"
+echo "the owner's own Pi instructions" > "$PIDIR/CLAUDE.md"
+t "install reports an instructions file the rules would take the place of" rc_is 1 "$CLONE/install.sh"
+t "and does not displace it"     sh -c '! test -e "$1/AGENTS.md" && grep -q "own Pi instructions" "$1/CLAUDE.md"' _ "$PIDIR"
+rm "$PIDIR/CLAUDE.md"
+t "install recovers once those are moved" "$CLONE/install.sh"
+echo "added after the install" > "$PIDIR/CLAUDE.md"
+t "an instructions file Pi reads after the rules does not fail --check" "$CLONE/install.sh" --check
+rm "$PIDIR/CLAUDE.md"
+ln -s "$CLONE/skills/peer-review" "$PIDIR/skills/review"
+ln -s "$CLONE/skills/retired" "$PIDIR/skills/retired"
+t "install takes back a skill link of its own that no release has any more" sh -c '"$1/install.sh" && ! test -L "$2/skills/retired"' _ "$CLONE" "$PIDIR"
+t "and keeps a link of the owner's into this clone under another name" test -L "$PIDIR/skills/review"
+ln -s "$CLONE/skills/gone" "$PIDIR/skills/alias-of-gone"
+mkdir "$PIDIR/skills/mine"
+ln -s "$CLONE/skills/plan" "$PIDIR/skills/mine/plan"
+ln -s "$CLONE/agents/claude/skills/implement-issue" "$PIDIR/skills/v3-review"
+ln -s "$CLONE/agents/claude/skills/implement-issue" "$HOME/.claude/skills/old-review"
+t "and one of the owner's to something the clone no longer has" sh -c '"$1/install.sh" && test -L "$2/skills/alias-of-gone"' _ "$CLONE" "$PIDIR"
+t "and one of the owner's under a skill's name, a level down" test -L "$PIDIR/skills/mine/plan"
+t "and links of the owner's to a v3 skill, in Pi's directory or under another name" sh -c 'test -L "$1/skills/v3-review" && test -L "$2/old-review"' _ "$PIDIR" "$HOME/.claude/skills"
+ln -s "$CLONE/skills/plan" "$T/dotfiles-plan"
+rm "$PIDIR/skills/plan"
+ln -s "$T/dotfiles-plan" "$PIDIR/skills/plan"
+t "install reports a link at a skill's name that reaches it through one of the owner's" rc_is 1 "$CLONE/install.sh"
+t "and uninstall leaves that link as it was" sh -c '"$1/uninstall.sh"; test "$(readlink "$2/skills/plan")" = "$3"' _ "$CLONE" "$PIDIR" "$T/dotfiles-plan"
+rm "$PIDIR/skills/plan"
+t "install is whole again once it is moved" "$CLONE/install.sh"
+# Which of these directories are links to one another does not change whose a link is.
+mv "$HOME/.claude/skills" "$T/claude-skills-aside"
+ln -s "$PIDIR/skills" "$HOME/.claude/skills"
+mkdir "$PIDIR/skills/team"
+ln -s "$CLONE/skills/peer-review/SKILL.md" "$PIDIR/skills/team/SKILL.md"
+ln -s "$CLONE/agents/claude/skills/implement-issue" "$PIDIR/skills/team/implement-issue"
+t "with ~/.claude/skills a link to Pi's skills, install exits 0" "$CLONE/install.sh"
+t "and keeps the owner's links into this clone there, one named like a v3 skill a level down" sh -c 'test -L "$1/review" && test -L "$1/team/SKILL.md" && test -L "$1/team/implement-issue"' _ "$PIDIR/skills"
+rm "$PIDIR/skills/plan"
+ln -s "$CLONE/skills/peer-review" "$PIDIR/skills/plan"
+t "it reports a link of the owner's at a skill's name there" rc_is 1 "$CLONE/install.sh"
+t "and leaves it pointing where the owner pointed it" test "$(readlink "$PIDIR/skills/plan")" = "$CLONE/skills/peer-review"
+rm "$PIDIR/skills/plan"
+t "uninstall keeps the owner's links there too" sh -c '"$1/uninstall.sh" && test -L "$2/review" && test -L "$2/team/SKILL.md" && test -L "$2/team/implement-issue" && ! test -e "$2/adopt"' _ "$CLONE" "$PIDIR/skills"
+rm -r "$PIDIR/skills/team" "$HOME/.claude/skills"
+mv "$T/claude-skills-aside" "$HOME/.claude/skills"
+mv "$PIDIR/skills" "$T/pi-skills-aside"
+ln -s "$HOME/.claude/skills" "$PIDIR/skills"
+t "with Pi's skills a link to ~/.claude/skills, a first install gives Pi its instructions and every skill" sh -c '"$1/install.sh" && test "$2/AGENTS.md" -ef "$1/rules/baseline.md" && test "$2/APPEND_SYSTEM.md" -ef "$1/rules/lessons.md" && for n in plan implement peer-review adopt release; do test "$2/skills/$n" -ef "$1/skills/$n" || exit 1; done' _ "$CLONE" "$PIDIR"
+t "and uninstall takes all of it back" sh -c '"$1/uninstall.sh" && ! test -e "$2/AGENTS.md" && ! test -e "$2/APPEND_SYSTEM.md" && ! test -e "$2/skills/plan"' _ "$CLONE" "$PIDIR"
+rm "$PIDIR/skills"
+mv "$T/pi-skills-aside" "$PIDIR/skills"
+[ ! -e "$HOME/.codex/skills" ] || mv "$HOME/.codex/skills" "$T/codex-skills-aside"
+mkdir -p "$HOME/.codex"
+ln -s "$PIDIR/skills" "$HOME/.codex/skills"
+t "with ~/.codex/skills a link to Pi's skills, install and uninstall keep the owner's link there" sh -c '"$1/install.sh" && test -L "$2/review" && "$1/uninstall.sh" && test -L "$2/review"' _ "$CLONE" "$PIDIR/skills"
+rm "$HOME/.codex/skills"
+[ ! -e "$T/codex-skills-aside" ] || mv "$T/codex-skills-aside" "$HOME/.codex/skills"
+t "install is whole again once they are apart" "$CLONE/install.sh"
+rm "$PIDIR/APPEND_SYSTEM.md"
+ln -s "$CLONE/rules/baseline.md" "$PIDIR/APPEND_SYSTEM.md"
+t "install reports a link of the owner's into this clone at a path it wants in Pi's directory" rc_is 1 "$CLONE/install.sh"
+t "and leaves it pointing where the owner pointed it" test "$(readlink "$PIDIR/APPEND_SYSTEM.md")" = "$CLONE/rules/baseline.md"
+rm "$PIDIR/APPEND_SYSTEM.md"
+t "install recovers once that is moved too" "$CLONE/install.sh"
+mkdir -p "$HOME/other pi"
+# shellcheck disable=SC2088  # Pi expands a leading tilde in this variable itself
+PI_CODING_AGENT_DIR="~/other pi" "$CLONE/install.sh" > /dev/null 2>&1
+t "a moved agent directory is found the way Pi finds it, tilde included" test "$HOME/other pi/skills/adopt" -ef "$CLONE/skills/adopt"
+PI_CODING_AGENT_DIR="$HOME/other pi/" "$CLONE/uninstall.sh" > /dev/null 2>&1
+t "and uninstall finds its links there, given with a trailing slash" sh -c '! test -e "$1/skills/adopt" && ! test -e "$1/AGENTS.md" && ! test -e "$1/APPEND_SYSTEM.md"' _ "$HOME/other pi"
+rm -r "$HOME/other pi"
+mkdir -p "$HOME/.codex/config"
+ln -s "$CLONE/agents/codex/AGENTS.md" "$HOME/.codex/config/AGENTS.md"
+t "with Pi's directory in ~/.codex, install reports an instructions link of the owner's there" rc_is 1 env PI_CODING_AGENT_DIR="$HOME/.codex/config" "$CLONE/install.sh"
+t "and uninstall leaves it as it was" sh -c 'PI_CODING_AGENT_DIR="$1" "$2/uninstall.sh"; test "$(readlink "$1/AGENTS.md")" = "$2/agents/codex/AGENTS.md"' _ "$HOME/.codex/config" "$CLONE"
+rm -r "$HOME/.codex/config"
+"$CLONE/install.sh" > /dev/null 2>&1
+rm -f "$HOME/.claude/skills/adopt"
+ln -s "$CLONE/agents/claude/skills/adopt" "$HOME/.claude/skills/adopt"
+t "with Pi's directory set to ~/.claude, a v3 skill link is still upgraded" sh -c 'PI_CODING_AGENT_DIR="$1/.claude" "$2/install.sh" && test "$1/.claude/skills/adopt" -ef "$2/skills/adopt"' _ "$HOME" "$CLONE"
+PI_CODING_AGENT_DIR="$HOME/.claude" "$CLONE/uninstall.sh" > /dev/null 2>&1
+t "and uninstall removes the install" sh -c '! test -e "$1/baseline" && ! test -e "$1/rules/baseline.md" && ! test -e "$1/skills/adopt" && ! test -e "$1/AGENTS.md"' _ "$HOME/.claude"
+t "the install in place is whole again" "$CLONE/install.sh"
 
 git clone -q "$ORIGIN" "$T/second"
 t "uninstalling from another clone exits 0" "$T/second/uninstall.sh"
@@ -1411,6 +1525,10 @@ t "uninstall removes its no-prompt entries" not grep -q 'baseline/bin/baseline' 
 t "uninstall keeps the owner's entries" test "$(jq -c '[.permissions.allow, .permissions.defaultMode, .sandbox.excludedCommands]' "$S")" = '[["Bash(git status)"],"auto",["git *"]]'
 t "uninstall keeps the owner's hook"   test "$(jq -r '.hooks.Stop[0].hooks[0].command' "$S")" = "echo mine"
 t "uninstall keeps the owner's skill"  has "$HOME/.claude/skills/mine/SKILL.md" mine
+t "uninstall removes Pi's links"       sh -c '! test -e "$1/AGENTS.md" && ! test -e "$1/APPEND_SYSTEM.md" && ! test -e "$1/skills/adopt"' _ "$PIDIR"
+t "and keeps Pi's own settings"        has "$PIDIR/settings.json" theirs
+t "and the owner's link under another name" sh -c 'test -L "$1/review" && test -L "$1/alias-of-gone" && test -L "$1/mine/plan" && test -L "$1/v3-review"' _ "$PIDIR/skills"
+t "and the owner's link to a v3 skill under ~/.claude" test -L "$HOME/.claude/skills/old-review"
 t "--check fails after uninstall"      rc_is 1 "$CLONE/install.sh" --check
 
 # --- ~/.claude that is itself a symlink -------------------------------------------------------
