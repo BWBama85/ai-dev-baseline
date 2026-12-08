@@ -77,9 +77,10 @@ Do not describe the solution. The reviewers judge the change against this text.
   everything the review covered, uncommitted edits included, so that the old branch holds all of
   it; where those edits sit on the default branch, create a branch for them before committing. File the layers the same way, then build them as a stack on what the refused change was
   reviewed against (the default branch, or the layer below it in an existing stack), bottom
-  first, taking each layer's part of the work from the old branch (`git checkout <old branch> --
-  <paths>`, or the commits that belong to it), and leave the old branch as it is until the stack
-  has merged.
+  first, taking each layer's part of the work from the old branch: the files that belong wholly to
+  one layer with `git restore --source=<old branch> --staged --worktree -- <paths>` (which also
+  carries over a deletion), and a file several layers change by applying its hunks one layer at a
+  time. Leave the old branch as it is until the stack has merged.
 - **No tracker** (no remote, or a host without issues): write the same plan into a file, one
   section per layer in order. That file is what `/implement` works from.
 
