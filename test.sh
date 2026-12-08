@@ -156,8 +156,7 @@ echo '{"theirs": true}' > "$PIDIR/settings.json"
 t "install links into Pi's agent directory once it exists" "$CLONE/install.sh"
 t "Pi gets the rules as its instructions file" test "$PIDIR/AGENTS.md" -ef "$CLONE/rules/baseline.md"
 t "and the shared lessons as an addition to its system prompt" test "$PIDIR/APPEND_SYSTEM.md" -ef "$CLONE/rules/lessons.md"
-t "and each skill"               test "$PIDIR/skills/implement" -ef "$CLONE/skills/implement"
-t "the release skill among them" test "$PIDIR/skills/release" -ef "$CLONE/skills/release"
+t "and each of the five skills"  sh -c 'for n in plan implement peer-review adopt release; do test -L "$1/skills/$n" && test "$1/skills/$n" -ef "$2/skills/$n" || exit 1; done' _ "$PIDIR" "$CLONE"
 t "and keeps Pi's own settings"  has "$PIDIR/settings.json" theirs
 rm "$PIDIR/skills/plan"
 t "--check fails when one of Pi's links is missing" rc_is 1 "$CLONE/install.sh" --check
@@ -168,6 +167,20 @@ t "install reports an instructions file of the owner's in Pi's directory" rc_is 
 t "and leaves it alone"          has "$PIDIR/AGENTS.md" "the owner's own Pi instructions"
 rm "$PIDIR/AGENTS.md"
 t "install recovers once it is moved" "$CLONE/install.sh"
+echo "the owner's override" > "$PIDIR/AGENTS.override.md"
+t "install reports an instructions file Pi would read in place of the rules" rc_is 1 "$CLONE/install.sh"
+t "--check fails while it is there" rc_is 1 "$CLONE/install.sh" --check
+t "and the file is left alone"   has "$PIDIR/AGENTS.override.md" "the owner's override"
+rm "$PIDIR/AGENTS.override.md" "$PIDIR/AGENTS.md"
+echo "the owner's own Pi instructions" > "$PIDIR/CLAUDE.md"
+t "install reports an instructions file the rules would take the place of" rc_is 1 "$CLONE/install.sh"
+t "and does not displace it"     sh -c '! test -e "$1/AGENTS.md" && grep -q "own Pi instructions" "$1/CLAUDE.md"' _ "$PIDIR"
+rm "$PIDIR/CLAUDE.md"
+t "install recovers once those are moved" "$CLONE/install.sh"
+ln -s "$CLONE/skills/peer-review" "$PIDIR/skills/review"
+ln -s "$CLONE/skills/retired" "$PIDIR/skills/retired"
+t "install takes back a skill link of its own that no release has any more" sh -c '"$1/install.sh" && ! test -L "$2/skills/retired"' _ "$CLONE" "$PIDIR"
+t "and keeps a link of the owner's into this clone under another name" test -L "$PIDIR/skills/review"
 mkdir -p "$HOME/other pi"
 # shellcheck disable=SC2088  # Pi expands a leading tilde in this variable itself
 PI_CODING_AGENT_DIR="~/other pi" "$CLONE/install.sh" > /dev/null 2>&1
@@ -1443,6 +1456,7 @@ t "uninstall keeps the owner's hook"   test "$(jq -r '.hooks.Stop[0].hooks[0].co
 t "uninstall keeps the owner's skill"  has "$HOME/.claude/skills/mine/SKILL.md" mine
 t "uninstall removes Pi's links"       sh -c '! test -e "$1/AGENTS.md" && ! test -e "$1/APPEND_SYSTEM.md" && ! test -e "$1/skills/adopt"' _ "$PIDIR"
 t "and keeps Pi's own settings"        has "$PIDIR/settings.json" theirs
+t "and the owner's link under another name" test -L "$PIDIR/skills/review"
 t "--check fails after uninstall"      rc_is 1 "$CLONE/install.sh" --check
 
 # --- ~/.claude that is itself a symlink -------------------------------------------------------

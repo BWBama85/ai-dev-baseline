@@ -81,9 +81,28 @@ ours() {
   return 1
 }
 
+# Pi's directory is the owner's, so the links an install makes there are known by name and taken
+# back only while each still points exactly where the install pointed it.
+pi_made() {
+  local l
+  printf '%s\t%s\n' "$ROOT/rules/baseline.md" "$PI/AGENTS.md"
+  printf '%s\t%s\n' "$ROOT/rules/lessons.md" "$PI/APPEND_SYSTEM.md"
+  for l in "$PI"/skills/*; do printf '%s\t%s\n' "$ROOT/skills/${l##*/}" "$l"; done
+}
+
+# Pi reads one instructions file from its directory, the first of these names it finds. Prints
+# one there that is not the baseline's rules: Pi would read it in their place, or lose it to them.
+pi_other_instructions() {
+  local f
+  for f in AGENTS.override.md AGENTS.md AGENTS.MD CLAUDE.md CLAUDE.MD; do
+    if [ -f "$PI/$f" ] && ! [ "$PI/$f" -ef "$ROOT/rules/baseline.md" ]; then printf '%s\n' "$PI/$f"; return 0; fi
+  done
+  return 1
+}
+
 # Remove every symlink into this clone that is not in the wanted set ($1: 1 keeps the wanted set).
 prune() {
-  local keep=$1 link dir
+  local keep=$1 link dir target
   # Each directory a link is made in is searched in its own right, since any of them may itself be
   # a symlink (a dotfiles setup), which find follows only where it starts.
   while IFS= read -r link; do
@@ -91,10 +110,18 @@ prune() {
     if [ "$keep" -eq 1 ] && wanted | cut -f2 | grep -qxF "$link"; then continue; fi
     if rm -f "$link" 2>/dev/null; then say "removed  $(short "$link")"
     else problem "could not remove $(short "$link")"; fi
-  done < <(for dir in "$CLAUDE" "$CLAUDE/skills" "$CLAUDE/rules" "$HOME/.codex" "$HOME/.codex/skills" "$HOME/.gemini" "$PI" "$PI/skills"; do
+  done < <(for dir in "$CLAUDE" "$CLAUDE/skills" "$CLAUDE/rules" "$HOME/.codex" "$HOME/.codex/skills" "$HOME/.gemini"; do
              [ -d "$dir" ] || continue
              find -H "$dir" -maxdepth 3 -type l 2>/dev/null
            done | sort -u)
+  if [ -d "$PI" ]; then
+    while IFS="$(printf '\t')" read -r target link; do
+      [ -L "$link" ] && [ "$(readlink "$link")" = "$target" ] || continue
+      if [ "$keep" -eq 1 ] && wanted | cut -f2 | grep -qxF "$link"; then continue; fi
+      if rm -f "$link" 2>/dev/null; then say "removed  $(short "$link")"
+      else problem "could not remove $(short "$link")"; fi
+    done < <(pi_made)
+  fi
   # Directories v3 created to hold only its own links.
   for dir in "$CLAUDE/scripts" "$CLAUDE/ai-dev-baseline" "$HOME/.codex/scripts" "$HOME/.codex/ai-dev-baseline"; do
     rmdir "$dir" 2>/dev/null
@@ -103,9 +130,12 @@ prune() {
 }
 
 link_all() {
-  local target link
+  local target link other
   wanted | while IFS="$(printf '\t')" read -r target link; do
-    if [ "$link" -ef "$target" ] && [ -L "$link" ]; then
+    if [ "$link" = "$PI/AGENTS.md" ] && other=$(pi_other_instructions); then
+      echo "PROBLEM  Pi reads its instructions from one file, and $(short "$other") is not this install's, so Pi was not given the baseline's rules. Left alone; move it aside and re-run." >&2
+      continue
+    elif [ "$link" -ef "$target" ] && [ -L "$link" ]; then
       continue
     elif [ -L "$link" ] && ours "$link"; then
       rm -f "$link"
@@ -197,13 +227,16 @@ settings() {
 }
 
 check() {
-  local target link bad=0
+  local target link other bad=0
   while IFS="$(printf '\t')" read -r target link; do
     if [ -L "$link" ] && [ "$link" -ef "$target" ]; then echo "ok       $(short "$link")"
     else echo "MISSING  $(short "$link")"; bad=1; fi
   done <<EOF
 $(wanted)
 EOF
+  if [ -d "$PI" ] && other=$(pi_other_instructions); then
+    echo "MISSING  the baseline's rules in Pi: Pi reads $(short "$other") as its instructions instead"; bad=1
+  fi
   if command -v jq >/dev/null 2>&1 && [ -f "$SETTINGS" ] &&
      jq -e --arg cmd "$HOOK_CMD" '[.hooks.SessionStart[]?.hooks[]?.command] | index($cmd) != null' "$SETTINGS" >/dev/null 2>&1; then
     echo "ok       update hook in $(short "$SETTINGS")"
