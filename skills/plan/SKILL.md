@@ -30,7 +30,8 @@ reviewer would want to judge separately, using these rules:
 - **One concern per layer.** A refactor that makes room for a change is its own layer, below the
   change. A behaviour change and a rename never share one.
 - **Small enough to hold in mind.** Aim for under about 300 changed lines, not counting generated
-  files, lockfiles and pure moves. A layer that will pass about 1,000 is split again.
+  files, lockfiles and pure moves. A layer that will pass about 1,000 is split again:
+  `baseline review` refuses a change over 1,000 before any reviewer sees it, and says so over 300.
 - **The project works after every layer.** Its check passes with that layer and the ones below
   it, without the ones above. Tests travel with the code they test.
 - **Ordered by what depends on what.** What the rest builds on goes at the bottom: a data shape
@@ -72,6 +73,10 @@ Do not describe the solution. The reviewers judge the change against this text.
   parent issue and name the parent in each layer's issue.
 - **An issue you were asked to split** becomes the parent: leave its text as it is and file the
   layers under it.
+- **A branch that already exists and is too large** (the review refused it): file the layers the
+  same way, then build them as a stack from the default branch, bottom first, taking each layer's
+  part of the work from the old branch (`git checkout <old branch> -- <paths>`, or the commits
+  that belong to it), and leave the old branch as it is until the stack has merged.
 - **No tracker** (no remote, or a host without issues): write the same plan into a file, one
   section per layer in order. That file is what `/implement` works from.
 

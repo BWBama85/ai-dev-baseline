@@ -6,7 +6,7 @@
 #       a real question, and says whether the project is set up. The reviewers are the ones this
 #       project's reviews use (see review), or with --reviewers the ones named.
 #       Exit 0 ready · 1 something it names must be fixed first.
-#   baseline review [--task <file>] [--disputes <file>] [--base <ref>] [--reviewers <names>] [--restart]
+#   baseline review [--task <file>] [--disputes <file>] [--base <ref>] [--reviewers <names>] [--restart] [--large]
 #       One round of review over everything that differs from the base: commits, staged and
 #       unstaged edits. Only tracked content is sent, and reviewers are pointed at a copy of the
 #       tracked files; `git add` a new file to include it. A binary file, a lockfile and a file
@@ -17,7 +17,10 @@
 #       round, and the reviewers are shown the lines removed and added. A finding the author
 #       disputes (a line "ID: reason" in the disputes file) is ruled on by every reviewer, and is
 #       dropped only when a majority of all agents, the author included, says it is not an issue.
-#       Exit 0 PASS · 1 FAIL, findings to fix · 2 FAIL, a reviewer could not answer · 3 usage.
+#       A change over 1,000 changed lines (left-out files not counted, a moved file counted as a
+#       move) is refused every round before any reviewer is asked, unless the owner's request let
+#       this review through with --large; over 300 the round says it is larger than a layer should be.
+#       Exit 0 PASS · 1 FAIL, findings to fix · 2 FAIL, a reviewer could not answer · 3 usage or refused.
 #       On a layer of a stack of pull requests (gh stack) the base is the layer below.
 #       Who reviews is a full list of names, from one of two places. --reviewers names them for
 #       the review that starts with it (`codex,gemini`, or `gemini` alone). Otherwise the
@@ -521,6 +524,21 @@ patch_of() {
       git -c attr.tree="$to" diff --ignore-submodules=none "$fp" "$to" -- . ':(exclude,glob)**/.gitattributes' || return 1
       [ "${#dropped[@]}" -eq 0 ] || printf '%s\0' "${dropped[@]}" | xargs -0 -s 65536 git -c attr.tree="$to" diff --ignore-submodules=none --no-renames --diff-filter=D "$from" "$to" -- || return 1 ;;
   esac
+  # How large what is sent is, into $3.size: the lines added and removed, a moved file counted as
+  # a move, then each file's share, largest first. Files left out do not count.
+  { git -c attr.tree="$to" diff --ignore-submodules=none -M --numstat -z "$fp" "$to" -- &&
+    { [ "${#dropped[@]}" -eq 0 ] || printf '%s\0' "${dropped[@]}" | xargs -0 -s 65536 git diff --ignore-submodules=none \
+        --no-renames --diff-filter=D --numstat -z "$from" "$to" --; }; } > "$list.num" || { rm -f "$list.num"; return 1; }
+  while IFS= read -r -d '' rec; do
+    p=${rec#*$'\t'*$'\t'}
+    # A moved file's record has no path of its own: its old and new paths follow it.
+    [ -n "$p" ] || { IFS= read -r -d '' p && IFS= read -r -d '' p; } || return 1
+    q=${rec%%$'\t'*}; rec=${rec#*$'\t'}; rec=${rec%%$'\t'*}
+    case "$q$rec" in *[!0-9]*) q=0 rec=0 ;; esac
+    printf '%s %s\n' "$((q + rec))" "$p"
+  done < "$list.num" > "$list.sizes" || { rm -f "$list.num" "$list.sizes"; return 1; }
+  { awk '{ t += $1 } END { print t + 0 }' "$list.sizes"; sort -rn "$list.sizes" | head -n 5; } > "$list.size"
+  rm -f "$list.num" "$list.sizes"
   # The .gitattributes files come last, as they are written (text, no converter or external tool,
   # no rename detection), so that no mark comes into force unseen.
   git diff --no-ext-diff --text --no-textconv --no-renames "$from" "$to" -- ':(glob)**/.gitattributes'
@@ -570,7 +588,7 @@ approval_of() {
 }
 
 cmd_review() {
-  local base="" parent="" task="" disputes="" reviewers="" restart=0 retask=0 OLD OLDD GD ORDER ATTRS S R A round names r cand snap prev now must voters branch d bad tofix left_out pid mark why
+  local base="" parent="" task="" disputes="" reviewers="" restart=0 large=0 size retask=0 OLD OLDD GD ORDER ATTRS S R A round names r cand snap prev now must voters branch d bad tofix left_out pid mark why
   while [ $# -gt 0 ]; do
     case "$1" in
       --base)     [ $# -ge 2 ] || die "--base needs a ref";      base=$2;     shift 2 ;;
@@ -578,6 +596,7 @@ cmd_review() {
       --disputes) [ $# -ge 2 ] || die "--disputes needs a file"; disputes=$2; shift 2 ;;
       --reviewers) [ $# -ge 2 ] || die "--reviewers needs the names"; reviewers=$(reviewers_named "$2") || exit 3; shift 2 ;;
       --restart)  restart=1; shift ;;
+      --large)    large=1; shift ;;
       *) die "review: unknown argument '$1'" ;;
     esac
   done
@@ -720,6 +739,19 @@ cmd_review() {
     rm -rf "$R"; [ "$round" -gt 1 ] || [ -e "$S/sent" ] || rm -rf "$S"
     die "nothing to review: no tracked difference from $(git rev-parse --short "$base"). Pass --base <ref> for another base; git add new files."
   fi
+  # A change is reviewed only at the size /plan allows a layer: about 300 changed lines to aim for,
+  # 1,000 at most. Above that it is refused, every round, before any reviewer is asked, unless the
+  # owner let this review through (--large).
+  [ "$large" -eq 0 ] || : > "$S/large" || die "could not record --large in the session"
+  size=$(head -n 1 "$R/left-out.size" 2>/dev/null) && [ -n "$size" ] || die "could not count the lines of this change"
+  if [ "$size" -gt 1000 ] && [ ! -e "$S/large" ]; then
+    printf 'baseline review: refused. This change is %s changed lines, and a review takes 1,000 at most.\n' "$size" >&2
+    printf 'Generated files, lockfiles and binary files are not counted, and a moved file counts as a move. Most of it is in:\n' >&2
+    tail -n +2 "$R/left-out.size" | sed 's/^\([0-9]*\) \(.*\)$/  \1  \2/' >&2
+    printf 'Split the work with /plan, which also says how to split a branch that already exists, and review each part.\n' >&2
+    rm -rf "$R"; [ "$round" -gt 1 ] || [ -e "$S/sent" ] || rm -rf "$S"
+    exit 3
+  fi
   names=$(cat "$S/reviewers" 2>/dev/null) || names=""
   [ -n "$names" ] || die "the session's list of reviewers cannot be read; run with --restart"
   prev=$(cat "$S/snap" 2>/dev/null) || prev=""
@@ -832,6 +864,7 @@ cmd_review() {
   printf 'baseline review: round %s, base %s, reviewers: %s%s\n' "$round" "$(git rev-parse --short "$base")" "$names" \
     "$(sed 's/^/ (from /; s/$/)/' "$S/from" 2>/dev/null)"
   [ "$retask" -eq 0 ] || printf 'The task changed since the last round, and the reviewers were shown how.\n'
+  [ "$size" -le 300 ] || printf 'This change is %s changed lines: larger than a layer should be (about 300).\n' "$size"
   # A reviewer counts only with a reply that passes the same test again here, in this process.
   bad=""
   for r in $names; do

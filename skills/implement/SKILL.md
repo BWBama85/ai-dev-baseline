@@ -63,7 +63,8 @@ Work is tracked as issues, and one issue is one layer: one branch, one pull requ
 - **Plain text:** follow `/plan` first (read `~/.claude/skills/plan/SKILL.md` if it is not
   loaded). It files one issue, or one per layer when the work needs more, and those are what you
   build. Where the project has no tracker, the plan it writes to a file stands in for the issues.
-- An issue that turns out to be too large for one review (`/plan` step 2) is split with `/plan`
+- An issue that turns out to be too large for one review (`/plan` step 2: about 300 changed lines
+  to aim for, 1,000 at most, which `baseline review` refuses to go past) is split with `/plan`
   before you build it.
 - Read the project's instructions, including the lessons in its baseline block, and the code or
   system you are about to change.

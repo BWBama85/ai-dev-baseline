@@ -795,8 +795,9 @@ hw="hw/$long/$long/$long"; mkdir -p "$PROJ/$hw"
 n=0; while [ "$n" -lt 3000 ]; do echo "$n" > "$PROJ/$hw/f-$n"; n=$((n + 1)); done
 git -C "$PROJ" add hw; git -C "$PROJ" commit -q -m "handwritten files"
 git -C "$PROJ" rm -q -r hw; printf 'bin\0' > "$PROJ/hw"; git -C "$PROJ" add hw
-t "a binary file where that many handwritten files were: exit 0" review --task "$T/task" --base HEAD
+t "a binary file where that many handwritten files were: exit 0" review --task "$T/task" --base HEAD --large
 t "sends their deletion"                has "$STUB/codex.prompt" "diff --git a/$hw/f-2999 b/$hw/f-2999"
+git -C "$PROJ" reset -q --hard HEAD~1; git -C "$PROJ" clean -q -f -d
 
 fresh; mkdir -p "$PROJ/sub"; printf '*.txt linguist-generated -diff\n' > "$PROJ/sub/.gitattributes"
 echo sub-source > "$PROJ/sub/s.txt"; git -C "$PROJ" add sub/s.txt
@@ -850,6 +851,42 @@ t "before any reviewer is asked"        not test -e "$STUB/codex.prompt"
 t "a change of only a lockfile is still reviewed" review --task "$T/task" --base HEAD
 t "by name"                             has "$STUB/codex.prompt" "- go.sum  (+1 -0, lockfile)"
 
+git -C "$PROJ" switch -q work; git -C "$PROJ" reset -q --hard "$WORKTIP"; git -C "$PROJ" clean -q -f -d
+
+# --- review: the size a review takes -----------------------------------------------------------
+
+lines() { n=0; while [ "$n" -lt "$2" ]; do echo "$3-$n"; n=$((n + 1)); done > "$1"; }
+WORKTIP=$(git -C "$PROJ" rev-parse work)
+fresh; lines "$PROJ/big.txt" 1001 hand; git -C "$PROJ" add big.txt
+t "a change over 1,000 changed lines is refused: exit 3" rc_is 3 review --task "$T/task"
+t "it says how large it is"             has "$T/review.out" "changed lines, and a review takes 1,000 at most"
+t "names the file that holds most of it" has "$T/review.out" "  1001  big.txt"
+t "and says to split it with /plan"     has "$T/review.out" "Split the work with /plan"
+t "before any reviewer is asked"        not test -e "$STUB/codex.prompt"
+t "and leaves no review in progress"    not test -e "$PROJ/.git/baseline-review"
+t "unless the owner lets it through: exit 0" review --task "$T/task" --large
+t "and the round says it is larger than a layer should be" has "$T/review.out" "larger than a layer should be (about 300)"
+
+fresh; mkdir -p "$PROJ/snap"; lines "$PROJ/snap/big.json" 1500 gen; printf 'snap/** linguist-generated\n' > "$PROJ/.gitattributes"
+git -C "$PROJ" add snap .gitattributes
+t "generated lines do not count: exit 0" review --task "$T/task"
+t "nor does the round say it is large"  not has "$T/review.out" "larger than a layer should be"
+
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
+lines "$PROJ/moved.txt" 1500 moved; git -C "$PROJ" add moved.txt; git -C "$PROJ" commit -q -m "a big file"
+git -C "$PROJ" mv moved.txt lib-moved.txt
+t "a moved file counts as a move: exit 0" review --task "$T/task" --base HEAD
+git -C "$PROJ" reset -q --hard HEAD~1; git -C "$PROJ" clean -q -f -d
+
+fresh; finding "counts wrong" > "$STUB/codex.reply"
+t "a small change with a finding: exit 1" rc_is 1 review --task "$T/task"
+lines "$PROJ/grown.txt" 1100 grown; git -C "$PROJ" add grown.txt; stubs
+t "that grows past the size through its fixes is refused: exit 3" rc_is 3 review
+t "before any reviewer is asked again"  not test -e "$STUB/codex.prompt"
+finding "counts wrong" > "$STUB/codex.reply"
+t "with --large it goes on: exit 1"     rc_is 1 review --large
+stubs; echo again >> "$PROJ/grown.txt"; git -C "$PROJ" add grown.txt
+t "and the review it let through stays let through: exit 0" review
 git -C "$PROJ" switch -q work; git -C "$PROJ" reset -q --hard "$WORKTIP"; git -C "$PROJ" clean -q -f -d
 
 # --- review: the edges -----------------------------------------------------------------------
