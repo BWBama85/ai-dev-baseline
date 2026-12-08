@@ -436,7 +436,7 @@ snapshot() {
 # with all its settings, the reviewed tree's .gitattributes read through attr.tree (git 2.42). A
 # submodule shown inline is shown whole: its files are another repository's (#722).
 patch_of() {
-  local from=$1 to=$2 list=$3 old=$4 rec p q name why fp cb="" ct="" i=0 bins=() adds=() dels=() paths=() gen=() raw=() out=() dropped=()
+  local from=$1 to=$2 list=$3 old=$4 rec p q name why fp cb="" ct="" empty="" i=0 adds=() dels=() paths=() gen=() raw=() out=() dropped=()
   : > "$list" && : > "$list.info" && : > "$list.paths" || return 1
   vgit diff --ignore-submodules=none --numstat --no-renames -z "$from" "$to" -- > "$list.num" &&
     vgit diff --ignore-submodules=none --raw --no-abbrev --no-renames -z "$from" "$to" -- > "$list.raw" ||
@@ -545,27 +545,21 @@ patch_of() {
     # A moved file's record has no path of its own: its old and new paths follow it.
     [ -n "$p" ] || { IFS= read -r -d '' name && IFS= read -r -d '' p; } || return 1
     q=${rec%%$'\t'*}; rec=${rec#*$'\t'}; rec=${rec%%$'\t'*}
-    # A file git counts as binary and still sends (a .gitattributes marked -diff, say) is
-    # counted below from its text.
-    case "$q$rec" in *[!0-9]*) bins+=(":(literal)$p"); [ -z "$name" ] || bins+=(":(literal)$name"); continue ;; esac
+    # A file git counts as binary and still sends (a .gitattributes marked -diff, say) is counted
+    # from the text of its two versions, by their ids, so that no path matches anything else.
+    case "$q$rec" in *[!0-9]*)
+      [ -n "$empty" ] || empty=$(git hash-object -w -t blob /dev/null) || return 1
+      q=$(git rev-parse --verify --quiet "$cb:${name:-$p}") || q=$empty
+      rec=$(git rev-parse --verify --quiet "$ct:$p") || rec=$empty
+      rec=$(git diff --text --no-textconv --no-ext-diff --no-color "$q" "$rec" |
+            awk '/^@@/ { h = 1; next } h && /^[-+]/ { n++ } END { print n + 0 }') || return 1
+      q=0 ;;
+    esac
     # One line per file, for the refusal to name: a newline in a name is shown as \n.
     case "$p" in *$'\n'*) p=${p//$'\n'/\\n} ;; esac
     [ "$((q + rec))" -eq 0 ] || printf '%s  %s\n' "$((q + rec))" "$p"
   done < "$list.num" > "$list.top" || { rm -f "$list.num" "$list.top"; return 1; }
   rm -f "$list.num"
-  if [ "${#bins[@]}" -gt 0 ]; then
-    printf '%s\0' "${bins[@]}" | xargs -0 -s 65536 git diff --ignore-submodules=none -M --text --no-textconv --no-ext-diff \
-      --no-color --src-prefix=a/ --dst-prefix=b/ "$cb" "$ct" -- > "$list.count" || { rm -f "$list.count"; return 1; }
-    awk 'function flush() { if (n) print n "  " name; n = 0; name = "" }
-      function strip(x) { if (x ~ /^"/) x = substr(x, 2, length(x) - 2); sub(/^[ab]\//, "", x); return x }
-      /^diff --git / { flush(); hunk = 0; next }
-      !hunk && /^--- / { name = strip(substr($0, 5)) }
-      !hunk && /^\+\+\+ / { if (substr($0, 5) != "/dev/null") name = strip(substr($0, 5)) }
-      /^@@/ { hunk = 1; next }
-      hunk && /^[-+]/ { n++ }
-      END { flush() }' "$list.count" >> "$list.top" || { rm -f "$list.count"; return 1; }
-    rm -f "$list.count"
-  fi
   awk '{ t += $1 } END { print t + 0 }' "$list.top" > "$list.size" || return 1
   # The .gitattributes files come last, as they are written (text, no converter or external tool,
   # no rename detection), so that no mark comes into force unseen.
@@ -733,7 +727,9 @@ cmd_review() {
   [ -z "$parent" ] || [ "$(git rev-parse --verify --quiet "refs/heads/$parent^{commit}")" = "$base" ] ||
     die "the layer below, '$parent', has changed since this review began. Bring this layer onto it (gh stack rebase --upstack from '$parent'), then start the review again: --restart --task <file>$(naming "$(cat "$S/reviewers" 2>/dev/null)" "$(cat "$S/from" 2>/dev/null)")"
   round=$(( $(cat "$S/round") + 1 ))
-  R="$S/r$round"
+  # The round is built apart, and takes the place of an earlier attempt at it (whose log the
+  # command may have named) only once the size check lets it go ahead.
+  R="$S/r$round.next"
   rm -rf "$R"; mkdir -p "$R" || die "cannot create $R"
 
   # The review reads the working tree. A file whose staged content differs from it would let a
@@ -785,6 +781,7 @@ cmd_review() {
     exit 3
   fi
   rm -f "$S/task.keep"
+  rm -rf "$S/r$round" && mv "$R" "$S/r$round" && R="$S/r$round" || die "cannot create $S/r$round"
   names=$(cat "$S/reviewers" 2>/dev/null) || names=""
   [ -n "$names" ] || die "the session's list of reviewers cannot be read; run with --restart"
   prev=$(cat "$S/snap" 2>/dev/null) || prev=""
