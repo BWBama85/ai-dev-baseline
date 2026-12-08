@@ -192,7 +192,13 @@ ln -s "$CLONE/skills/retired" "$PIDIR/skills/retired"
 t "install takes back a skill link of its own that no release has any more" sh -c '"$1/install.sh" && ! test -L "$2/skills/retired"' _ "$CLONE" "$PIDIR"
 t "and keeps a link of the owner's into this clone under another name" test -L "$PIDIR/skills/review"
 ln -s "$CLONE/skills/gone" "$PIDIR/skills/alias-of-gone"
+mkdir "$PIDIR/skills/mine"
+ln -s "$CLONE/skills/plan" "$PIDIR/skills/mine/plan"
+ln -s "$CLONE/agents/claude/skills/implement-issue" "$PIDIR/skills/v3-review"
+ln -s "$CLONE/agents/claude/skills/implement-issue" "$HOME/.claude/skills/old-review"
 t "and one of the owner's to something the clone no longer has" sh -c '"$1/install.sh" && test -L "$2/skills/alias-of-gone"' _ "$CLONE" "$PIDIR"
+t "and one of the owner's under a skill's name, a level down" test -L "$PIDIR/skills/mine/plan"
+t "and links of the owner's to a v3 skill, in Pi's directory or under another name" sh -c 'test -L "$1/skills/v3-review" && test -L "$2/old-review"' _ "$PIDIR" "$HOME/.claude/skills"
 ln -s "$CLONE/skills/plan" "$T/dotfiles-plan"
 rm "$PIDIR/skills/plan"
 ln -s "$T/dotfiles-plan" "$PIDIR/skills/plan"
@@ -1514,7 +1520,8 @@ t "uninstall keeps the owner's hook"   test "$(jq -r '.hooks.Stop[0].hooks[0].co
 t "uninstall keeps the owner's skill"  has "$HOME/.claude/skills/mine/SKILL.md" mine
 t "uninstall removes Pi's links"       sh -c '! test -e "$1/AGENTS.md" && ! test -e "$1/APPEND_SYSTEM.md" && ! test -e "$1/skills/adopt"' _ "$PIDIR"
 t "and keeps Pi's own settings"        has "$PIDIR/settings.json" theirs
-t "and the owner's link under another name" sh -c 'test -L "$1/review" && test -L "$1/alias-of-gone"' _ "$PIDIR/skills"
+t "and the owner's link under another name" sh -c 'test -L "$1/review" && test -L "$1/alias-of-gone" && test -L "$1/mine/plan" && test -L "$1/v3-review"' _ "$PIDIR/skills"
+t "and the owner's link to a v3 skill under ~/.claude" test -L "$HOME/.claude/skills/old-review"
 t "--check fails after uninstall"      rc_is 1 "$CLONE/install.sh" --check
 
 # --- ~/.claude that is itself a symlink -------------------------------------------------------

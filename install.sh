@@ -92,22 +92,26 @@ made() {
     "$CLAUDE/baseline") t=$ROOT ;;
     "$CLAUDE/rules/baseline.md"|"$PI/AGENTS.md") t=$ROOT/rules/baseline.md ;;
     "$CLAUDE/rules/baseline-lessons.md"|"$PI/APPEND_SYSTEM.md") t=$ROOT/rules/lessons.md ;;
+    "$CLAUDE/skills/"*/*|"$PI/skills/"*/*) return 1 ;;
     "$CLAUDE/skills/"*|"$PI/skills/"*) t=$ROOT/skills/${1##*/} ;;
     *) return 1 ;;
   esac
   [ -L "$1" ] && [ "$(readlink "$1")" = "$t" ]
 }
 
-# True when the link $1 points into the tree baseline v3 kept in this clone (agents/, scripts/),
-# which v4 does not have. v3 made those links.
+# True when the link $1 is one baseline v3 made: in a directory v3 wrote to, and named like what it
+# points to in the tree v3 kept in this clone (agents/, scripts/), which v4 does not have.
 v3_link() {
   local t rest=""
+  case "$1" in "$CLAUDE"/*|"$HOME/.codex"/*|"$HOME/.gemini"/*) ;; *) return 1 ;; esac
   [ -L "$1" ] || return 1
   t=$(readlink "$1") || return 1
   case "$t" in /*) ;; *) t="$(dirname "$1")/$t" ;; esac
   while [ ! -d "$t" ] && [ "$t" != "/" ]; do rest="/${t##*/}$rest"; t=$(dirname "$t"); done
   t=$(cd "$t" 2>/dev/null && pwd -P) || return 1
-  case "$t$rest/" in "$ROOT/agents/"*|"$ROOT/scripts/"*) return 0 ;; esac
+  t=$t$rest
+  [ "${1##*/}" = "${t##*/}" ] || return 1
+  case "$t/" in "$ROOT/agents/"*|"$ROOT/scripts/"*) return 0 ;; esac
   return 1
 }
 
