@@ -711,13 +711,33 @@ printf '.gitattributes diff=strip\n' > "$PROJ/src/.gitattributes"
 git -C "$PROJ" add snap src old; git -C "$PROJ" commit -q -m "a generated table, rules and a lockfile"
 git -C "$PROJ" mv snap/table.txt src/table.txt; echo handwritten-row >> "$PROJ/src/table.txt"
 printf '# comment-marker\n' >> "$PROJ/src/.gitattributes"; git -C "$PROJ" config diff.strip.textconv "grep -v '^#'"
+mkdir -p "$PROJ/src/sub"; printf '# only-comment\n' > "$PROJ/src/sub/.gitattributes"; git -C "$PROJ" add src/sub
 git -C "$PROJ" mv old new; ln -s new "$PROJ/old"; echo lock-two > "$PROJ/new/yarn.lock"; git -C "$PROJ" add -A src new old
 t "a generated file moved to a handwritten path and edited: exit 0" review --task "$T/task" --base HEAD
 t "the edit is sent"                    has "$STUB/codex.prompt" "+handwritten-row"
 t "a .gitattributes line its converter would drop is sent" has "$STUB/codex.prompt" "+# comment-marker"
+t "and one made only of what the converter drops, which makes it fail" has "$STUB/codex.prompt" "+# only-comment"
 t "a lockfile whose directory became a symlink is named as deleted" has "$STUB/codex.prompt" "- old/yarn.lock  (+0 -1, lockfile, deleted)"
 t "and what it held is laid out"        has "$STUB/codex.deleted" "lock-one"
 git -C "$PROJ" config --unset diff.strip.textconv
+
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d; git -C "$PROJ" config diff.renames false
+mkdir -p "$PROJ/lib"; printf 'line-%s\n' 1 2 3 4 5 6 7 8 > "$PROJ/lib/a.txt"; git -C "$PROJ" add lib; git -C "$PROJ" commit -q -m "a source file"
+git -C "$PROJ" mv lib/a.txt lib/b.txt; echo line-9 >> "$PROJ/lib/b.txt"; git -C "$PROJ" add lib
+t "a project that turns rename detection off: exit 0" review --task "$T/task" --base HEAD
+t "has a move sent as it asks"          not has "$STUB/codex.prompt" "rename from lib/a.txt"
+git -C "$PROJ" config --unset diff.renames
+
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
+printf '*.boom diff=boom\n' > "$PROJ/lib/.gitattributes"; echo content > "$PROJ/lib/x.boom"
+git -C "$PROJ" config diff.boom.textconv "test ! -e '$T/boom' && cat"
+git -C "$PROJ" add lib; finding "counts wrong" > "$STUB/codex.reply"
+t "a round with a file a converter reads: exit 1" rc_is 1 review --task "$T/task"
+git -C "$PROJ" rm -q -f lib/x.boom; : > "$T/boom"; stubs
+t "a converter that fails only on what changed since the last round stops the round: exit 3" rc_is 3 review
+t "and it says so"                      has "$T/review.out" "could not build what changed since the last round"
+t "before any reviewer is asked"        not test -e "$STUB/codex.prompt"
+rm -f "$T/boom"; git -C "$PROJ" config --unset diff.boom.textconv
 
 # 3,000 paths of about 760 bytes: more than the 2 MB a Linux command line holds, and macOS's 1 MB.
 fresh; long=$(printf '%0250d' 0); deep="gen/$long/$long/$long"; mkdir -p "$PROJ/$deep"

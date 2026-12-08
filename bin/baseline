@@ -429,7 +429,7 @@ snapshot() {
 # its lines added and removed, and why. One that $2 no longer has is laid out at its path under the
 # directory $4, made when the first one is, from where a reviewer can read what was deleted.
 patch_of() {
-  local from=$1 to=$2 list=$3 old=$4 marks="$W/_git/info/attributes" rec p q name why ren=-M i=0 adds=() dels=() paths=() gen=() stat=()
+  local from=$1 to=$2 list=$3 old=$4 marks="$W/_git/info/attributes" rec p q name why ren="" i=0 adds=() dels=() paths=() gen=() stat=()
   : > "$marks" && : > "$list" || return 1
   snapgit diff --ignore-submodules=none --numstat --no-renames -z "$from" "$to" -- > "$list.num" &&
     snapgit diff --ignore-submodules=none --name-status --no-renames -z "$from" "$to" -- > "$list.stat" ||
@@ -477,8 +477,9 @@ patch_of() {
     i=$((i + 1))
   done
   # A rename that pairs a file left out with one that is not would show as one binary difference,
-  # and hide the second: where there is one, the patch is built without rename detection.
-  snapgit diff -M --numstat -z "$from" "$to" -- . ':(exclude,glob)**/.gitattributes' > "$list.num" || { rm -f "$list.num"; return 1; }
+  # and hide the second: where there is one, the patch is built without rename detection. Otherwise
+  # renames are found as the project's git settings say.
+  snapgit diff --numstat -z "$from" "$to" -- . ':(exclude,glob)**/.gitattributes' > "$list.num" || { rm -f "$list.num"; return 1; }
   while IFS= read -r -d '' rec; do
     # A rename's record has no path of its own: its old and new paths follow it.
     [ -z "${rec#*$'\t'*$'\t'}" ] || continue
@@ -497,7 +498,7 @@ patch_of() {
   # Every file left out now shows as "Binary files ... differ", and so does no other: that section
   # is dropped. The .gitattributes files come last, as they are written (text, no converter, no
   # rename detection), so that no mark comes into force unseen.
-  snapgit diff "$ren" --no-color --no-ext-diff --submodule=short --ignore-submodules=none "$from" "$to" -- . ':(exclude,glob)**/.gitattributes' > "$list.patch" ||
+  snapgit diff ${ren:+"$ren"} --no-color --no-ext-diff --submodule=short --ignore-submodules=none "$from" "$to" -- . ':(exclude,glob)**/.gitattributes' > "$list.patch" ||
     { rm -f "$list.patch"; return 1; }
   awk 'function flush() { if (!bin) printf "%s", buf; buf = ""; bin = 0 }
        /^diff --git / { flush() }
@@ -723,6 +724,9 @@ cmd_review() {
   must=$(jq -r '[.[] | select(.status == "disputed") | .id] | join(" ")' "$R/ledger.json")
 
 
+  if [ "$round" -gt 1 ] && [ -n "$prev" ] && git cat-file -e "$prev^{commit}" 2>/dev/null; then
+    patch_of "$prev" "$snap" "$R/delta-left-out" "$OLDD" > "$R/delta.patch" || die "could not build what changed since the last round"
+  fi
   # The task the reviewers last answered on, against the one they are given now.
   [ "$round" -eq 1 ] || [ ! -f "$S/task.seen" ] || cmp -s "$S/task.seen" "$S/task.md" || retask=1
   {
@@ -756,7 +760,7 @@ cmd_review() {
             + ($dismissed | map(line) | join("\n")) + "\n" else "" end)' "$R/ledger.json"
       if [ -n "$prev" ] && git cat-file -e "$prev^{commit}" 2>/dev/null; then
         printf '\n### What changed since the last round\n\nRead this closely. You may still report a serious defect anywhere in the change.\n\n----- BEGIN DELTA -----\n'
-        patch_of "$prev" "$snap" "$R/delta-left-out" "$OLDD"
+        cat "$R/delta.patch"
         printf -- '----- END DELTA -----\n'
         if [ -s "$R/delta-left-out" ]; then
           printf '\nAlso changed since the last round, and left out of the delta as generated, binary or a lockfile. One that was deleted since the last round is at its path under %s.\n\n' "$OLDD"
