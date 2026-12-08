@@ -584,6 +584,12 @@ t "as its next round"                   has "$T/review.out" "carries on the revi
 echo head-edit >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "an edit after that pass"; stubs
 t "but not for a base that has moved since, such as HEAD: exit 3" rc_is 3 review --base HEAD
 t "which asks for a task"               has "$T/review.out" "the first round needs --task"
+t "/peer-review starts such a review over, on the base PASS printed" grep -qF 'start a new review instead, with `--restart`' "$SRC/skills/peer-review/SKILL.md"
+review --task "$T/task"; git -C "$PROJ" rm -q -r -f .; git -C "$PROJ" checkout main -- .
+git -C "$PROJ" commit -q -m "take the whole change back"; stubs
+t "a revert of the whole change after a pass is carried on: exit 0" review
+t "with the removal sent"               sh -c 'sed -n "/BEGIN DELTA/,/END DELTA/p" "$1" | grep -qxF -- "-brand-new-file"' _ "$STUB/codex.prompt"
+t "and its tree is approved"            approved
 review --task "$T/task"; echo restart-edit >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "an edit before a restart"
 stubs; rm -f "$PROVEN/codex"; echo "not json" > "$STUB/codex.reply"
 BASELINE_REVIEW_ATTEMPTS=1 t "a restart whose reviewer cannot be proven: exit 2" rc_is 2 review --restart --task "$T/task"
@@ -604,7 +610,7 @@ t "--restart starts over even with a pass on record" review --restart --task "$T
 t "at round 1"                          has "$T/review.out" "PASS (round 1, every reviewer)"
 git -C "$PROJ" switch -q work; git -C "$PROJ" reset -q --hard "$w0"; git -C "$PROJ" branch -f main "$m0"
 t "/peer-review says a change after a pass is reviewed without --task" grep -qF 'run step 2'"'"'s call again without `--task`' "$SRC/skills/peer-review/SKILL.md"
-t "and no longer says to start a new review with the base PASS printed" not grep -qF -- '--base` set to the base id' "$SRC/skills/peer-review/SKILL.md"
+t "and no longer says to start a new review after every change" not grep -qF -- 'start a **new** review from step 2' "$SRC/skills/peer-review/SKILL.md"
 
 fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
 echo "R1-codex-1: the task asks for exactly this" > "$T/disputes"

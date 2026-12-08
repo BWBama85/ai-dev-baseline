@@ -725,10 +725,13 @@ cmd_review() {
     # A change made after a pass is reviewed as what changed since the tree that passed: the review
     # that passed carries on as its next round, when it passed on the base this review would use
     # and the files now differ from what passed. A base that moved starts a new review.
+    if [ -n "$passed" ]; then
+      snap=$(snapshot) || die "git could not snapshot the working tree. Check that user.name and user.email are set."
+    fi
     if [ -n "$passed" ] && [ "$pbase" = "$base" ] && [ "$pparent" = "$parent" ] &&
        [ -n "$ppass" ] && [ "$(cat "$S.last/pass" 2>/dev/null)" = "$ppass" ] &&
        git cat-file -e "$(cat "$S.last/snap" 2>/dev/null)^{commit}" 2>/dev/null &&
-       snap=$(snapshot) && [ "$(git rev-parse "$snap^{tree}")" != "$passed" ]; then
+       [ "$(git rev-parse "$snap^{tree}")" != "$passed" ]; then
       [ -z "$reviewers" ] || [ "$reviewers" = "$(cat "$S.last/reviewers" 2>/dev/null)" ] ||
         die "the review that passed '$branch' was by: $(cat "$S.last/reviewers" 2>/dev/null). To have '$reviewers' review, start over with --restart --task <file>$([ -n "$parent" ] || printf ' --base %s' "$base") --reviewers '$reviewers'"
       # A copy, marked until its round reaches the reviewers, so that any stop before then
@@ -795,8 +798,10 @@ cmd_review() {
   # Deleted files left out of the patch, and of the delta, are laid out in the copy under these.
   OLD="$VIEW/.baseline-deleted.${W##*.}" OLDD="$VIEW/.baseline-deleted-since-last-round.${W##*.}"
   patch_of "$base" "$snap" "$R/left-out" "$OLD" > "$R/change.patch" || die "could not build the patch for this change"
-  if [ ! -s "$R/change.patch" ] && [ ! -s "$R/left-out" ]; then
-    rm -rf "$R"; [ "$round" -gt 1 ] || [ -e "$S/sent" ] || rm -rf "$S"
+  # A review starts only on a difference. A later round goes on without one: what changed since
+  # the last round, a revert of the whole change included, is still to be reviewed.
+  if [ "$round" -eq 1 ] && [ ! -s "$R/change.patch" ] && [ ! -s "$R/left-out" ]; then
+    rm -rf "$R"; [ -e "$S/sent" ] || rm -rf "$S"
     die "nothing to review: no tracked difference from $(git rev-parse --short "$base"). Pass --base <ref> for another base; git add new files."
   fi
   # A change is reviewed only at the size /plan allows a layer: about 300 changed lines to aim for,
