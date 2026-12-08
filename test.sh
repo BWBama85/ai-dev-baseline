@@ -795,8 +795,9 @@ hw="hw/$long/$long/$long"; mkdir -p "$PROJ/$hw"
 n=0; while [ "$n" -lt 3000 ]; do echo "$n" > "$PROJ/$hw/f-$n"; n=$((n + 1)); done
 git -C "$PROJ" add hw; git -C "$PROJ" commit -q -m "handwritten files"
 git -C "$PROJ" rm -q -r hw; printf 'bin\0' > "$PROJ/hw"; git -C "$PROJ" add hw
-t "a binary file where that many handwritten files were: exit 0" review --task "$T/task" --base HEAD
+t "a binary file where that many handwritten files were: exit 0" review --task "$T/task" --base HEAD --large
 t "sends their deletion"                has "$STUB/codex.prompt" "diff --git a/$hw/f-2999 b/$hw/f-2999"
+git -C "$PROJ" reset -q --hard HEAD~1; git -C "$PROJ" clean -q -f -d
 
 fresh; mkdir -p "$PROJ/sub"; printf '*.txt linguist-generated -diff\n' > "$PROJ/sub/.gitattributes"
 echo sub-source > "$PROJ/sub/s.txt"; git -C "$PROJ" add sub/s.txt
@@ -849,6 +850,117 @@ t "and it says so"                      has "$T/review.out" "could not build the
 t "before any reviewer is asked"        not test -e "$STUB/codex.prompt"
 t "a change of only a lockfile is still reviewed" review --task "$T/task" --base HEAD
 t "by name"                             has "$STUB/codex.prompt" "- go.sum  (+1 -0, lockfile)"
+
+git -C "$PROJ" switch -q work; git -C "$PROJ" reset -q --hard "$WORKTIP"; git -C "$PROJ" clean -q -f -d
+
+# --- review: the size a review takes -----------------------------------------------------------
+
+lines() { n=0; while [ "$n" -lt "$2" ]; do echo "$3-$n"; n=$((n + 1)); done > "$1"; }
+WORKTIP=$(git -C "$PROJ" rev-parse work)
+fresh; lines "$PROJ/big.txt" 1001 hand; git -C "$PROJ" add big.txt
+t "a change over 1,000 changed lines is refused: exit 3" rc_is 3 review --task "$T/task"
+t "it says how large it is"             has "$T/review.out" "changed lines, and a review takes 1,000 at most"
+t "names the file that holds most of it" has "$T/review.out" "  1001  big.txt"
+t "and says to split it with /plan"     has "$T/review.out" "Split the work with /plan"
+t "before any reviewer is asked"        not test -e "$STUB/codex.prompt"
+t "and leaves no review in progress"    not test -e "$PROJ/.git/baseline-review"
+t "unless the owner lets it through: exit 0" review --task "$T/task" --large
+t "and the round says it is larger than a layer should be" has "$T/review.out" "larger than a layer should be (about 300)"
+
+fresh; mkdir -p "$PROJ/snap"; lines "$PROJ/snap/big.json" 1500 gen; printf 'snap/** linguist-generated\n' > "$PROJ/.gitattributes"
+git -C "$PROJ" add snap .gitattributes
+t "generated lines do not count: exit 0" review --task "$T/task"
+t "nor does the round say it is large"  not has "$T/review.out" "larger than a layer should be"
+
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
+lines "$PROJ/moved.txt" 1500 moved; git -C "$PROJ" add moved.txt; git -C "$PROJ" commit -q -m "a big file"
+git -C "$PROJ" mv moved.txt lib-moved.txt; git -C "$PROJ" config diff.renames false
+t "a moved file counts as a move, even where the project turns rename detection off: exit 0" review --task "$T/task" --base HEAD
+git -C "$PROJ" config --unset diff.renames
+git -C "$PROJ" reset -q --hard HEAD~1; git -C "$PROJ" clean -q -f -d
+
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
+mkdir -p "$PROJ/src"; lines "$PROJ/src/table.txt" 1500 table; git -C "$PROJ" add src; git -C "$PROJ" commit -q -m "a table"
+git -C "$PROJ" mv src/table.txt table.txt; rmdir "$PROJ/src"; printf 'src linguist-generated\n' > "$PROJ/.gitattributes"; echo generated > "$PROJ/src"
+git -C "$PROJ" add .gitattributes src
+t "a move out of a directory a generated file took over counts as a move: exit 0" review --task "$T/task" --base HEAD
+git -C "$PROJ" reset -q --hard HEAD~1; git -C "$PROJ" clean -q -f -d
+
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
+mkdir -p "$PROJ/src"; lines "$PROJ/src/table.txt" 1500 table; echo generated-lib > "$PROJ/lib"
+printf 'src linguist-generated\nlib linguist-generated\n' > "$PROJ/.gitattributes"
+git -C "$PROJ" add src lib .gitattributes; git -C "$PROJ" commit -q -m "a table, and a generated file"
+git -C "$PROJ" rm -q lib; mkdir -p "$PROJ/lib"; git -C "$PROJ" mv src/table.txt lib/table.txt; rmdir "$PROJ/src"; echo generated > "$PROJ/src"
+git -C "$PROJ" add src lib
+t "a move between two directories generated files gave up and took over counts as a move: exit 0" review --task "$T/task" --base HEAD
+git -C "$PROJ" reset -q --hard HEAD~1; git -C "$PROJ" clean -q -f -d
+
+fresh; printf '#!/bin/sh\necho 0a1,1500\nsed "s/^/> /" "$5"\n' > "$T/normal"; chmod +x "$T/normal"
+printf '*.norm diff=normal\n' > "$PROJ/.gitattributes"; git -C "$PROJ" config diff.normal.command "$T/normal"
+lines "$PROJ/data.norm" 1500 norm; git -C "$PROJ" add .gitattributes data.norm
+t "an external diff tool that does not print a unified diff is counted by its lines: exit 3" rc_is 3 review --task "$T/task"
+git -C "$PROJ" config --unset diff.normal.command
+
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
+n=0; while [ "$n" -lt 501 ]; do echo "# template rule $n"; n=$((n + 1)); done > "$PROJ/attributes.template"
+git -C "$PROJ" add attributes.template; git -C "$PROJ" commit -q -m "a template"; git -C "$PROJ" mv attributes.template .gitattributes
+t "a template moved unchanged into place as .gitattributes: exit 0" review --task "$T/task" --base HEAD
+t "counts as a move too"                not has "$T/review.out" "larger than a layer should be"
+git -C "$PROJ" reset -q --hard HEAD~1; git -C "$PROJ" clean -q -f -d
+
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
+mkdir -p "$PROJ/olda"; n=0; while [ "$n" -lt 501 ]; do echo "# rule $n"; n=$((n + 1)); done > "$PROJ/olda/.gitattributes"
+git -C "$PROJ" add olda; git -C "$PROJ" commit -q -m "rules"; mkdir -p "$PROJ/newa"; git -C "$PROJ" mv olda/.gitattributes newa/.gitattributes
+t "a .gitattributes moved unchanged: exit 0" review --task "$T/task" --base HEAD
+t "counts as a move"                    not has "$T/review.out" "larger than a layer should be"
+git -C "$PROJ" reset -q --hard HEAD~1; git -C "$PROJ" clean -q -f -d
+
+fresh; git -C "$PROJ" config color.diff always; lines "$PROJ/big.txt" 1001 hand; git -C "$PROJ" add big.txt
+t "a change over the size is refused with the project's diff in colour: exit 3" rc_is 3 review --task "$T/task"
+git -C "$PROJ" config --unset color.diff
+
+fresh; git -C "$PROJ" config diff.noprefix true; mkdir -p "$PROJ/a"; lines "$PROJ/a/schema.sql" 1001 sql; git -C "$PROJ" add a
+t "a change over the size with the project's prefixes off: exit 3" rc_is 3 review --task "$T/task"
+t "names the file by its whole path"    has "$T/review.out" "  1001  a/schema.sql"
+git -C "$PROJ" config --unset diff.noprefix
+
+fresh; finding "counts wrong" > "$STUB/codex.reply"
+t "a small change with a finding: exit 1" rc_is 1 review --task "$T/task"
+lines "$PROJ/grown.txt" 1100 grown; git -C "$PROJ" add grown.txt; stubs
+t "that grows past the size through its fixes is refused: exit 3" rc_is 3 review
+t "before any reviewer is asked again"  not test -e "$STUB/codex.prompt"
+finding "counts wrong" > "$STUB/codex.reply"
+t "with --large it goes on: exit 1"     rc_is 1 review --large
+stubs; echo again >> "$PROJ/grown.txt"; git -C "$PROJ" add grown.txt
+t "and the review it let through stays let through: exit 0" review
+fresh; printf '.gitattributes -diff\n' > "$PROJ/.gitattributes"; n=0
+while [ "$n" -lt 1001 ]; do echo "# rule $n"; n=$((n + 1)); done >> "$PROJ/.gitattributes"; git -C "$PROJ" add .gitattributes
+t "a .gitattributes over the size, marked -diff itself, is refused: exit 3" rc_is 3 review --task "$T/task"
+
+fresh; printf 'one\n' > "$PROJ/$(printf 'notes\n1001')"; git -C "$PROJ" add -A -- "$(printf 'notes\n1001')"
+t "a file whose name holds a newline and a number is counted by its lines: exit 0" review --task "$T/task"
+
+fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
+printf 'Something else entirely.\n' > "$T/task-other"; lines "$PROJ/grown.txt" 1100 grown; git -C "$PROJ" add grown.txt; stubs
+t "a refused later round that carries a new task: exit 3" rc_is 3 review --task "$T/task-other"
+t "leaves the task the review was answering" has "$PROJ/.git/baseline-review/task.md" "Make it count to three."
+
+fresh; mkdir -p "$PROJ/sub"; printf '*.txt -diff\n' > "$PROJ/sub/.gitattributes"; lines "$PROJ/sub/s.txt" 1001 sub; git -C "$PROJ" add sub/s.txt
+REVIEW_PATH="$OLDGIT:$BIN:$SYS" t "on a git without attr.tree, a file an untracked rule calls binary still counts: exit 3" rc_is 3 review --task "$T/task"
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
+mkdir -p "$PROJ/src"; lines "$PROJ/src/config" 1001 old; git -C "$PROJ" add src; git -C "$PROJ" commit -q -m "a config file"
+git -C "$PROJ" rm -q src/config; mkdir -p "$PROJ/src/config"; echo one > "$PROJ/src/config/settings"; git -C "$PROJ" add src
+printf 'config -diff\n' > "$PROJ/src/.gitattributes"
+t "a file an untracked rule calls binary, replaced by a directory, is counted: exit 3" rc_is 3 review --task "$T/task" --base HEAD
+t "its lines once, beside the directory's" has "$T/review.out" "This change is 1002 changed lines"
+git -C "$PROJ" reset -q --hard HEAD~1; git -C "$PROJ" clean -q -f -d
+
+fresh; echo 1 > "$STUB/codex.rc"
+t "a round a reviewer cannot answer: exit 2" rc_is 2 review --task "$T/task"
+log=$(sed -n 's/^   log: //p' "$T/review.out" | head -n 1)
+lines "$PROJ/grown.txt" 1100 grown; git -C "$PROJ" add grown.txt; stubs
+t "its retry, grown past the size, is refused: exit 3" rc_is 3 review
+t "and the log the first attempt named is still there" test -s "$log"
 
 git -C "$PROJ" switch -q work; git -C "$PROJ" reset -q --hard "$WORKTIP"; git -C "$PROJ" clean -q -f -d
 
@@ -992,6 +1104,12 @@ t "an untracked file inside a submodule does not block approval" approved
 echo more >> "$WITHSUB/app.txt"; stubs
 t "nor does it block a review of other work" review --task "$T/task" --base HEAD
 rm "$WITHSUB/dep/build.log"; git -C "$WITHSUB" commit -q -am "more"
+n=0; while [ "$n" -lt 1500 ]; do echo "sub-$n"; n=$((n + 1)); done > "$SUBREPO/big.txt"
+git -C "$SUBREPO" add big.txt; git -C "$SUBREPO" commit -q -m big
+git -C "$WITHSUB/dep" -c protocol.file.allow=always pull -q origin main; git -C "$WITHSUB" add dep
+git -C "$WITHSUB" config diff.submodule diff; stubs
+t "a submodule update is counted as git counts it, one line, whatever is shown inside it: exit 0" review --task "$T/task" --base HEAD
+git -C "$WITHSUB" config --unset diff.submodule
 git -C "$WITHSUB" rm -q --cached dep; rm -rf "$WITHSUB/dep"; echo gen-dep > "$WITHSUB/dep"
 printf 'dep linguist-generated\n' > "$WITHSUB/.gitattributes"; git -C "$WITHSUB" add dep .gitattributes; stubs
 t "a submodule replaced by a generated file: exit 0" review --task "$T/task" --base HEAD

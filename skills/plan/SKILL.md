@@ -30,7 +30,8 @@ reviewer would want to judge separately, using these rules:
 - **One concern per layer.** A refactor that makes room for a change is its own layer, below the
   change. A behaviour change and a rename never share one.
 - **Small enough to hold in mind.** Aim for under about 300 changed lines, not counting generated
-  files, lockfiles and pure moves. A layer that will pass about 1,000 is split again.
+  files, lockfiles and pure moves. A layer that will pass about 1,000 is split again:
+  `baseline review` refuses a change over 1,000 before any reviewer sees it, and says so over 300.
 - **The project works after every layer.** Its check passes with that layer and the ones below
   it, without the ones above. Tests travel with the code they test.
 - **Ordered by what depends on what.** What the rest builds on goes at the bottom: a data shape
@@ -72,6 +73,14 @@ Do not describe the solution. The reviewers judge the change against this text.
   parent issue and name the parent in each layer's issue.
 - **An issue you were asked to split** becomes the parent: leave its text as it is and file the
   layers under it.
+- **A branch that already exists and is too large** (the review refused it): first commit
+  everything the review covered, uncommitted edits included, so that the old branch holds all of
+  it; where those edits sit on the default branch, create a branch for them before committing. File the layers the same way, then build them as a stack on what the refused change was
+  reviewed against (the default branch, or the layer below it in an existing stack), bottom
+  first, taking each layer's part of the work from the old branch: the files that belong wholly to
+  one layer with `git restore --source=<old branch> --staged --worktree -- <paths>` (which also
+  carries over a deletion), and a file several layers change by applying its hunks one layer at a
+  time. Leave the old branch as it is until the stack has merged.
 - **No tracker** (no remote, or a host without issues): write the same plan into a file, one
   section per layer in order. That file is what `/implement` works from.
 

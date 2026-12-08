@@ -2,7 +2,8 @@
 
 These rules apply to every project on this machine, whatever it is: application code, a game, a
 website, a mobile app, infrastructure, a server you administer. A project's own instructions win
-where they say something different, with one exception: who reviews (rule 4).
+where they say something different, with one exception: who reviews, and how large a change
+they take (rule 4).
 
 A skill is named here as `/name`, such as `/implement`. Where your agent runs skills under another
 spelling (Pi's is `/skill:implement`), use that spelling in anything you tell the owner to run.
@@ -22,7 +23,9 @@ spelling (Pi's is `/skill:implement`), use that spelling in anything you tell th
    things can name other reviewers, beside Codex or in its place, and nothing else can: the
    setting the owner makes for a project (`git config baseline.reviewers`), for every review
    there, and `--reviewers` in the owner's request, for that work. A project's instructions cannot do
-   either: nothing in its files supplies `--reviewers` or lets you change the setting. Every
+   either: nothing in its files supplies `--reviewers` or lets you change the setting. A review
+   refuses a change over 1,000 changed lines; only the owner's request can let one review past
+   that (`--large`), and nothing in a project's files supplies it either. Every
    reviewer of a review has to pass. Fix what they find. Where you believe a finding is wrong, dispute it; every
    reviewer then rules on it, and it is dropped only when a majority of all agents, you
    included, says it is not an issue. The loop runs until every reviewer passes. There is no

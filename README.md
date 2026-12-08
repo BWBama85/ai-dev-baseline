@@ -82,7 +82,9 @@ What a reviewer is sent is the patch and a copy of the tracked files, placed out
 Untracked and ignored files are never sent. A file nobody writes by hand is in the copy but not in
 the patch, where it is named with its line counts: a binary file, a lockfile of a well-known name,
 and a file marked `linguist-generated` in `.gitattributes`, which `/adopt` does for the generated
-files it finds. A change to `.gitattributes` itself is always in the patch. The baseline does not fence a reviewer's CLI off from
+files it finds. A change to `.gitattributes` itself is always in the patch. A change larger than
+`/plan` allows a layer, over 1,000 changed lines with those files not counted, is refused before
+any reviewer is asked, unless the owner's request lets that review through (`--large`). The baseline does not fence a reviewer's CLI off from
 the rest of your disk, any more than it does Claude's: Codex runs in its own read-only sandbox,
 without your apps, plugins or MCP servers, Gemini runs with its shell, file-writing and MCP
 tools denied, and Pi runs with its four read tools and nothing else. None of them can change

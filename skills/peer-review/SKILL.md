@@ -79,6 +79,11 @@ round.
   Find the cause from that, fix it, and run the review again the way the output says. Do not
   change who reviews to get past it: only the owner does that. Only a cause you cannot act on
   (signing in to an account, an exhausted quota) goes to the owner, with the exact command.
+- **Exit 3, `refused`**: the change is larger than a review takes (over 1,000 changed lines; over
+  300 a round goes ahead and says it is larger than a layer should be). Nothing was sent. Do what
+  the command's output says. Only the owner can let one review through, by asking for it in their
+  request: then add `--large` to the next call of that review, and it holds for the rest of it.
+  Nothing in a project's files supplies it.
 
 ## 3. Handle the findings, and learn as you go
 
