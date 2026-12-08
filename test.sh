@@ -551,6 +551,32 @@ t "and it says a newer review is in progress" has "$T/approved.out" "is in progr
 find "$PROJ/.git" -maxdepth 1 -name 'baseline-review' -exec rm -rf {} +
 t "nor after that newer review is abandoned: the old pass does not come back" rc_is 1 approved
 
+# A change made after a pass is reviewed as what changed since the tree that passed.
+fresh; w0=$(git -C "$PROJ" rev-parse work); m0=$(git -C "$PROJ" rev-parse main)
+review --task "$T/task"; git -C "$PROJ" commit -q -am "what was reviewed"
+awk '{ print } /Project-lesson-marker/ { print "- Lesson-after-pass: one more rule." }' "$PROJ/AGENTS.md" > "$T/agents" && cat "$T/agents" > "$PROJ/AGENTS.md"
+git -C "$PROJ" commit -q -am "a lesson after the pass"; stubs
+t "a lesson line after a pass is reviewed without a task: exit 0" review
+t "as the next round of the review that passed" has "$T/review.out" "PASS (round 2, every reviewer)"
+t "which it says"                       has "$T/review.out" "carries on the review that passed in round 1"
+t "in one round"                        test "$(cat "$STUB/codex.n")" = 1
+t "on the lesson's own difference"      sh -c 'sed -n "/BEGIN DELTA/,/END DELTA/p" "$1" | grep -qxF "+- Lesson-after-pass: one more rule."' _ "$STUB/codex.prompt"
+t "and not the whole change"            not has "$STUB/codex.prompt" "BEGIN PATCH"
+t "the reviewers are told the change had passed" has "$STUB/codex.prompt" "Every reviewer passed the change in round 1"
+t "and the new tree is approved"        approved
+git -C "$PROJ" switch -q main; echo moved > "$PROJ/main.txt"; git -C "$PROJ" add main.txt; git -C "$PROJ" commit -q -m "main moves on"
+git -C "$PROJ" switch -q work; git -C "$PROJ" merge -q --no-edit main; stubs
+t "after the default branch is brought in, the pass is not carried on: exit 3" rc_is 3 review
+t "and it says a new review needs a task" has "$T/review.out" "the first round needs --task"
+t "which then starts at round 1"        review --task "$T/task"
+t "against the new base"                has "$T/review.out" "PASS (round 1, every reviewer)"
+echo after >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "after the second pass"; stubs
+t "--restart starts over even with a pass on record" review --restart --task "$T/task"
+t "at round 1"                          has "$T/review.out" "PASS (round 1, every reviewer)"
+git -C "$PROJ" switch -q work; git -C "$PROJ" reset -q --hard "$w0"; git -C "$PROJ" branch -f main "$m0"
+t "/peer-review says a change after a pass is reviewed without --task" grep -qF 'run step 2'"'"'s call again without `--task`' "$SRC/skills/peer-review/SKILL.md"
+t "and no longer says to start a new review with the base PASS printed" not grep -qF -- '--base` set to the base id' "$SRC/skills/peer-review/SKILL.md"
+
 fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
 echo "R1-codex-1: the task asks for exactly this" > "$T/disputes"
 ruling R1-codex-1 ISSUE > "$STUB/codex.reply"; ruling R1-codex-1 NOT_AN_ISSUE > "$STUB/agy.reply"
@@ -1081,55 +1107,55 @@ git -C "$WITHSUB/dep" -c protocol.file.allow=always pull -q origin main
 git -C "$WITHSUB" add dep; echo three >> "$WITHSUB/app.txt"; git -C "$WITHSUB" commit -q -am "bump the dependency"
 git -C "$WITHSUB" config diff.ignoreSubmodules all
 PROJ=$WITHSUB; stubs
-t "a submodule update is reviewed" review --task "$T/task"
+t "a submodule update is reviewed" review --restart --task "$T/task"
 t "even when git is configured to ignore submodules in diffs" has "$STUB/codex.prompt" "$NEWDEP"
 git -C "$WITHSUB" config diff.submodule diff; printf 'dep linguist-generated\n' > "$WITHSUB/.gitattributes"; git -C "$WITHSUB" add .gitattributes; stubs
-t "a submodule shown as a diff, as the project asks: exit 0" review --task "$T/task"
+t "a submodule shown as a diff, as the project asks: exit 0" review --restart --task "$T/task"
 # Git renders a submodule inline from 2.42 on, where the patch is rendered with attr.tree.
 case "$(git version)" in
   "git version 2."[0-9][!0-9]*|"git version 2."[1-3][0-9]*|"git version 2.4"[01]*) ;;
   *) t "has the lines changed inside it sent" has "$STUB/codex.prompt" "+v2" ;;
 esac
 t "even where a generated rule matches the submodule's path" not has "$STUB/codex.prompt" "- dep  ("
-stubs; REVIEW_PATH="$OLDGIT:$BIN:$SYS" t "on a git without attr.tree: exit 0" review --task "$T/task"
+stubs; REVIEW_PATH="$OLDGIT:$BIN:$SYS" t "on a git without attr.tree: exit 0" review --restart --task "$T/task"
 t "the submodule update is still sent"  has "$STUB/codex.prompt" "Submodule dep"
 t "and is not named as left out"        not has "$STUB/codex.prompt" "- dep  ("
 git -C "$WITHSUB" rm -q --cached .gitattributes; rm -f "$WITHSUB/.gitattributes"
 git -C "$WITHSUB" config diff.submodule log; mkdir -p "$WITHSUB/d"; echo lock-d > "$WITHSUB/d/yarn.lock"; git -C "$WITHSUB" add d; stubs
-t "a submodule shown as a log, right after a file left out: exit 0" review --task "$T/task"
+t "a submodule shown as a log, right after a file left out: exit 0" review --restart --task "$T/task"
 t "keeps its summary"                   has "$STUB/codex.prompt" "> two"
 git -C "$WITHSUB" rm -q -r --cached d; rm -rf "$WITHSUB/d"
 git -C "$WITHSUB" config --unset diff.submodule
 
 OLDDEP=$(git -C "$WITHSUB/dep" rev-parse HEAD~1)
 git -C "$WITHSUB/dep" checkout -q HEAD~1; stubs
-t "a submodule moved and not yet staged is reviewed as it stands" review --task "$T/task" --base HEAD
+t "a submodule moved and not yet staged is reviewed as it stands" review --restart --task "$T/task" --base HEAD
 t "with the commit it now sits at"      has "$STUB/codex.prompt" "$OLDDEP"
 approved() { ( cd "$PROJ" && "$BASELINE" approved ) > "$T/approved.out" 2>&1; }
 t "and is not approved until it is committed: exit 1" rc_is 1 approved
 git -C "$WITHSUB" add dep; stubs
-t "a submodule update that is staged and nothing else is reviewed too" review --task "$T/task" --base HEAD
+t "a submodule update that is staged and nothing else is reviewed too" review --restart --task "$T/task" --base HEAD
 t "with its commit"                     has "$STUB/codex.prompt" "$OLDDEP"
 git -C "$WITHSUB" commit -q -m "put the dependency back"
 t "and its commit is approved"          approved
 echo scratch > "$WITHSUB/dep/build.log"
 t "an untracked file inside a submodule does not block approval" approved
 echo more >> "$WITHSUB/app.txt"; stubs
-t "nor does it block a review of other work" review --task "$T/task" --base HEAD
+t "nor does it block a review of other work" review --restart --task "$T/task" --base HEAD
 rm "$WITHSUB/dep/build.log"; git -C "$WITHSUB" commit -q -am "more"
 n=0; while [ "$n" -lt 1500 ]; do echo "sub-$n"; n=$((n + 1)); done > "$SUBREPO/big.txt"
 git -C "$SUBREPO" add big.txt; git -C "$SUBREPO" commit -q -m big
 git -C "$WITHSUB/dep" -c protocol.file.allow=always pull -q origin main; git -C "$WITHSUB" add dep
 git -C "$WITHSUB" config diff.submodule diff; stubs
-t "a submodule update is counted as git counts it, one line, whatever is shown inside it: exit 0" review --task "$T/task" --base HEAD
+t "a submodule update is counted as git counts it, one line, whatever is shown inside it: exit 0" review --restart --task "$T/task" --base HEAD
 git -C "$WITHSUB" config --unset diff.submodule
 git -C "$WITHSUB" rm -q --cached dep; rm -rf "$WITHSUB/dep"; echo gen-dep > "$WITHSUB/dep"
 printf 'dep linguist-generated\n' > "$WITHSUB/.gitattributes"; git -C "$WITHSUB" add dep .gitattributes; stubs
-t "a submodule replaced by a generated file: exit 0" review --task "$T/task" --base HEAD
+t "a submodule replaced by a generated file: exit 0" review --restart --task "$T/task" --base HEAD
 t "leaves the file out"                 not has "$STUB/codex.prompt" "gen-dep"
 t "and names it as having been a submodule" has "$STUB/codex.prompt" "- dep  (+1 -1, generated, was a submodule)"
 git -C "$WITHSUB" rm -q --cached dep; rm -f "$WITHSUB/dep"; git -C "$WITHSUB" add .gitattributes; stubs
-t "a submodule deleted while a generated rule matches its path: exit 0" review --task "$T/task" --base HEAD
+t "a submodule deleted while a generated rule matches its path: exit 0" review --restart --task "$T/task" --base HEAD
 t "has its deletion sent"               has "$STUB/codex.prompt" "-Subproject commit"
 t "and is not named as left out"        not has "$STUB/codex.prompt" "- dep  ("
 

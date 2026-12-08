@@ -135,7 +135,7 @@ only on `PASS`, and `PASS` is for one exact tree. What you ship is that tree:
 ```
 
 Exit 0 names the commit that is exactly what the reviewers passed. Anything else means something
-changed after the pass: commit it and start a new review, as `/peer-review` step 4 says.
+changed after the pass: commit it and review again, as `/peer-review` step 4 says.
 
 Then ship the layer (step 6, as far as its pull request) and start the next one at step 2.
 

@@ -134,7 +134,7 @@ answer for any layer of a stack later, and says no once the branch or the layer 
 
 First look at what `PASS` printed under "dropped by majority". A finding dropped in this last
 round has not had its lesson considered yet: if it warrants a `Review:` lesson by the rule in
-step 3, add the line and commit it. That changes the tree, so start a new review, as below.
+step 3, add the line and commit it. That changes the tree, so review again, as below.
 
 Then commit what was reviewed and check:
 
@@ -144,12 +144,12 @@ Then commit what was reviewed and check:
 
 Exit 0: the commit it names is exactly what the reviewers passed. Any other answer means the
 content changed after the pass, by a lesson line, a single edit or a staged leftover. Commit it
-and start a **new** review from step 2: with `--task` again, with `--reviewers` again where the
-review named them, and with `--base` set to the base id
-that `PASS` printed, so that the new review compares against the same point even though your
-branch has moved. On a layer of a `gh stack` stack leave `--base` out: its base is the layer
-below, as it is now. A closed review has no later rounds. Nothing is pushed or merged before
-`approved` exits 0, and what is merged is the commit it named.
+and run step 2's call again without `--task`, with `--base` where the first round had it. Where
+the base is still the one the review passed on, the review that passed carries on as its next
+round, and the reviewers are sent only what changed since the tree that passed. Where the base has moved (the default branch was brought
+in, or the layer below changed), the command says the first round needs `--task`: that is a new
+review, so pass `--task` again, and `--reviewers` again where the review named them. Nothing is
+pushed or merged before `approved` exits 0, and what is merged is the commit it named.
 
 ## 5. Report
 
