@@ -57,7 +57,7 @@ wanted() {
   printf '%s\t%s\n' "$ROOT/rules/baseline.md" "$CLAUDE/rules/baseline.md"
   printf '%s\t%s\n' "$ROOT/rules/lessons.md" "$CLAUDE/rules/baseline-lessons.md"
   # Pi reads one instructions file and one addition to its system prompt from that directory.
-  if [ -d "$PI" ]; then
+  if [ "$PI_STATE" = on ]; then
     printf '%s\t%s\n' "$ROOT/rules/baseline.md" "$PI/AGENTS.md"
     printf '%s\t%s\n' "$ROOT/rules/lessons.md" "$PI/APPEND_SYSTEM.md"
   fi
@@ -65,7 +65,7 @@ wanted() {
     [ -f "${d}SKILL.md" ] || continue
     d=${d%/}
     printf '%s\t%s\n' "$d" "$CLAUDE/skills/${d##*/}"
-    [ ! -d "$PI" ] || printf '%s\t%s\n' "$d" "$PI/skills/${d##*/}"
+    [ "$PI_STATE" != on ] || printf '%s\t%s\n' "$d" "$PI/skills/${d##*/}"
   done
 }
 
@@ -81,44 +81,31 @@ ours() {
   return 1
 }
 
+# Whether Pi gets the baseline: "on", "absent" (no agent directory), or "shared" when Pi's
+# directory or its skills directory is, holds, or lies inside ~/.claude or ~/.claude/skills. A link
+# there would then be both Claude's and Pi's, so Pi is left out and the install says so.
+pi_state() {
+  local c p
+  [ -d "$PI" ] || { echo absent; return; }
+  for c in "$CLAUDE" "$CLAUDE/skills"; do
+    c=$(cd "$c" 2>/dev/null && pwd -P) || continue
+    for p in "$PI" "$PI/skills"; do
+      p=$(cd "$p" 2>/dev/null && pwd -P) || continue
+      case "$c/" in "$p"/*) echo shared; return ;; esac
+      case "$p/" in "$c"/*) echo shared; return ;; esac
+    done
+  done
+  echo on
+}
+
 # The links an install makes in Pi's directory, as "target<TAB>link" lines, including those for
-# skills a later release no longer has.
+# skills a later release no longer has. Pi's directory is the owner's: a link there is taken back
+# only while it still points exactly where the install pointed it.
 pi_made() {
   local l
   printf '%s\t%s\n' "$ROOT/rules/baseline.md" "$PI/AGENTS.md"
   printf '%s\t%s\n' "$ROOT/rules/lessons.md" "$PI/APPEND_SYSTEM.md"
   for l in "$PI"/skills/*; do printf '%s\t%s\n' "$ROOT/skills/${l##*/}" "$l"; done
-}
-
-# True when the link $1 lies inside Pi's directory, however it was reached. Pi's directory is the
-# owner's: a link there is taken back or replaced only when it is exactly what the install made.
-# Either directory may be a link to one under ~/.claude, or the other way round.
-in_pi() {
-  local d p
-  d=$(cd "$(dirname "$1")" 2>/dev/null && pwd -P) || return 1
-  for p in "$PI" "$PI/skills"; do
-    p=$(cd "$p" 2>/dev/null && pwd -P) || continue
-    case "$d/" in "$p"/*) return 0 ;; esac
-  done
-  return 1
-}
-
-# Where the link $1 is on disk: its directory resolved, then its own name.
-place() {
-  local d
-  d=$(cd "$(dirname "$1")" 2>/dev/null && pwd -P) || return 1
-  printf '%s/%s\n' "$d" "${1##*/}"
-}
-
-# True when the link $1 is at the place of one of the links on stdin ("target<TAB>link" lines),
-# and points at that one's target exactly as the install writes it.
-made_as() {
-  local target link here
-  here=$(place "$1") || return 1
-  while IFS="$(printf '\t')" read -r target link; do
-    [ "$(readlink "$1")" = "$target" ] && [ "$(place "$link")" = "$here" ] && return 0
-  done
-  return 1
 }
 
 # Pi reads one instructions file from its directory: the first of these names it finds. Prints
@@ -135,22 +122,26 @@ pi_other_instructions() {
 
 # Remove every symlink into this clone that is not in the wanted set ($1: 1 keeps the wanted set).
 prune() {
-  local keep=$1 link dir
+  local keep=$1 link dir target
   # Each directory a link is made in is searched in its own right, since any of them may itself be
   # a symlink (a dotfiles setup), which find follows only where it starts.
   while IFS= read -r link; do
     ours "$link" || continue
-    if in_pi "$link"; then
-      # In Pi's directory only a link the install makes, at its own place, is taken back.
-      { wanted; pi_made; } | made_as "$link" || continue
-      if [ "$keep" -eq 1 ] && wanted | made_as "$link"; then continue; fi
-    elif [ "$keep" -eq 1 ] && wanted | cut -f2 | grep -qxF "$link"; then continue; fi
+    if [ "$keep" -eq 1 ] && wanted | cut -f2 | grep -qxF "$link"; then continue; fi
     if rm -f "$link" 2>/dev/null; then say "removed  $(short "$link")"
     else problem "could not remove $(short "$link")"; fi
-  done < <(for dir in "$CLAUDE" "$CLAUDE/skills" "$CLAUDE/rules" "$HOME/.codex" "$HOME/.codex/skills" "$HOME/.gemini" "$PI" "$PI/skills"; do
+  done < <(for dir in "$CLAUDE" "$CLAUDE/skills" "$CLAUDE/rules" "$HOME/.codex" "$HOME/.codex/skills" "$HOME/.gemini"; do
              [ -d "$dir" ] || continue
              find -H "$dir" -maxdepth 3 -type l 2>/dev/null
            done | sort -u)
+  if [ "$PI_STATE" = on ]; then
+    while IFS="$(printf '\t')" read -r target link; do
+      [ -L "$link" ] && [ "$(readlink "$link")" = "$target" ] || continue
+      if [ "$keep" -eq 1 ] && wanted | cut -f2 | grep -qxF "$link"; then continue; fi
+      if rm -f "$link" 2>/dev/null; then say "removed  $(short "$link")"
+      else problem "could not remove $(short "$link")"; fi
+    done < <(pi_made)
+  fi
   # Directories v3 created to hold only its own links.
   for dir in "$CLAUDE/scripts" "$CLAUDE/ai-dev-baseline" "$HOME/.codex/scripts" "$HOME/.codex/ai-dev-baseline"; do
     rmdir "$dir" 2>/dev/null
@@ -166,8 +157,9 @@ link_all() {
       continue
     elif [ "$link" -ef "$target" ] && [ -L "$link" ]; then
       continue
-    # A link into this clone under ~/.claude was made by this install or by v3.
-    elif [ -L "$link" ] && ours "$link" && ! in_pi "$link"; then
+    # A link into this clone under ~/.claude was made by this install or by v3. One in Pi's
+    # directory that is not already right is reported like any other entry.
+    elif [ -L "$link" ] && ours "$link" && { [ "$PI_STATE" != on ] || [ "${link#"$PI"/}" = "$link" ]; }; then
       rm -f "$link"
     elif [ -e "$link" ] || [ -L "$link" ]; then
       echo "PROBLEM  $(short "$link") exists and is not this install's. Left alone; move it aside and re-run." >&2
@@ -264,7 +256,9 @@ check() {
   done <<EOF
 $(wanted)
 EOF
-  if [ -d "$PI" ] && other=$(pi_other_instructions); then
+  if [ "$PI_STATE" = shared ]; then
+    echo "note     Pi left out: its directory and ~/.claude overlap, so the baseline is set up for Claude only"
+  elif [ "$PI_STATE" = on ] && other=$(pi_other_instructions); then
     echo "MISSING  the baseline's rules in Pi: Pi reads $(short "$other") as its instructions instead"; bad=1
   fi
   if command -v jq >/dev/null 2>&1 && [ -f "$SETTINGS" ] &&
@@ -284,6 +278,7 @@ EOF
   return "$bad"
 }
 
+PI_STATE=$(pi_state)
 case "$MODE" in
   check) check; exit $? ;;
   uninstall)
@@ -304,6 +299,7 @@ case "$MODE" in
   install)
     prune 1
     link_all
+    [ "$PI_STATE" != shared ] || say "note     Pi left out: its directory and ~/.claude overlap, so the baseline is set up for Claude only"
     # The hook and the no-prompt entries run whatever is at ~/.claude/baseline, so they are written
     # only when that is this clone.
     if [ "$CLAUDE/baseline" -ef "$ROOT" ]; then settings 1
