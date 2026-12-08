@@ -177,6 +177,9 @@ t "install reports an instructions file the rules would take the place of" rc_is
 t "and does not displace it"     sh -c '! test -e "$1/AGENTS.md" && grep -q "own Pi instructions" "$1/CLAUDE.md"' _ "$PIDIR"
 rm "$PIDIR/CLAUDE.md"
 t "install recovers once those are moved" "$CLONE/install.sh"
+echo "added after the install" > "$PIDIR/CLAUDE.md"
+t "an instructions file Pi reads after the rules does not fail --check" "$CLONE/install.sh" --check
+rm "$PIDIR/CLAUDE.md"
 ln -s "$CLONE/skills/peer-review" "$PIDIR/skills/review"
 ln -s "$CLONE/skills/retired" "$PIDIR/skills/retired"
 t "install takes back a skill link of its own that no release has any more" sh -c '"$1/install.sh" && ! test -L "$2/skills/retired"' _ "$CLONE" "$PIDIR"

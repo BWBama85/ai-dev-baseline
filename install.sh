@@ -90,12 +90,14 @@ pi_made() {
   for l in "$PI"/skills/*; do printf '%s\t%s\n' "$ROOT/skills/${l##*/}" "$l"; done
 }
 
-# Pi reads one instructions file from its directory, the first of these names it finds. Prints
-# one there that is not the baseline's rules: Pi would read it in their place, or lose it to them.
+# Pi reads one instructions file from its directory: the first of these names it finds. Prints
+# that file when it is not the baseline's rules, which Pi then does not read.
 pi_other_instructions() {
   local f
   for f in AGENTS.override.md AGENTS.md AGENTS.MD CLAUDE.md CLAUDE.MD; do
-    if [ -f "$PI/$f" ] && ! [ "$PI/$f" -ef "$ROOT/rules/baseline.md" ]; then printf '%s\n' "$PI/$f"; return 0; fi
+    [ -f "$PI/$f" ] || continue
+    [ "$PI/$f" -ef "$ROOT/rules/baseline.md" ] && return 1
+    printf '%s\n' "$PI/$f"; return 0
   done
   return 1
 }
