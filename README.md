@@ -58,6 +58,12 @@ like any other failure. It is never counted as a pass.
 The files are symlinks into one clone of this repository. Nothing is installed for Codex or
 Gemini: they are handed a prompt when a review runs.
 
+Where Pi is installed, work can start in a Pi session too. The installer links the same files into
+Pi's agent directory (`~/.pi/agent`, or `$PI_CODING_AGENT_DIR`), once that directory exists: the
+rules as its `AGENTS.md`, the shared lessons as its `APPEND_SYSTEM.md`, and each skill under
+`skills/`, where Pi offers it as `/skill:implement` and so on. A file of yours already at one of
+those paths is reported and left alone. Pi reviewing, where it is named, reads none of them.
+
 **No prompts.** The reviewers' CLIs cannot start inside Claude Code's Bash sandbox. The installer
 therefore adds `baseline ready|review|approved|pr|answer|doctor` to `sandbox.excludedCommands`
 and to `permissions.allow`, so those commands run outside the sandbox without asking, in default

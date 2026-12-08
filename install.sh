@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install, check or remove the baseline for Claude Code.
+# Install, check or remove the baseline for Claude Code, and for Pi where Pi is installed.
 #
 #   ./install.sh              Link this clone into ~/.claude and write its settings entries. Idempotent.
 #   ./install.sh --check      Report what is linked and written. Exit 1 if anything is missing.
@@ -7,7 +7,7 @@
 #   --quiet                   Print problems only.
 #
 # It owns three things and nothing else:
-#   - symlinks under ~/.claude, ~/.codex and ~/.gemini that point into this clone;
+#   - symlinks under ~/.claude, ~/.codex, ~/.gemini and Pi's agent directory that point into this clone;
 #   - hook entries in ~/.claude/settings.json that run a script it installed;
 #   - the entries in that file that let `baseline ready|review|approved|pr|answer|doctor` run outside the Bash sandbox
 #     without a permission prompt (the reviewers' CLIs cannot start inside the sandbox).
@@ -24,6 +24,10 @@ SETTINGS="$CLAUDE/settings.json"
 # Claude Code hands a hook command to a shell. Stored literally, with $HOME left for that shell
 # to expand, it survives any character a home directory can hold.
 HOOK_CMD='"$HOME/.claude/baseline/hooks/session-start.sh"'
+# Pi's agent directory, found the way Pi finds it. Pi gets the same rules and skills where it is
+# installed, which is where that directory exists.
+PI=${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}
+case "$PI" in \~|\~/*) PI="$HOME${PI#\~}" ;; esac
 MODE=install
 QUIET=0
 PROBLEMS=0
@@ -52,10 +56,16 @@ wanted() {
   printf '%s\t%s\n' "$ROOT" "$CLAUDE/baseline"
   printf '%s\t%s\n' "$ROOT/rules/baseline.md" "$CLAUDE/rules/baseline.md"
   printf '%s\t%s\n' "$ROOT/rules/lessons.md" "$CLAUDE/rules/baseline-lessons.md"
+  # Pi reads one instructions file and one addition to its system prompt from that directory.
+  if [ -d "$PI" ]; then
+    printf '%s\t%s\n' "$ROOT/rules/baseline.md" "$PI/AGENTS.md"
+    printf '%s\t%s\n' "$ROOT/rules/lessons.md" "$PI/APPEND_SYSTEM.md"
+  fi
   for d in "$ROOT"/skills/*/; do
     [ -f "${d}SKILL.md" ] || continue
     d=${d%/}
     printf '%s\t%s\n' "$d" "$CLAUDE/skills/${d##*/}"
+    [ ! -d "$PI" ] || printf '%s\t%s\n' "$d" "$PI/skills/${d##*/}"
   done
 }
 
@@ -81,7 +91,7 @@ prune() {
     if [ "$keep" -eq 1 ] && wanted | cut -f2 | grep -qxF "$link"; then continue; fi
     if rm -f "$link" 2>/dev/null; then say "removed  $(short "$link")"
     else problem "could not remove $(short "$link")"; fi
-  done < <(for dir in "$CLAUDE" "$CLAUDE/skills" "$CLAUDE/rules" "$HOME/.codex" "$HOME/.codex/skills" "$HOME/.gemini"; do
+  done < <(for dir in "$CLAUDE" "$CLAUDE/skills" "$CLAUDE/rules" "$HOME/.codex" "$HOME/.codex/skills" "$HOME/.gemini" "$PI" "$PI/skills"; do
              [ -d "$dir" ] || continue
              find -H "$dir" -maxdepth 3 -type l 2>/dev/null
            done | sort -u)

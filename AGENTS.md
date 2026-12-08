@@ -35,7 +35,7 @@ machine and every project uses. README.md says what it does for a user.
 | `bin/baseline` | `ready`, `review`, `approved`, `pr`, `answer`, `update`, `doctor` |
 | `hooks/session-start.sh` | Calls `baseline update`, throttled |
 | `bin/watch-releases`, `.github/workflows/watch.yml` | Once a day, lists new releases of the four CLIs in one issue |
-| `install.sh`, `uninstall.sh` | Links and settings entries, and their removal |
+| `install.sh`, `uninstall.sh` | Links into `~/.claude`, and into Pi's agent directory where Pi is installed, settings entries, and their removal |
 | `test.sh` | Every test |
 
 ## Adding a reviewer

@@ -20,7 +20,7 @@ export GIT_CONFIG_GLOBAL="$T/gitconfig"
 # A caller's GIT_DIR or GIT_INDEX_FILE would aim the fixture commands at the caller's repository.
 # shellcheck disable=SC2046
 unset $(git rev-parse --local-env-vars)
-unset BASELINE_REVIEW_TIMEOUT BASELINE_REVIEW_ATTEMPTS CODEX_HOME
+unset BASELINE_REVIEW_TIMEOUT BASELINE_REVIEW_ATTEMPTS CODEX_HOME PI_CODING_AGENT_DIR
 mkdir -p "$HOME" "$TMPDIR"
 
 FAIL=0
@@ -105,6 +105,7 @@ t "removes v3 links under ~/.codex"   not test -L "$HOME/.codex/skills/debug"
 t "keeps the owner's skill"           has "$HOME/.claude/skills/mine/SKILL.md" mine
 t "keeps the owner's rule"            has "$HOME/.claude/rules/context7.md" mine
 t "keeps a link that points elsewhere" test -L "$HOME/.claude/skills/foreign"
+t "makes nothing for Pi where Pi is not installed" not test -e "$HOME/.pi"
 t "wires exactly one update hook" test "$(jq --arg c "$HOOK_CMD" '[.hooks.SessionStart[].hooks[] | select(.command == $c)] | length' "$S")" = 1
 t "the hook command runs from a home with a space in it" sh -c "$HOOK_CMD"
 t "removes every v3 hook"       not grep -qE 'implement-issue-gate|state-claim-gate|session-currency' "$S"
@@ -146,6 +147,35 @@ t "install fails when ~/.claude/baseline is someone else's" rc_is 1 "$CLONE/inst
 t "and then wires no hook into it" not grep -q session-start.sh "$S"
 rm -r "$HOME/.claude/baseline"
 t "install recovers once that is moved" "$CLONE/install.sh"
+
+# --- Pi, where it is installed ---------------------------------------------------------------
+
+PIDIR="$HOME/.pi/agent"
+mkdir -p "$PIDIR"
+echo '{"theirs": true}' > "$PIDIR/settings.json"
+t "install links into Pi's agent directory once it exists" "$CLONE/install.sh"
+t "Pi gets the rules as its instructions file" test "$PIDIR/AGENTS.md" -ef "$CLONE/rules/baseline.md"
+t "and the shared lessons as an addition to its system prompt" test "$PIDIR/APPEND_SYSTEM.md" -ef "$CLONE/rules/lessons.md"
+t "and each skill"               test "$PIDIR/skills/implement" -ef "$CLONE/skills/implement"
+t "the release skill among them" test "$PIDIR/skills/release" -ef "$CLONE/skills/release"
+t "and keeps Pi's own settings"  has "$PIDIR/settings.json" theirs
+rm "$PIDIR/skills/plan"
+t "--check fails when one of Pi's links is missing" rc_is 1 "$CLONE/install.sh" --check
+t "and install puts it back"     sh -c '"$1/install.sh" && test "$2/skills/plan" -ef "$1/skills/plan"' _ "$CLONE" "$PIDIR"
+rm "$PIDIR/AGENTS.md"
+echo "the owner's own Pi instructions" > "$PIDIR/AGENTS.md"
+t "install reports an instructions file of the owner's in Pi's directory" rc_is 1 "$CLONE/install.sh"
+t "and leaves it alone"          has "$PIDIR/AGENTS.md" "the owner's own Pi instructions"
+rm "$PIDIR/AGENTS.md"
+t "install recovers once it is moved" "$CLONE/install.sh"
+mkdir -p "$HOME/other pi"
+# shellcheck disable=SC2088  # Pi expands a leading tilde in this variable itself
+PI_CODING_AGENT_DIR="~/other pi" "$CLONE/install.sh" > /dev/null 2>&1
+t "a moved agent directory is found the way Pi finds it, tilde included" test "$HOME/other pi/skills/adopt" -ef "$CLONE/skills/adopt"
+PI_CODING_AGENT_DIR="$HOME/other pi" "$CLONE/uninstall.sh" > /dev/null 2>&1
+t "and uninstall finds its links there" not test -e "$HOME/other pi/skills/adopt"
+rm -r "$HOME/other pi"
+t "the install in place is whole again" "$CLONE/install.sh"
 
 git clone -q "$ORIGIN" "$T/second"
 t "uninstalling from another clone exits 0" "$T/second/uninstall.sh"
@@ -1411,6 +1441,8 @@ t "uninstall removes its no-prompt entries" not grep -q 'baseline/bin/baseline' 
 t "uninstall keeps the owner's entries" test "$(jq -c '[.permissions.allow, .permissions.defaultMode, .sandbox.excludedCommands]' "$S")" = '[["Bash(git status)"],"auto",["git *"]]'
 t "uninstall keeps the owner's hook"   test "$(jq -r '.hooks.Stop[0].hooks[0].command' "$S")" = "echo mine"
 t "uninstall keeps the owner's skill"  has "$HOME/.claude/skills/mine/SKILL.md" mine
+t "uninstall removes Pi's links"       sh -c '! test -e "$1/AGENTS.md" && ! test -e "$1/APPEND_SYSTEM.md" && ! test -e "$1/skills/adopt"' _ "$PIDIR"
+t "and keeps Pi's own settings"        has "$PIDIR/settings.json" theirs
 t "--check fails after uninstall"      rc_is 1 "$CLONE/install.sh" --check
 
 # --- ~/.claude that is itself a symlink -------------------------------------------------------
