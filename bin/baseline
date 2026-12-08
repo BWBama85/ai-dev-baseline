@@ -663,6 +663,9 @@ cmd_review() {
   # round failed: it keeps its reviewers and its base like any other, and only --restart starts
   # over. A changed task does not: the next round shows the reviewers what changed in it.
   if [ -d "$S" ] && [ "$(cat "$S/round" 2>/dev/null)" = 0 ] && [ ! -e "$S/sent" ]; then rm -rf "$S"; fi
+  # So does a copy of a review that passed whose next round never reached them: the review that
+  # passed is still closed, in $S.last.
+  if [ -d "$S" ] && [ -e "$S/carried" ]; then rm -rf "$S"; fi
 
   # A review in progress keeps the base it started with. Asking for another one is not ignored.
   if [ -d "$S" ] && [ -n "$base" ]; then
@@ -722,12 +725,16 @@ cmd_review() {
     # that passed carries on as its next round, when it passed on the base this review would use
     # and the files now differ from what passed. A base that moved starts a new review.
     if [ -n "$passed" ] && [ "$pbase" = "$base" ] && [ "$pparent" = "$parent" ] &&
-       [ "$(cat "$S.last/tree" 2>/dev/null)" = "$passed" ] &&
+       [ "$(cat "$S.last/tree" 2>/dev/null)" = "$passed" ] && [ "$(cat "$S.last/base" 2>/dev/null)" = "$pbase" ] &&
+       [ "$(cat "$S.last/parent" 2>/dev/null)" = "$pparent" ] &&
        git cat-file -e "$(cat "$S.last/snap" 2>/dev/null)^{commit}" 2>/dev/null &&
        snap=$(snapshot) && [ "$(git rev-parse "$snap^{tree}")" != "$passed" ]; then
       [ -z "$reviewers" ] || [ "$reviewers" = "$(cat "$S.last/reviewers" 2>/dev/null)" ] ||
         die "the review that passed '$branch' was by: $(cat "$S.last/reviewers" 2>/dev/null). To have '$reviewers' review, start over with --restart --task <file>$([ -n "$parent" ] || printf ' --base %s' "$base") --reviewers '$reviewers'"
-      mv "$S.last" "$S" || die "could not carry on the review kept in $S.last"
+      # A copy, marked until its round reaches the reviewers, so that any stop before then
+      # leaves the review that passed as it was.
+      rm -rf "$S.next" && cp -R "$S.last" "$S.next" && : > "$S.next/carried" && mv "$S.next" "$S" ||
+        die "could not carry on the review kept in $S.last"
       followup=$(cat "$S/round")
     else
       [ -z "$disputes" ] || die "there is no review in progress to dispute"
@@ -802,11 +809,9 @@ cmd_review() {
     printf 'Generated files, lockfiles and binary files are not counted, and a moved file counts as a move. Most of it is in:\n' >&2
     sort -rn "$R/left-out.top" 2>/dev/null | head -n 5 | sed 's/^/  /' >&2
     printf 'Split the work with /plan, which also says how to split a branch that already exists, and review each part.\n' >&2
-    # A refused round leaves the review as it was, the task it was answering included, and a
-    # review that had passed closed.
+    # A refused round leaves the review as it was, the task it was answering included.
     [ ! -e "$S/task.keep" ] || mv "$S/task.keep" "$S/task.md"
     rm -rf "$R"; [ "$round" -gt 1 ] || [ -e "$S/sent" ] || rm -rf "$S"
-    [ -z "$followup" ] || mv "$S" "$S.last"
     exit 3
   fi
   rm -f "$S/task.keep"
@@ -914,7 +919,6 @@ cmd_review() {
     printf 'baseline review: round %s was not started\n\n' "$round"
     grep '^FIX' "$R/proof.out"
     printf '\n== result: FAIL. A reviewer is not proven, so nothing was sent to it and nothing was recorded.\n'
-    [ -z "$followup" ] || mv "$S" "$S.last"
     printf '   Fix the cause, then run the same command again, without --restart if it had it.\n'
     return 2
   fi
@@ -922,7 +926,7 @@ cmd_review() {
   # From here the reviewers are looking at this branch again, which supersedes an earlier pass
   # of it, whatever becomes of this round.
   rm -f "$A"
-  : > "$S/sent"
+  : > "$S/sent"; rm -f "$S/carried"
   for r in $names; do ask "$r" "$R/prompt.md" "$W/$r" "$must" & done
   wait
   # Keep each reviewer's prompt, reply and log with the session; the copy of the files goes.
@@ -1044,7 +1048,7 @@ cmd_approved() {
   [ "$ref" != HEAD ] || { branch=$(git symbolic-ref --quiet HEAD 2>/dev/null) && branch=${branch#refs/heads/}; } || branch="(detached)"
   A=$(approval_of "$branch") || die "cannot find the git directory"
   # A review that has reached the reviewers is in progress. One that never started holds nothing.
-  if [ -d "$S" ] && [ "$(cat "$S/branch" 2>/dev/null)" = "$branch" ] && [ "$(cat "$S/round" 2>/dev/null)" != 0 ]; then
+  if [ -d "$S" ] && [ "$(cat "$S/branch" 2>/dev/null)" = "$branch" ] && [ "$(cat "$S/round" 2>/dev/null)" != 0 ] && [ ! -e "$S/carried" ]; then
     echo "NOT APPROVED: a newer review of $branch is in progress here and has not passed"; return 1
   fi
   if [ "$ref" = HEAD ]; then

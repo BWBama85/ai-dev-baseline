@@ -564,6 +564,16 @@ t "on the lesson's own difference"      sh -c 'sed -n "/BEGIN DELTA/,/END DELTA/
 t "and not the whole change"            not has "$STUB/codex.prompt" "BEGIN PATCH"
 t "the reviewers are told the change had passed" has "$STUB/codex.prompt" "Every reviewer passed the change in round 1"
 t "and the new tree is approved"        approved
+printf 'Make it count to four.\n' > "$T/task-other"
+echo staged-edit >> "$PROJ/app.txt"; git -C "$PROJ" add app.txt; echo unstaged-edit >> "$PROJ/app.txt"; stubs
+t "a change after a pass that is refused before any reviewer is asked: exit 3" rc_is 3 review --task "$T/task-other"
+git -C "$PROJ" reset -q --hard
+t "leaves the pass as it was"           approved
+echo later-edit >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "a later edit"
+t "and the next change is still carried on: exit 0" review
+t "as round 3"                          has "$T/review.out" "PASS (round 3, every reviewer)"
+t "on the task that passed, not the one of the refused attempt" has "$STUB/codex.prompt" "Make it count to three."
+t "which was never sent"                not has "$STUB/codex.prompt" "Make it count to four."
 git -C "$PROJ" switch -q main; echo moved > "$PROJ/main.txt"; git -C "$PROJ" add main.txt; git -C "$PROJ" commit -q -m "main moves on"
 git -C "$PROJ" switch -q work; git -C "$PROJ" merge -q --no-edit main; stubs
 t "after the default branch is brought in, the pass is not carried on: exit 3" rc_is 3 review
