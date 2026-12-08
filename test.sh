@@ -741,6 +741,13 @@ t "and it says so"                      has "$T/review.out" "could not build wha
 t "before any reviewer is asked"        not test -e "$STUB/codex.prompt"
 rm -f "$T/boom"; git -C "$PROJ" config --unset diff.boom.textconv
 
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
+mkdir -p "$PROJ/web"; printf 'dep-%s\n' 1 2 3 4 5 6 7 8 9 10 > "$PROJ/web/yarn.lock"; git -C "$PROJ" add web; git -C "$PROJ" commit -q -m "a lockfile"
+git -C "$PROJ" mv web app; sed 's/dep-5/dep-5-bumped/' "$PROJ/app/yarn.lock" > "$T/lock" && cat "$T/lock" > "$PROJ/app/yarn.lock"; git -C "$PROJ" add app
+t "a lockfile moved and edited: exit 0" review --task "$T/task" --base HEAD
+t "sends no line of it"                 not has "$STUB/codex.prompt" "dep-5-bumped"
+t "and names both its paths"            sh -c 'grep -qF -- "- web/yarn.lock  (+0 -10, lockfile, deleted)" "$1" && grep -qF -- "- app/yarn.lock  (+10 -0, lockfile)" "$1"' _ "$STUB/codex.prompt"
+
 # 3,000 paths of about 760 bytes: more than the 2 MB a Linux command line holds, and macOS's 1 MB.
 fresh; long=$(printf '%0250d' 0); deep="gen/$long/$long/$long"; mkdir -p "$PROJ/$deep"
 printf '* linguist-generated\n' > "$PROJ/gen/.gitattributes"
@@ -755,6 +762,12 @@ echo sub-source > "$PROJ/sub/s.txt"; git -C "$PROJ" add sub/s.txt
 t "an untracked .gitattributes: exit 0" review --task "$T/task"
 t "marks nothing: the tracked file under it is sent" has "$STUB/codex.prompt" "+sub-source"
 t "and is not named as left out"        not has "$STUB/codex.prompt" "- sub/s.txt"
+fresh; mkdir -p "$PROJ/.git/info"; printf '*.txt linguist-generated\n' > "$PROJ/.git/info/attributes"
+printf '*.txt linguist-generated\n' > "$T/owner-attributes"; git -C "$PROJ" config core.attributesFile "$T/owner-attributes"
+t "a mark in .git/info/attributes or the owner's attributes file: exit 0" review --task "$T/task"
+t "marks nothing generated"             has "$STUB/codex.prompt" "+three"
+rm -f "$PROJ/.git/info/attributes"; git -C "$PROJ" config --unset core.attributesFile
+
 fresh; mkdir -p "$PROJ/sub4"; printf '*.arc diff=archive\n' > "$PROJ/sub4/.gitattributes"; echo arc-line > "$PROJ/sub4/x.arc"
 git -C "$PROJ" add sub4; git -C "$PROJ" config diff.archive.binary true
 t "a file the project's own diff driver makes binary: exit 0" review --task "$T/task"
@@ -901,11 +914,6 @@ t "a submodule shown as a log, right after a file left out: exit 0" review --tas
 t "keeps its summary"                   has "$STUB/codex.prompt" "> two"
 git -C "$WITHSUB" rm -q -r --cached d; rm -rf "$WITHSUB/d"
 git -C "$WITHSUB" config --unset diff.submodule
-OLDGIT="$T/oldgit"; mkdir -p "$OLDGIT"
-printf '#!/bin/sh\n[ "$1" != version ] || { echo "git version 2.41.0"; exit 0; }\nexec "%s" "$@"\n' "$(command -v git)" > "$OLDGIT/git"; chmod +x "$OLDGIT/git"; stubs
-REVIEW_PATH="$OLDGIT:$BIN:$SYS" t "a git older than 2.42 is refused: exit 3" rc_is 3 review --task "$T/task"
-t "and it says why"                     has "$T/review.out" "review needs git 2.42 or later"
-t "before any reviewer is asked"        not test -e "$STUB/codex.prompt"
 
 OLDDEP=$(git -C "$WITHSUB/dep" rev-parse HEAD~1)
 git -C "$WITHSUB/dep" checkout -q HEAD~1; stubs
