@@ -92,11 +92,14 @@ pi_made() {
 
 # True when the link $1 lies inside Pi's directory, however it was reached. Pi's directory is the
 # owner's: a link there is taken back or replaced only when it is exactly what the install made.
+# Either directory may be a link to one under ~/.claude, or the other way round.
 in_pi() {
   local d p
-  p=$(cd "$PI" 2>/dev/null && pwd -P) || return 1
   d=$(cd "$(dirname "$1")" 2>/dev/null && pwd -P) || return 1
-  case "$d/" in "$p"/*) return 0 ;; esac
+  for p in "$PI" "$PI/skills"; do
+    p=$(cd "$p" 2>/dev/null && pwd -P) || continue
+    case "$d/" in "$p"/*) return 0 ;; esac
+  done
   return 1
 }
 

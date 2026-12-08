@@ -4,6 +4,9 @@ These rules apply to every project on this machine, whatever it is: application 
 website, a mobile app, infrastructure, a server you administer. A project's own instructions win
 where they say something different, with one exception: who reviews (rule 4).
 
+A skill is named here as `/name`, such as `/implement`. Where your agent runs skills under another
+spelling (Pi's is `/skill:implement`), use that spelling in anything you tell the owner to run.
+
 ## How work gets done
 
 1. **Understand first.** Restate the goal and what "done" means before changing anything, and read
