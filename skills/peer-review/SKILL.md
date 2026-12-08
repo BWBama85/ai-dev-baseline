@@ -107,8 +107,9 @@ The reviewers decide whether the change passes. For each blocking finding:
   `ID: your reason` to a disputes file. In the next round every reviewer rules on it, including
   the one who did not raise it. You count as one vote for "not an issue". It is dropped only when
   a majority of all agents says so (with Codex alone that takes its agreement; two of three
-  with two reviewers). Where a majority says it is real but does not block, it comes back
-  `NOTE` and is answered in step 4 like any note. Otherwise it comes back
+  with two reviewers). Otherwise, where a majority says it does not block (the votes for `NOTE`
+  and for not an issue together, yours among them), it comes back `NOTE` and is answered in step
+  4 like any note. Otherwise it comes back
   `UPHELD`, and then you fix it. An upheld finding cannot be disputed again.
 - **A finding the majority dropped** was a reviewer's mistake. If the same kind was dropped
   before in this project, or plainly will come up again, add a lesson that starts with `Review:`
@@ -147,12 +148,14 @@ for another round by itself. Give each one outcome:
   here, and name the commit that holds it. It changes the tree, so it is reviewed as below.
 - **filed**, when it is real work: someone would do it, and something is worse if nobody does.
   File an issue the way `/plan` writes one, and name the pull request the note came from (where
-  that is not open yet, add it once it is).
+  that is not open yet, add it once it is). Where the project has no tracker, add it to the plan
+  file `/plan` keeps there instead, and give the note `left`, with a reason that names that file.
 - **left**, otherwise, with the reason in one sentence.
 
 Write the outcomes to a file, one line per note: `ID: fixed <commit id>`, `ID: filed <issue
 number>` or `ID: left <reason>`. They belong to one pass: after another pass of the same change,
-give the file again, with a line for any new note.
+give the file again, with a line for any new note. A new review of the branch (`--restart`, or a
+base that moved) keeps the notes of the pass it replaces, as `E-<id>`, to be answered with it.
 
 Then commit what was reviewed and check, with `--notes` where the pass had notes:
 
@@ -162,9 +165,10 @@ Then commit what was reviewed and check, with `--notes` where the pass had notes
 
 Exit 0: the commit it names is exactly what the reviewers passed, and every note has an
 outcome. It then prints the "Review notes" lines: they go in the pull request's body under that
-heading, or, with no pull request, in the message of the last commit (`git commit --amend`
-changes only the message, and the tree stays the one that passed). Where it says a note has no
-outcome, give it one. Any other answer means the
+heading, or, with no pull request, in the message of a commit of their own at the end
+(`git commit --allow-empty`): its tree is the one that passed, and every commit a note names
+stays on the branch. Where it names a note with no outcome, or refuses the notes file, correct
+the file and run it again: the pass still holds. Any other answer means the
 content changed after the pass, by a lesson line, a single edit or a staged leftover. Commit it
 and run step 2's call again without `--task`. Where the first round had `--base`, start a new
 review instead, with `--restart`, `--task`, `--base` as it fits now (the base id that `PASS`

@@ -135,9 +135,10 @@ only on `PASS`, and `PASS` is for one exact tree. What you ship is that tree:
 ```
 
 `--notes` gives the outcome of each note the pass listed (`/peer-review` step 4), and is left
-out where it listed none. Exit 0 names the commit that is exactly what the reviewers passed. A
-note with no outcome is named, to be given one. Anything else means something changed after the
-pass: commit it and review again, as `/peer-review` step 4 says.
+out where it listed none. Exit 0 names the commit that is exactly what the reviewers passed.
+Where it names a note with no outcome, or refuses the notes file, correct the file and run it
+again. Anything else means something changed after the pass: commit it and review again, as
+`/peer-review` step 4 says.
 
 Then ship the layer (step 6, as far as its pull request) and start the next one at step 2.
 

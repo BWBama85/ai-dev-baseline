@@ -29,8 +29,9 @@ you ──▶ Claude: ready ▶ understand ▶ build ▶ check ──▶ Codex �
 4. **Claude fixes or disputes.** A blocking finding Claude agrees with is fixed. One Claude
    believes is wrong is disputed, and then every reviewer rules on it, including one who did not
    raise it. It is dropped only when a majority of all agents says it is not an issue: with Codex
-   alone that takes Codex's agreement, and with two reviewers, two of three. It becomes a note
-   when a majority says it is real but does not block. Otherwise Claude fixes it.
+   alone that takes Codex's agreement, and with two reviewers, two of three. Otherwise it becomes
+   a note when a majority says it does not block: the votes for a note and for not an issue
+   together, Claude's among them. Otherwise Claude fixes it.
 5. **Until every reviewer passes.** There is no round limit and nothing ships with a blocking
    finding open. Each note gets an outcome before the change ships: fixed when that is cheap and
    plainly right, filed as an issue when it is real work, or left with its reason. The notes and

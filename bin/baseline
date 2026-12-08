@@ -764,6 +764,11 @@ cmd_review() {
       printf '%s\n' "$branch" > "$S/branch"; printf '%s\n' "$base" > "$S/base"; echo 0 > "$S/round"; echo '[]' > "$S/ledger.json"
       printf '%s\n' "$parent" > "$S/parent"; printf '%s\n' "$names" > "$S/reviewers"; printf '%s\n' "$FROM" > "$S/from"
       printf '%s\n' "$given" > "$S/base-arg"
+      # The notes of the pass this review replaces still need an outcome, under ids of their own.
+      if [ -f "$A" ] && [ -f "$A.notes" ] && [ "$(jq -r '.pass' "$A.notes" 2>/dev/null)" = "$(sed -n 4p "$A")" ]; then
+        jq '[.notes[] | {id: ("E-" + .id), by, round: 0, severity: "note", file, line, problem, fix: "", status: "note"}]' \
+          "$A.notes" > "$S/ledger.json" || die "could not carry the notes of the earlier pass into this review"
+      fi
     fi
   fi
   # A session recorded before task.seen was kept answered on the task it holds.
