@@ -155,7 +155,7 @@ by itself. Give each one outcome:
 
 Write the outcomes to a file, one line per note: `ID: fixed <commit id>`, `ID: filed <issue
 number>` or `ID: left <reason>`, and record them with the `approved --notes` call below. That
-works whenever no review round is running, after the branch has moved on as well: a fix is
+works at any time, while a round runs and after the branch has moved on as well: a fix is
 committed, recorded, and then reviewed as below. The notes stay on the branch's record whatever
 becomes of the review (another round, `--restart`, a new base), and `approved` refuses while one
 of them has no outcome.

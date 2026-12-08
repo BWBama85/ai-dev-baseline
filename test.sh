@@ -711,9 +711,13 @@ t "under the whole commit id, with its line" has "$T/approved.out" "(N1): fixed 
 git -C "$PROJ" reset -q --hard HEAD~1
 t "a fix the branch no longer holds is not approved: exit 1" rc_is 1 approved
 t "and it names the note"               has "$T/approved.out" "note N1 on the record of work is fixed in"
-ln -s $$ "$PROJ/.git/baseline-review.lock"; echo "N1: left later" > "$T/outcomes"
-t "outcomes wait while a review is running: exit 3" rc_is 3 approved --notes "$T/outcomes"
-rm "$PROJ/.git/baseline-review.lock"
+ln -s $$ "$NOTES.lock"; ( sleep 1; rm -f "$NOTES.lock" ) & echo "N1: left later" > "$T/outcomes"
+t "outcomes wait for whoever is rewriting the record of notes" approved --notes "$T/outcomes"
+wait
+t "and then go on it"                   has "$T/approved.out" "(N1): left: later"
+ln -s $$ "$NOTES.lock"; echo "N1: left much later" > "$T/outcomes"
+t "but not for ever: exit 3"            rc_is 3 approved --notes "$T/outcomes"
+rm -f "$NOTES.lock"
 rm "$NOTES"
 t "a branch with no record of notes, as an earlier release left it, is approved" approved
 
