@@ -758,6 +758,15 @@ t "names the binary file"               has "$STUB/codex.prompt" "- x  (binary)"
 t "and still leaves out a generated file changed beside it" not has "$STUB/codex.prompt" "gen-extra"
 t "which is named"                      has "$STUB/codex.prompt" "- snap/extra.json  (+1 -0, generated)"
 
+fresh; git -C "$PROJ" reset -q --hard; git -C "$PROJ" clean -q -f -d
+echo webfile-content > "$PROJ/webf"; git -C "$PROJ" add webf; git -C "$PROJ" commit -q -m "a file"
+git -C "$PROJ" rm -q webf; mkdir -p "$PROJ/webf"; echo lock-under-webf > "$PROJ/webf/yarn.lock"; git -C "$PROJ" add webf
+printf '*.lock\n' > "$PROJ/.git/info/diff-order"; git -C "$PROJ" config diff.orderFile .git/info/diff-order
+t "a lockfile in a directory where a file was, with a relative order file: exit 0" review --task "$T/task" --base HEAD
+t "sends the file's deletion"           has "$STUB/codex.prompt" "-webfile-content"
+t "and none of the lockfile"            not has "$STUB/codex.prompt" "lock-under-webf"
+git -C "$PROJ" config --unset diff.orderFile
+
 # 3,000 paths of about 760 bytes: more than the 2 MB a Linux command line holds, and macOS's 1 MB.
 fresh; long=$(printf '%0250d' 0); deep="gen/$long/$long/$long"; mkdir -p "$PROJ/$deep"
 printf '* linguist-generated\n' > "$PROJ/gen/.gitattributes"

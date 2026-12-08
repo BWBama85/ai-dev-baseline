@@ -484,6 +484,8 @@ patch_of() {
   # The patch compares $2 with $1 as it would be with every file left out already as $2 has it, so
   # those show no change, in one diff with the project's own settings. Git puts a file where a
   # directory was by dropping the directory: a path dropped like that is shown on its own after.
+  # It is a file the reviewed tree deleted, so only deletions are shown under its name, never what
+  # the reviewed tree has beneath it.
   fp=$from
   if [ -s "$list.info" ]; then
     rm -f "$list.idx"
@@ -507,10 +509,10 @@ patch_of() {
   case "$(git version)" in
     "git version 2."[0-9]|"git version 2."[0-9][!0-9]*|"git version 2."[1-3][0-9]*|"git version 2.4"[01]*)
       vgit diff --ignore-submodules=none "$fp" "$to" -- . ':(exclude,glob)**/.gitattributes' || return 1
-      [ "${#dropped[@]}" -eq 0 ] || vgit diff --ignore-submodules=none --no-renames "$from" "$to" -- "${dropped[@]}" || return 1 ;;
+      [ "${#dropped[@]}" -eq 0 ] || vgit diff --ignore-submodules=none --no-renames --diff-filter=D "$from" "$to" -- "${dropped[@]}" || return 1 ;;
     *)
       git -c attr.tree="$to" diff --ignore-submodules=none "$fp" "$to" -- . ':(exclude,glob)**/.gitattributes' || return 1
-      [ "${#dropped[@]}" -eq 0 ] || git -c attr.tree="$to" diff --ignore-submodules=none --no-renames "$from" "$to" -- "${dropped[@]}" || return 1 ;;
+      [ "${#dropped[@]}" -eq 0 ] || git -c attr.tree="$to" diff --ignore-submodules=none --no-renames --diff-filter=D "$from" "$to" -- "${dropped[@]}" || return 1 ;;
   esac
   # The .gitattributes files come last, as they are written (text, no converter or external tool,
   # no rename detection), so that no mark comes into force unseen.
@@ -519,7 +521,8 @@ patch_of() {
 
 # Git in this repository, reading attributes from the copy of the reviewed tree and its index. It
 # runs from inside the copy: from elsewhere, git reads them from where it runs.
-vgit() { ( cd "$VIEW" && GIT_DIR="$GD" GIT_INDEX_FILE="$W/_index" git --work-tree="$VIEW" "$@" ); }
+# A diff.orderFile named relative to the checkout is given by its full path, which the copy lacks.
+vgit() { ( cd "$VIEW" && GIT_DIR="$GD" GIT_INDEX_FILE="$W/_index" git ${ORDER:+-c diff.orderFile="$ORDER"} --work-tree="$VIEW" "$@" ); }
 
 # The object id a --base argument names: a branch of that name first, then any commit, then a tree.
 resolve_base() {
@@ -557,7 +560,7 @@ approval_of() {
 }
 
 cmd_review() {
-  local base="" parent="" task="" disputes="" reviewers="" restart=0 retask=0 OLD OLDD GD S R A round names r cand snap prev now must voters branch d bad tofix left_out pid mark why
+  local base="" parent="" task="" disputes="" reviewers="" restart=0 retask=0 OLD OLDD GD ORDER S R A round names r cand snap prev now must voters branch d bad tofix left_out pid mark why
   while [ $# -gt 0 ]; do
     case "$1" in
       --base)     [ $# -ge 2 ] || die "--base needs a ref";      base=$2;     shift 2 ;;
@@ -693,6 +696,8 @@ cmd_review() {
     GIT_INDEX_FILE="$W/_index" git checkout-index -a -f --prefix="$VIEW/" ||
     die "could not lay out a copy of the tracked files"
   GD=$(git rev-parse --absolute-git-dir) || die "cannot find the git directory"
+  ORDER=$(git config --path --get diff.orderFile 2>/dev/null) || ORDER=""
+  case "$ORDER" in ""|/*) ;; *) ORDER="$REPO/$ORDER" ;; esac
   # A repository of nothing but attributes, which patch_of asks about the copy.
   git init -q --bare --template= "$W/_attr" || die "could not set up a repository for the copy"
   # A submodule moving to another commit is part of the change, whatever diff.ignoreSubmodules says.
