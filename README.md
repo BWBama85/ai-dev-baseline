@@ -63,9 +63,11 @@ Pi's agent directory (`~/.pi/agent`, or `$PI_CODING_AGENT_DIR`), once that direc
 rules as its `AGENTS.md`, the shared lessons as its `APPEND_SYSTEM.md`, and each skill under
 `skills/`, where Pi offers it as `/skill:implement` and so on. A file of yours already at one of
 those paths is reported and left alone, and so is any other instructions file of yours there
-(`AGENTS.override.md`, `CLAUDE.md`): Pi reads only one. Where Pi's directory, or its `skills/`,
-and `~/.claude` overlap, a link there could be Claude's, Pi's or yours, so the installer changes
-nothing and says how to separate them. Pi reviewing, where it is named, reads none of them.
+(`AGENTS.override.md`, `CLAUDE.md`): Pi reads only one. Pi reviewing, where it is named, reads
+none of them.
+
+The installer removes only the links it makes and links left pointing at something the clone no
+longer has, from an earlier release. A link of yours into the clone is left alone wherever it is.
 
 **No prompts.** The reviewers' CLIs cannot start inside Claude Code's Bash sandbox. The installer
 therefore adds `baseline ready|review|approved|pr|answer|doctor` to `sandbox.excludedCommands`
