@@ -732,13 +732,15 @@ cmd_review() {
     if [ -n "$passed" ]; then
       snap=$(snapshot) || die "git could not snapshot the working tree. Check that user.name and user.email are set."
     fi
+    # Who reviews is settled as the review starts, and kept for all of it. A pass is carried on
+    # only by the reviewers it would have now.
+    choose_reviewers "$reviewers" || exit 3
+    names=$NAMES
     if [ -n "$passed" ] && [ "$pbase" = "$base" ] && [ "$pparent" = "$parent" ] &&
        [ -n "$ppass" ] && [ "$(cat "$S.last/pass" 2>/dev/null)" = "$ppass" ] &&
        [ -z "$given" ] && [ -f "$S.last/base-arg" ] && [ -z "$(cat "$S.last/base-arg")" ] &&
        git cat-file -e "$(cat "$S.last/snap" 2>/dev/null)^{commit}" 2>/dev/null &&
-       [ "$(git rev-parse "$snap^{tree}")" != "$passed" ]; then
-      [ -z "$reviewers" ] || [ "$reviewers" = "$(cat "$S.last/reviewers" 2>/dev/null)" ] ||
-        die "the review that passed '$branch' was by: $(cat "$S.last/reviewers" 2>/dev/null). To have '$reviewers' review, start over with --restart --task <file>$([ -n "$parent" ] || printf ' --base %s' "$base") --reviewers '$reviewers'"
+       [ "$(git rev-parse "$snap^{tree}")" != "$passed" ] && [ "$names" = "$(cat "$S.last/reviewers" 2>/dev/null)" ]; then
       # A copy, marked until its round reaches the reviewers, so that any stop before then
       # leaves the review that passed as it was.
       rm -rf "$S.next" && cp -R "$S.last" "$S.next" && : > "$S.next/carried" && : > "$S.next/carried-on" && mv "$S.next" "$S" ||
@@ -746,10 +748,7 @@ cmd_review() {
       followup=$(cat "$S/round")
     else
       [ -z "$disputes" ] || die "there is no review in progress to dispute"
-      [ -n "$task" ] || die "the first round needs --task <file>: what was asked and what done means. '$branch' passed a review that cannot carry on here: it compared against another base, the files are what it passed, or its record is not in this worktree."
-      # Who reviews is settled as the review starts, and kept for all of it.
-      choose_reviewers "$reviewers" || exit 3
-      names=$NAMES
+      [ -n "$task" ] || die "the first round needs --task <file>: what was asked and what done means. '$branch' passed a review that cannot carry on here: it compared against another base or was given --base, it had other reviewers, the files are what it passed, or its record is not in this worktree."
       mkdir -p "$S" || die "cannot create $S"
       printf '%s\n' "$branch" > "$S/branch"; printf '%s\n' "$base" > "$S/base"; echo 0 > "$S/round"; echo '[]' > "$S/ledger.json"
       printf '%s\n' "$parent" > "$S/parent"; printf '%s\n' "$names" > "$S/reviewers"; printf '%s\n' "$FROM" > "$S/from"

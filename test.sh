@@ -574,6 +574,9 @@ t "and the next change is still carried on: exit 0" review
 t "as round 3"                          has "$T/review.out" "PASS (round 3, every reviewer)"
 t "on the task that passed, not the one of the refused attempt" has "$STUB/codex.prompt" "Make it count to three."
 t "which was never sent"                not has "$STUB/codex.prompt" "Make it count to four."
+echo reviewers-edit >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "an edit after a pass"; stubs
+REVIEWERS="" t "a pass is not carried on when the project's reviewers are not the ones it had: exit 3" rc_is 3 review
+t "and the reviewer left out is sent nothing" not test -e "$STUB/agy.prompt"
 echo other-edit >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "another edit"
 echo other-pass > "$PROJ/.git/baseline-review.last/pass"; stubs
 t "a closed review that is not the record of the pass on file is not carried on: exit 3" rc_is 3 review
