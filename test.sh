@@ -579,7 +579,10 @@ echo other-pass > "$PROJ/.git/baseline-review.last/pass"; stubs
 t "a closed review that is not the record of the pass on file is not carried on: exit 3" rc_is 3 review
 t "and a task is asked for"             has "$T/review.out" "the first round needs --task"
 review --task "$T/task"; echo base-edit >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "an edit after a pass"; stubs
-t "a pass is not carried on for a review given --base: exit 3" rc_is 3 review --base "$(git -C "$PROJ" rev-parse main)"
+t "a pass is carried on for a review given the base it passed on: exit 0" review --base main
+t "as its next round"                   has "$T/review.out" "carries on the review that passed in round 1"
+echo head-edit >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "an edit after that pass"; stubs
+t "but not for a base that has moved since, such as HEAD: exit 3" rc_is 3 review --base HEAD
 t "which asks for a task"               has "$T/review.out" "the first round needs --task"
 review --task "$T/task"; echo restart-edit >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "an edit before a restart"
 stubs; rm -f "$PROVEN/codex"; echo "not json" > "$STUB/codex.reply"
@@ -592,6 +595,7 @@ t "with the whole change"               has "$STUB/codex.prompt" "BEGIN PATCH"
 git -C "$PROJ" switch -q main; echo moved > "$PROJ/main.txt"; git -C "$PROJ" add main.txt; git -C "$PROJ" commit -q -m "main moves on"
 git -C "$PROJ" switch -q work; git -C "$PROJ" merge -q --no-edit main; stubs
 t "after the default branch is brought in, the pass is not carried on: exit 3" rc_is 3 review
+t "nor when it is named as the base:   exit 3" rc_is 3 review --base main
 t "and it says a new review needs a task" has "$T/review.out" "the first round needs --task"
 t "which then starts at round 1"        review --task "$T/task"
 t "against the new base"                has "$T/review.out" "PASS (round 1, every reviewer)"

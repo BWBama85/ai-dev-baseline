@@ -18,10 +18,9 @@
 #       change. A later round sends what changed since the round before, and no patch when
 #       nothing did, and lets a reviewer raise only a finding said to be fixed that is not, or a
 #       defect in what changed or caused by it.
-#       After a pass, the next review of the branch, run without --base, on the same base carries
-#       that review on as its next round, over what changed since the tree that passed, and needs
-#       no --task. Where the base has moved, or with --base or --restart, a new review starts at
-#       round 1. A finding the author
+#       After a pass, the next review of the branch on the same base carries that review on as its
+#       next round, over what changed since the tree that passed, and needs no --task. Where the
+#       base has moved, or with --restart, a new review starts at round 1. A finding the author
 #       disputes (a line "ID: reason" in the disputes file) is ruled on by every reviewer, and is
 #       dropped only when a majority of all agents, the author included, says it is not an issue.
 #       A change over 1,000 changed lines (left-out files not counted, a moved file counted as a
@@ -687,9 +686,6 @@ cmd_review() {
     A=$(approval_of "$branch") && [ -n "$A" ] || die "cannot find the git directory"
     [ "$restart" -eq 1 ] || [ "$(cat "$S.last/branch" 2>/dev/null)" != "$branch" ] || [ ! -f "$A" ] ||
       { read -r passed && read -r pbase && read -r pparent && read -r ppass; } < "$A" || passed=""
-    # A base named on the command is not carried on from a pass: a name such as HEAD or main
-    # moves, and the review cannot tell which moves the author meant.
-    [ -z "$base" ] || passed=""
     [ -n "$passed" ] || [ -z "$disputes" ] || die "there is no review in progress to dispute"
     [ -n "$passed" ] || [ -n "$task" ] || die "the first round needs --task <file>: what was asked and what done means"
     if [ -n "$base" ]; then
@@ -742,7 +738,7 @@ cmd_review() {
       followup=$(cat "$S/round")
     else
       [ -z "$disputes" ] || die "there is no review in progress to dispute"
-      [ -n "$task" ] || die "the first round needs --task <file>: what was asked and what done means. '$branch' passed a review that cannot carry on here: --base was given, it compared against another base, the files are what it passed, or its record is not in this worktree."
+      [ -n "$task" ] || die "the first round needs --task <file>: what was asked and what done means. '$branch' passed a review that cannot carry on here: it compared against another base, the files are what it passed, or its record is not in this worktree."
       # Who reviews is settled as the review starts, and kept for all of it.
       choose_reviewers "$reviewers" || exit 3
       names=$NAMES
