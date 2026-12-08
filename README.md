@@ -22,14 +22,21 @@ you ──▶ Claude: ready ▶ understand ▶ build ▶ check ──▶ Codex �
    runs the project's check once.
 3. **Codex** is the quality gate. It reviews the change independently and read-only, working
    from a copy of the tracked files, and replies in a fixed JSON shape: `PASS`, or a list of
-   findings. Another reviewer takes part, beside Codex or in its place, only where you name it
-   (see "Who reviews").
-4. **Claude fixes or disputes.** A finding Claude agrees with is fixed. A finding Claude believes
-   is wrong is disputed, and then every reviewer rules on it, including one who did not raise it.
-   It is dropped only when a majority of all agents says it is not an issue: with Codex alone
-   that takes Codex's agreement, and with two reviewers, two of three. Otherwise Claude fixes it.
-5. **Until every reviewer passes.** There is no round limit and nothing ships with a finding
-   open. Round 1 shows the reviewers the whole change. A later round shows them only what changed
+   findings. Each finding is **blocking** (a wrong result, a crash or lost data in normal use, a
+   security hole, a part of the task not done, a broken project rule) or a **note** (anything
+   else that is real), and only a blocking one stops a pass. Another reviewer takes part, beside
+   Codex or in its place, only where you name it (see "Who reviews").
+4. **Claude fixes or disputes.** A blocking finding Claude agrees with is fixed. One Claude
+   believes is wrong is disputed, and then every reviewer rules on it, including one who did not
+   raise it. It is dropped only when a majority of all agents says it is not an issue: with Codex
+   alone that takes Codex's agreement, and with two reviewers, two of three. Otherwise it becomes
+   a note when a majority says it does not block: the votes for a note and for not an issue
+   together, Claude's among them. Otherwise Claude fixes it.
+5. **Until every reviewer passes.** There is no round limit and nothing ships with a blocking
+   finding open. Each note gets an outcome before the change ships: fixed when that is cheap and
+   plainly right, filed as an issue when it is real work, or left with its reason. The notes and
+   their outcomes go in the pull request's body, and `baseline approved` refuses while one has
+   none. Round 1 shows the reviewers the whole change. A later round shows them only what changed
    since the round before, and they may raise only an earlier finding that is not fixed or a
    defect in what changed or caused by it elsewhere. A pass is for one exact tree, and `baseline approved` confirms the
    commit being shipped is that tree.

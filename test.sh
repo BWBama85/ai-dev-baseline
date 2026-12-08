@@ -332,6 +332,9 @@ export STUB
 # A stub answers from $STUB/<name>.reply.<attempt> when that file exists, else from <name>.reply.
 cat > "$BIN/codex" <<'EOF'
 #!/bin/bash
+# The health check asks for a pass with one note: a stub gives it in place of an empty list.
+probe() { grep -q 'health check of a review harness' "$1" && [ ! -f "$STUB/nonote" ] &&
+  sed 's/"findings":\[\]/"findings":[{"file":"note.txt","line":1,"severity":"note","problem":"probe","fix":"none"}]/' || cat; }
 [ "$1" != "--version" ] || { cat "$STUB/codex.version" 2>/dev/null || echo "codex-stub 1"; exit 0; }
 printf '%s\n' "$*" > "$STUB/codex.args"
 out=""; dir=""
@@ -354,12 +357,15 @@ echo "$dir" > "$STUB/codex.viewpath"
 [ ! -f "$STUB/codex.edit" ] || echo edited >> "$(cat "$STUB/codex.edit")"
 [ ! -f "$STUB/codex.writes" ] || echo hi > "$dir/probe-written.txt"
 [ ! -f "$STUB/codex.updates" ] || cat "$STUB/codex.updates" > "$STUB/codex.version"
-if [ -f "$STUB/codex.reply.$n" ]; then cat "$STUB/codex.reply.$n" > "$out"
-elif [ -f "$STUB/codex.reply" ]; then cat "$STUB/codex.reply" > "$out"; fi
+if [ -f "$STUB/codex.reply.$n" ]; then probe "$STUB/codex.prompt" < "$STUB/codex.reply.$n" > "$out"
+elif [ -f "$STUB/codex.reply" ]; then probe "$STUB/codex.prompt" < "$STUB/codex.reply" > "$out"; fi
 exit "$(cat "$STUB/codex.rc" 2>/dev/null || echo 0)"
 EOF
 cat > "$BIN/agy" <<'EOF'
 #!/bin/bash
+# The health check asks for a pass with one note: a stub gives it in place of an empty list.
+probe() { grep -q 'health check of a review harness' "$1" && [ ! -f "$STUB/nonote" ] &&
+  sed 's/"findings":\[\]/"findings":[{"file":"note.txt","line":1,"severity":"note","problem":"probe","fix":"none"}]/' || cat; }
 [ "$1" != "--version" ] || { cat "$STUB/agy.version" 2>/dev/null || echo "agy-stub 1"; exit 0; }
 : > "$STUB/agy.args"
 while [ $# -gt 1 ]; do
@@ -370,12 +376,15 @@ done
 n=$(( $(cat "$STUB/agy.n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$STUB/agy.n"
 r="$STUB/agy.reply"; [ ! -f "$r.$n" ] || r="$r.$n"
 [ ! -f "$STUB/agy.updates-codex" ] || cat "$STUB/agy.updates-codex" > "$STUB/codex.version"
-[ ! -f "$r" ] || printf '{"status":"SUCCESS","error":null,"structured_output":%s}\n' "$(cat "$r")"
+[ ! -f "$r" ] || printf '{"status":"SUCCESS","error":null,"structured_output":%s}\n' "$(probe "$STUB/agy.prompt" < "$r")"
 exit "$(cat "$STUB/agy.rc" 2>/dev/null || echo 0)"
 EOF
 # pi takes its prompt on stdin, prints its reply, and is asked first whether it is signed in.
 cat > "$BIN/pi" <<'EOF2'
 #!/bin/bash
+# The health check asks for a pass with one note: a stub gives it in place of an empty list.
+probe() { grep -q 'health check of a review harness' "$1" && [ ! -f "$STUB/nonote" ] &&
+  sed 's/"findings":\[\]/"findings":[{"file":"note.txt","line":1,"severity":"note","problem":"probe","fix":"none"}]/' || cat; }
 [ "$1" != "--version" ] || { cat "$STUB/pi.version" 2>/dev/null || echo "pi-stub 1"; exit 0; }
 # Its sign-in check answers as Pi does: a JSON object with a status, and an exit status to match.
 if [ "$1 $2" = "auth check" ]; then
@@ -396,7 +405,7 @@ cat > "$STUB/pi.prompt"
 pwd -P > "$STUB/pi.cwd"
 [ ! -f "$STUB/pi.writes" ] || echo hi > probe-written.txt
 r="$STUB/pi.reply"; [ ! -f "$r.$n" ] || r="$r.$n"
-[ ! -f "$r" ] || cat "$r"
+[ ! -f "$r" ] || probe "$STUB/pi.prompt" < "$r"
 exit "$(cat "$STUB/pi.rc" 2>/dev/null || echo 0)"
 EOF2
 chmod +x "$BIN/codex" "$BIN/agy" "$BIN/pi"
@@ -411,7 +420,8 @@ done
 rm -f "$SYS/codex" "$SYS/agy" "$SYS/gemini" "$SYS/pi" "$SYS/gh"
 
 PASS='{"verdict":"PASS","findings":[],"rulings":[]}'
-finding() { printf '{"verdict":"FINDINGS","findings":[{"file":"app.txt","line":2,"problem":"%s","fix":"count properly"}],"rulings":[]}\n' "$1"; }
+finding() { printf '{"verdict":"FINDINGS","findings":[{"file":"app.txt","line":2,"severity":"blocking","problem":"%s","fix":"count properly"}],"rulings":[]}\n' "$1"; }
+note()    { printf '{"verdict":"PASS","findings":[{"file":"app.txt","line":3,"severity":"note","problem":"%s","fix":"say so"}],"rulings":[]}\n' "$1"; }
 ruling()  { printf '{"verdict":"PASS","findings":[],"rulings":[{"id":"%s","ruling":"%s","reason":"because"}]}\n' "$1" "$2"; }
 stubs()   { find "$STUB" -type f -delete; echo "$PASS" > "$STUB/codex.reply"; echo "$PASS" > "$STUB/agy.reply"; echo "$PASS" > "$STUB/pi.reply"; }
 # A review names its reviewers only where a test sets REVIEWERS, as the owner would ask for them.
@@ -433,12 +443,13 @@ project() { # project <dir> [<the Reviewers line an earlier release wrote>]
   git -C "$1" commit -q -am second
 }
 # Put the main project back on its work branch with one unstaged edit, two new files staged and
-# one file that was never added, and forget any review in progress.
+# one file that was never added, and forget any review in progress and its notes.
 fresh() {
   git -C "$PROJ" switch -q work
   git -C "$PROJ" reset -q --hard
   git -C "$PROJ" clean -q -f -d
   find "$PROJ/.git" -maxdepth 1 -name 'baseline-review*' -exec rm -rf {} +
+  find "$PROJ/.git" -path '*/baseline-approved/*.notes' -delete 2>/dev/null
   echo three >> "$PROJ/app.txt"
   echo brand-new-file > "$PROJ/new.txt"
   echo accented-name > "$PROJ/café.txt"
@@ -534,7 +545,7 @@ t "an earlier finding not in fact fixed" has "$STUB/codex.prompt" "a finding lis
 t "or a defect in what changed"         has "$STUB/codex.prompt" "a defect in what changed since the last round, or one that it causes elsewhere"
 t "and nothing else"                    has "$STUB/codex.prompt" "Report nothing else"
 t "it says which round passed"          has "$T/review.out" "PASS (round 2, every reviewer)"
-approved() { ( cd "$PROJ" && "$BASELINE" approved ) > "$T/approved.out" 2>&1; }
+approved() { ( cd "$PROJ" && "$BASELINE" approved "$@" ) > "$T/approved.out" 2>&1; }
 t "it names the approved tree"          has "$T/review.out" "approved tree: "
 t "and the base to start a later review from" has "$T/review.out" "base: $(git -C "$PROJ" rev-parse main)"
 t "uncommitted work is not approved: exit 1" rc_is 1 approved
@@ -664,6 +675,88 @@ t "it took two attempts"                test "$(cat "$STUB/agy.n")" = 2
 t "and the second prompt says why"      has "$STUB/agy.prompt" "could not be used: it gave no ruling on R1-codex-1"
 t "three of three then drop it"         has "$T/review.out" "3 of 3 say it is not an issue"
 
+# --- review: blocking findings and notes -------------------------------------------------------
+
+NOTES="$PROJ/.git/baseline-approved/$(printf work | git hash-object --stdin).notes"
+fresh; note "an edge nobody reaches" > "$STUB/codex.reply"
+t "notes alone pass: exit 0"            review --task "$T/task"
+t "the reviewers were told what blocks" has "$STUB/codex.prompt" "**blocking**: a wrong result, a crash or lost data"
+t "and were asked for a judgement, not told to find something wrong" not has "$STUB/codex.prompt" "your job is to find what is"
+t "the note is shown as one, under the branch's own id" has "$T/review.out" "N1  app.txt:3  (note)"
+t "and listed with the pass, to be answered" has "$T/review.out" "   N1  app.txt:3  an edge nobody reaches"
+t "and kept on the branch's record of notes" jq -e '.notes[0].id == "N1"' "$NOTES"
+git -C "$PROJ" commit -q -am "what was reviewed"
+t "a pass with a note that has no outcome is not approved: exit 1" rc_is 1 approved
+t "and the note is named"               has "$T/approved.out" "no outcome: N1"
+echo "N1 fixed" > "$T/outcomes"
+t "an outcome not written as ID: outcome is refused: exit 3" rc_is 3 approved --notes "$T/outcomes"
+echo "N1: dropped it" > "$T/outcomes"
+t "nor one that is not fixed, filed or left: exit 3" rc_is 3 approved --notes "$T/outcomes"
+echo "N9: left no such note" > "$T/outcomes"
+t "nor one for a note not on the record: exit 3" rc_is 3 approved --notes "$T/outcomes"
+x=$(git -C "$PROJ" commit-tree -m elsewhere "$(git -C "$PROJ" rev-parse 'HEAD^{tree}')")
+echo "N1: fixed $x" > "$T/outcomes"
+t "nor a fix in a commit the branch does not hold: exit 3" rc_is 3 approved --notes "$T/outcomes"
+t "and nothing is recorded by a refusal" rc_is 1 approved
+echo "N1: left nobody runs it without permission bits" > "$T/outcomes"
+t "a note left, with its reason: exit 0" approved --notes "$T/outcomes"
+t "gives the line for the Review notes" has "$T/approved.out" '- `app.txt:3` an edge nobody reaches (N1): left: nobody runs it without permission bits'
+t "and the outcome is kept"             approved
+echo "N1: filed 12" > "$T/outcomes"; approved --notes "$T/outcomes"
+t "a note filed names the issue"        has "$T/approved.out" "(N1): filed as #12"
+echo note-fixed >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "fix the note"
+echo "N1: fixed $(git -C "$PROJ" rev-parse --short HEAD)" > "$T/outcomes"
+t "a fix committed after the pass is recorded, though not yet approved: exit 1" rc_is 1 approved --notes "$T/outcomes"
+t "under the whole commit id, with its line" has "$T/approved.out" "(N1): fixed in $(git -C "$PROJ" rev-parse HEAD)"
+git -C "$PROJ" reset -q --hard HEAD~1
+t "a fix the branch no longer holds is not approved: exit 1" rc_is 1 approved
+t "and it names the note"               has "$T/approved.out" "note N1 on the record of work is fixed in"
+ln -s $$ "$NOTES.lock"; ( sleep 1; rm -f "$NOTES.lock" ) & echo "N1: left later" > "$T/outcomes"
+t "outcomes wait for whoever is rewriting the record of notes" approved --notes "$T/outcomes"
+wait
+t "and then go on it"                   has "$T/approved.out" "(N1): left: later"
+ln -s $$ "$NOTES.lock"; echo "N1: left much later" > "$T/outcomes"
+t "but not for ever: exit 3"            rc_is 3 approved --notes "$T/outcomes"
+rm -f "$NOTES.lock"
+rm "$NOTES"
+t "a branch with no record of notes, as an earlier release left it, is approved" approved
+
+# A review that starts over keeps the notes the branch already has.
+fresh; printf '{"verdict":"PASS","findings":[{"file":"app.txt","line":3,"severity":"note","problem":"first","fix":"f"},{"file":"app.txt","line":4,"severity":"note","problem":"second","fix":"f"}],"rulings":[]}\n' > "$STUB/codex.reply"
+review --task "$T/task" --base main; git -C "$PROJ" commit -q -am "what was reviewed"
+echo note-fixed >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "fix the first note"
+echo "N1: fixed $(git -C "$PROJ" rev-parse HEAD)" > "$T/outcomes"; approved --notes "$T/outcomes"; stubs
+t "a review started over after a pass with notes: exit 0" review --restart --task "$T/task" --base main
+t "shows the reviewers the notes on record" has "$STUB/codex.prompt" "- N2  \`app.txt:4\`  second"
+t "and still lists the one with no outcome" has "$T/review.out" "   N2  app.txt:4  second"
+git -C "$PROJ" commit -q --allow-empty -m "nothing more"
+t "which keeps the new pass from approval: exit 1" rc_is 1 approved
+t "by name"                             has "$T/approved.out" "no outcome: N2"
+echo "N2: left out of scope" > "$T/outcomes"
+t "until it has an outcome"             approved --notes "$T/outcomes"
+t "and the record holds both, the first one's fix included" has "$T/approved.out" "(N1): fixed in"
+
+fresh; printf '{"verdict":"FINDINGS","findings":[{"file":"app.txt","line":2,"severity":"blocking","problem":"counts wrong","fix":"f"},{"file":"app.txt","line":3,"severity":"note","problem":"an aside","fix":"f"}],"rulings":[]}\n' > "$STUB/codex.reply"
+t "a blocking finding beside a note: exit 1" rc_is 1 review --task "$T/task"
+t "only the blocking one is to fix"     sh -c 'grep -qx "   to fix: R1-codex-1" "$1"' _ "$T/review.out"
+echo "R1-codex-2: only an aside" > "$T/disputes"
+t "a note cannot be disputed: exit 3"   rc_is 3 review --disputes "$T/disputes"
+stubs; echo four >> "$PROJ/app.txt"
+t "once the blocking one is fixed, the review passes" review
+t "the note was not presented as fixed" not sh -c 'sed -n "/the author says fixed/,\$p" "$1" | grep -q "an aside"' _ "$STUB/codex.prompt"
+t "but as on record, not to be raised again" has "$STUB/codex.prompt" "## Notes already on record for this branch"
+t "and the pass lists it"               has "$T/review.out" "   N1  app.txt:3  an aside"
+
+fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
+echo "R1-codex-1: true only of an empty file" > "$T/disputes"
+ruling R1-codex-1 ISSUE > "$STUB/codex.reply"; ruling R1-codex-1 NOTE > "$STUB/agy.reply"
+t "a dispute a majority says does not block: exit 0" review --disputes "$T/disputes"
+t "the finding is kept as a note"       has "$T/review.out" "R1-codex-1  NOTE: kept as note N1"
+t "by the count of both kinds"          has "$T/review.out" "1 of 3 say it is not an issue, 2 that it does not block"
+t "every reviewer could rule NOTE"      has "$STUB/codex.prompt" "NOTE if it is real but only a note"
+t "and the pass lists it as a note"     has "$T/review.out" "   N1  app.txt:2  counts wrong"
+t "the rules no longer say every finding is fixed before a pass" not grep -qF "no shipping with a finding open" "$SRC/rules/baseline.md"
+
 # --- review: a reviewer that cannot answer ----------------------------------------------------
 
 fresh; echo "this is not json" > "$STUB/codex.reply"
@@ -693,18 +786,25 @@ stubs
 REVIEWERS="Gemini, codex" t "the same reviewers in another order and spelling are the same: the round goes on" review
 
 export BASELINE_REVIEW_ATTEMPTS=1
-fresh; printf '{"verdict":"PASS","findings":[{"file":"a","line":1,"problem":"p","fix":"f"}],"rulings":[]}' > "$STUB/agy.reply"
-t "PASS with findings is not a usable reply: exit 2" rc_is 2 review --task "$T/task"
+fresh; printf '{"verdict":"PASS","findings":[{"file":"a","line":1,"severity":"blocking","problem":"p","fix":"f"}],"rulings":[]}' > "$STUB/agy.reply"
+t "PASS with a blocking finding is not a usable reply: exit 2" rc_is 2 review --task "$T/task"
+fresh; printf '{"verdict":"FINDINGS","findings":[{"file":"a","line":1,"severity":"note","problem":"p","fix":"f"}],"rulings":[]}' > "$STUB/agy.reply"
+t "nor is FINDINGS with notes alone: exit 2" rc_is 2 review --task "$T/task"
+fresh; printf '{"verdict":"FINDINGS","findings":[{"file":"a","line":1,"problem":"p","fix":"f"}],"rulings":[]}' > "$STUB/codex.reply"
+t "a finding that does not say whether it blocks is refused: exit 2" rc_is 2 review --task "$T/task"
+t "and it says what is missing"         has "$T/review.out" "a severity of blocking or note"
+fresh; printf '{"verdict":"FINDINGS","findings":[{"file":"a","line":1,"severity":"minor","problem":"p","fix":"f"}],"rulings":[]}' > "$STUB/codex.reply"
+t "nor one with another severity: exit 2" rc_is 2 review --task "$T/task"
 fresh; printf '  \n' > "$STUB/codex.reply"
 t "a blank reply is not a pass: exit 2" rc_is 2 review --task "$T/task"
 t "and it says what was wrong"          has "$T/review.out" "not exactly one JSON object"
 fresh; { echo "$PASS"; finding "second object"; } > "$STUB/codex.reply"
 t "two objects in one reply are refused: exit 2" rc_is 2 review --task "$T/task"
-fresh; printf '{"verdict":"FINDINGS","findings":[{"file":"a","problem":"p","fix":"f"}],"rulings":[]}' > "$STUB/codex.reply"
+fresh; printf '{"verdict":"FINDINGS","findings":[{"file":"a","severity":"blocking","problem":"p","fix":"f"}],"rulings":[]}' > "$STUB/codex.reply"
 t "a finding with no line is refused: exit 2" rc_is 2 review --task "$T/task"
 fresh; ruling R1-codex-1 NOT_AN_ISSUE > "$STUB/codex.reply"
 t "a ruling on something that is not disputed is refused: exit 2" rc_is 2 review --task "$T/task"
-fresh; printf '{"verdict":"FINDINGS","findings":[{"file":"a","line":1.5,"problem":"p","fix":"f"}],"rulings":[]}' > "$STUB/codex.reply"
+fresh; printf '{"verdict":"FINDINGS","findings":[{"file":"a","line":1.5,"severity":"blocking","problem":"p","fix":"f"}],"rulings":[]}' > "$STUB/codex.reply"
 t "a line number that is not whole is refused: exit 2" rc_is 2 review --task "$T/task"
 fresh; printf '{"verdict":"PASS","findings":[],"rulings":[],"note":"extra"}' > "$STUB/codex.reply"
 t "a field the schema does not allow is refused: exit 2" rc_is 2 review --task "$T/task"
@@ -1274,6 +1374,9 @@ stubs; echo "codex-stub 3" > "$STUB/codex.version"; : > "$STUB/codex.writes"
 ( cd "$PROJ" && PATH="$BIN:$SYS" "$BASELINE" doctor --probe ) > /dev/null 2>&1
 stubs; echo "codex-stub 3" > "$STUB/codex.version"; ready
 t "a failed probe forgets the earlier success, so ready asks again" asked
+stubs; echo "codex-stub 4" > "$STUB/codex.version"; : > "$STUB/nonote"
+t "a reviewer that does not give the note the health check asks for: exit 1" rc_is 1 ready
+t "is not proven"                       has "$T/ready.out" "reviewer codex: it did not give the one note it was asked for"
 stubs; echo "codex-stub 5" > "$STUB/codex.version"; echo "codex-stub 6" > "$STUB/codex.updates"
 t "a reviewer CLI that updates itself during its probe is not proven by it: exit 1" rc_is 1 ready
 t "and it says so"                      has "$T/ready.out" "its CLI changed while it was being proven"

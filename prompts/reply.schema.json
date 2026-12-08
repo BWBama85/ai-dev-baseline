@@ -9,10 +9,11 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["file", "line", "problem", "fix"],
+        "required": ["file", "line", "severity", "problem", "fix"],
         "properties": {
           "file": { "type": "string" },
           "line": { "type": "integer" },
+          "severity": { "type": "string", "enum": ["blocking", "note"] },
           "problem": { "type": "string" },
           "fix": { "type": "string" }
         }
@@ -26,7 +27,7 @@
         "required": ["id", "ruling", "reason"],
         "properties": {
           "id": { "type": "string" },
-          "ruling": { "type": "string", "enum": ["ISSUE", "NOT_AN_ISSUE"] },
+          "ruling": { "type": "string", "enum": ["ISSUE", "NOTE", "NOT_AN_ISSUE"] },
           "reason": { "type": "string" }
         }
       }
