@@ -1510,7 +1510,7 @@ cmd_answer() {
 # --- ready and doctor -------------------------------------------------------------------------
 
 project_line() {
-  local top want missing=""
+  local top want missing="" v3
   top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "note     this directory is not a git repository: NOT SET UP. Do the /adopt steps before any other work here."; return 0; }
   # Claude reads the block when CLAUDE.md imports AGENTS.md, or when the two are one file.
   if grep -q 'baseline:start' "$top/AGENTS.md" 2>/dev/null &&
@@ -1529,8 +1529,19 @@ project_line() {
   # Wherever the block is: an earlier release wrote this line into every project.
   ! ( cd "$top" && project_block 2>/dev/null ) | grep -q '^- Reviewers:' ||
     echo "note     project $top: the Reviewers line of its block is no longer read. Who reviews is set with git config baseline.reviewers, and is Codex without it. /adopt removes the line at its next refresh."
-  if [ -e "$top/agents.toml" ] || [ -d "$top/.ai-dev-baseline" ]; then
-    echo "note     project $top: baseline v3 files are present. /adopt removes them."
+  # Baseline v3 is retired: no work starts in a checkout that still tracks what it put in a project.
+  # Only tracked files count, so a leftover that /adopt leaves in place never blocks work.
+  v3=$(cd "$top" && {
+    git ls-files -- agents.toml .ai-dev-baseline .claude/scripts/precommit-gate.sh .claude/scripts/implement-issue-gate.sh |
+      sed 's|^\.ai-dev-baseline/.*|.ai-dev-baseline/|' | sort -u
+    ! git ls-files --error-unmatch .claude/settings.json > /dev/null 2>&1 ||
+      jq -r '[.. | .command? // empty | strings | select(test("(precommit|implement-issue)-gate\\.sh"))]
+        | if length > 0 then "a hook in .claude/settings.json that runs v3'"'"'s precommit-gate.sh or implement-issue-gate.sh" else empty end' \
+        .claude/settings.json 2>/dev/null
+  } | paste -s -d '|' - | sed 's/|/, /g')
+  if [ -n "$v3" ]; then
+    echo "FIX      project $top: baseline v3 is still in it: $v3. Do the /adopt steps, which remove it, as their own change landed on the default branch. Then bring this branch up to date with the default branch."
+    return 1
   fi
 }
 
@@ -1584,7 +1595,7 @@ cmd_ready() {
   esac
 
   mode_line || bad=1
-  project_line
+  project_line || bad=1
   if [ "$bad" -eq 0 ]; then echo "READY"; else echo "NOT READY: fix each FIX line above, then run $SELF ready$(naming "$reviewers" "the command") again"; fi
   return "$bad"
 }

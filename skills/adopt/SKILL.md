@@ -33,8 +33,10 @@ review's patch. Do this without asking; it lands as a pull request like any chan
   `pnpm-lock.yaml`, `yarn.lock`, `composer.lock`, `Cargo.lock`, `Gemfile.lock`, `poetry.lock`,
   `uv.lock`, `go.sum`. Any other lockfile is a generated file like the rest.
 - Leftovers from baseline v3: `agents.toml`, `.ai-dev-baseline/`,
-  `.claude/scripts/precommit-gate.sh`, `.claude/state/`, and hooks in `.claude/settings.json`
-  that call baseline scripts.
+  `.claude/scripts/precommit-gate.sh`, `.claude/scripts/implement-issue-gate.sh`,
+  `.claude/state/`, and hooks in `.claude/settings.json` that call baseline scripts, those two
+  gates among them. `baseline ready` refuses to start work while the checkout tracks any of them
+  but `.claude/state/`.
 
 ## 2. Choose the check
 

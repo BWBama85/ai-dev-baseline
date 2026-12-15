@@ -1606,6 +1606,31 @@ t "/adopt is told to remove one on a refresh" sh -c 'grep -q "may hold a .Review
 t "/implement takes --reviewers, in a header that is one quoted string" grep -qxF 'argument-hint: "<issue number(s) | what to do> [--reviewers <names>]"' "$SRC/skills/implement/SKILL.md"
 t "and so does /peer-review"            grep -qxF 'argument-hint: "[what the change is for] [--reviewers <names>]"' "$SRC/skills/peer-review/SKILL.md"
 
+# Baseline v3 is retired: ready refuses a checkout that still tracks what v3 put in a project.
+V3P="$T/v3proj"; project "$V3P"; PROJ=$V3P
+echo '[gates]' > "$V3P/agents.toml"
+t "a v3 file nobody tracks does not stop work: exit 0" ready
+git -C "$V3P" add agents.toml
+t "a tracked v3 agents.toml does: exit 1" rc_is 1 ready
+t "naming it, and the way out"          says "$T/ready.out" "FIX project $V3P: baseline v3 is still in it: agents.toml. Do the /adopt steps, which remove it, as their own change landed on the default branch. Then bring this branch up to date with the default branch."
+mkdir "$V3P/.ai-dev-baseline"; echo d > "$V3P/.ai-dev-baseline/decisions.md"; echo p > "$V3P/.ai-dev-baseline/patterns.md"
+git -C "$V3P" add .ai-dev-baseline; ready
+t "its directory is named once"         has "$T/ready.out" "baseline v3 is still in it: agents.toml, .ai-dev-baseline/."
+git -C "$V3P" rm -q -r agents.toml .ai-dev-baseline
+t "once /adopt has removed them, work starts: exit 0" ready
+mkdir -p "$V3P/.claude/scripts"; echo gate > "$V3P/.claude/scripts/precommit-gate.sh"; echo gate > "$V3P/.claude/scripts/implement-issue-gate.sh"
+git -C "$V3P" add .claude/scripts
+t "v3's two gate scripts stop it: exit 1" rc_is 1 ready
+t "both named"                          has "$T/ready.out" "baseline v3 is still in it: .claude/scripts/implement-issue-gate.sh, .claude/scripts/precommit-gate.sh."
+git -C "$V3P" rm -q -r .claude/scripts
+printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":".claude/scripts/precommit-gate.sh"}]}]}}\n' > "$V3P/.claude/settings.json"
+t "a hook nobody tracks that runs one does not: exit 0" ready
+git -C "$V3P" add .claude/settings.json
+t "a tracked hook that runs one does: exit 1" rc_is 1 ready
+t "named as a hook"                     has "$T/ready.out" "baseline v3 is still in it: a hook in .claude/settings.json that runs v3's precommit-gate.sh or implement-issue-gate.sh."
+printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"pnpm lint"}]}]}}\n' > "$V3P/.claude/settings.json"; git -C "$V3P" add .claude/settings.json
+t "a project's own hooks do not: exit 0" ready
+
 LINKED="$T/linked"; project "$LINKED" "codex"
 mkdir "$LINKED/docs"; git -C "$LINKED" mv AGENTS.md docs/instructions.md; rm "$LINKED/CLAUDE.md"
 ln -s docs/instructions.md "$LINKED/AGENTS.md"; ln -s docs/instructions.md "$LINKED/CLAUDE.md"
