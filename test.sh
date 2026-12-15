@@ -1613,7 +1613,7 @@ t "a v3 file nobody tracks does not stop work: exit 0" ready
 git -C "$V3P" add agents.toml
 t "a tracked v3 agents.toml does: exit 1" rc_is 1 ready
 t "naming it, and the way out"          says "$T/ready.out" "FIX project $V3P: baseline v3 is still in it: agents.toml. Do the /adopt steps, which remove it, as their own change landed on the default branch. Then bring this branch up to date with the default branch."
-mkdir "$V3P/.ai-dev-baseline"; echo d > "$V3P/.ai-dev-baseline/decisions.md"; echo p > "$V3P/.ai-dev-baseline/patterns.md"
+mkdir "$V3P/.ai-dev-baseline"; echo d > "$V3P/.ai-dev-baseline/décisions.md"; echo p > "$V3P/.ai-dev-baseline/patterns.md"
 git -C "$V3P" add .ai-dev-baseline; ready
 t "its directory is named once"         has "$T/ready.out" "baseline v3 is still in it: .ai-dev-baseline/, agents.toml."
 git -C "$V3P" rm -q -r -f agents.toml .ai-dev-baseline
@@ -1628,8 +1628,19 @@ t "a hook nobody tracks that runs one does not: exit 0" ready
 git -C "$V3P" add .claude/settings.json
 t "a tracked hook that runs one does: exit 1" rc_is 1 ready
 t "named as a hook"                     has "$T/ready.out" "baseline v3 is still in it: a hook in .claude/settings.json that runs v3's precommit-gate.sh or implement-issue-gate.sh."
-printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"pnpm lint"}]}]}}\n' > "$V3P/.claude/settings.json"; git -C "$V3P" add .claude/settings.json
+printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"pnpm lint"}]}]}}\n' > "$V3P/.claude/settings.json"
+t "what counts is the hook the index holds, not an unstaged edit that drops it: exit 1" rc_is 1 ready
+git -C "$V3P" add .claude/settings.json
 t "a project's own hooks do not: exit 0" ready
+printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"bash .claude/scripts/implement-issue-gate.sh"}]}]}}\n' > "$V3P/.claude/settings.json"
+t "nor does an unstaged hook the index does not hold: exit 0" ready
+printf '{"statusLine":{"type":"command","command":".claude/scripts/precommit-gate.sh"},"hooks":{"Stop":[{"hooks":[{"type":"command","command":"./tools/custom-precommit-gate.sh"}]}]}}\n' > "$V3P/.claude/settings.json"
+git -C "$V3P" add .claude/settings.json
+t "nor a project's own script of a similar name, or a command outside the hooks: exit 0" ready
+mkdir -p "$V3P/.ai-dev-baseline"; printf 'mode = "pinned"\n' > "$V3P/.ai-dev-baseline/upstream.toml"; git -C "$V3P" add .ai-dev-baseline
+t "a pinned v3 install stops it: exit 1" rc_is 1 ready
+t "and its uninstaller is named as the owner's to run" has "$T/ready.out" "it holds a pinned v3 install, which only its own uninstaller removes"
+git -C "$V3P" rm -q -r -f .ai-dev-baseline
 
 LINKED="$T/linked"; project "$LINKED" "codex"
 mkdir "$LINKED/docs"; git -C "$LINKED" mv AGENTS.md docs/instructions.md; rm "$LINKED/CLAUDE.md"

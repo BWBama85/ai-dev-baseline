@@ -35,8 +35,8 @@ review's patch. Do this without asking; it lands as a pull request like any chan
 - Leftovers from baseline v3: `agents.toml`, `.ai-dev-baseline/`,
   `.claude/scripts/precommit-gate.sh`, `.claude/scripts/implement-issue-gate.sh`,
   `.claude/state/`, and hooks in `.claude/settings.json` that call baseline scripts, those two
-  gates among them. `baseline ready` refuses to start work while the checkout tracks any of them
-  but `.claude/state/`.
+  gates among them. `baseline ready` refuses to start work while the checkout tracks
+  `agents.toml`, `.ai-dev-baseline/` or either gate, or a hook that runs either gate.
 
 ## 2. Choose the check
 
