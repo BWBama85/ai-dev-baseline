@@ -664,16 +664,19 @@ max_rounds() {
 unpassed() { jq -r '.n // 0' "$A.rounds" 2>/dev/null || echo 0; }
 
 # Count round $round of session $S, which has just been recorded, on the branch's record: the round,
-# the files its findings landed on, the size of the change, and the blocking findings now open. The
-# record is named by an id written when it starts, which the session keeps (see cmd_review).
+# the files its findings landed on, the size of the change, and the blocking findings now open.
 count_round() {
-  { cat "$A.rounds" 2>/dev/null || echo '{}'; } | jq --slurpfile l "$S/ledger.json" --argjson round "$round" --argjson size "$size" \
-      --arg gen "$(date +%s)-$$-$RANDOM" '
-    .gen = (.gen // $gen) | .n = ((.n // 0) + 1) | .size = $size
+  { cat "$A.rounds" 2>/dev/null || echo '{}'; } | jq --slurpfile l "$S/ledger.json" --argjson round "$round" --argjson size "$size" '
+    .n = ((.n // 0) + 1) | .size = $size
     | .files = reduce ($l[0][] | select(.round == $round) | .file) as $f (.files // {}; .[$f] += 1)
     | .open = [$l[0][] | select(.status == "open" or .status == "upheld") | {id, file, line, problem, fix}]' \
-    > "$A.rounds.next" && mv "$A.rounds.next" "$A.rounds" && jq -r '.gen' "$A.rounds" > "$S/gen"
+    > "$A.rounds.next" && mv "$A.rounds.next" "$A.rounds"
 }
+
+# The branch's generation ($A.gen): an id written anew at every pass and every stop of the branch,
+# in whichever worktree. A session keeps the one it was made in, and carries on only while it holds.
+new_gen() { printf '%s-%s-%s\n' "$(date +%s)" "$$" "$RANDOM" > "$A.gen"; }
+gen_now() { cat "$A.gen" 2>/dev/null || true; }
 
 # The five files the findings landed on most, from the branch's record, each line "  <n>  <file>".
 landed_on() {
@@ -715,7 +718,7 @@ stop_review() {
       "\nBlocking findings still open, which the review that replaces this one is shown:\n",
       (.open[] | "- \(.id) `\(.file):\(.line)`: \(.problem | gsub("\\s+"; " "))") end)' > "$body" ||
     die "could not write $body"
-  rm -f "$A.rounds"
+  rm -f "$A.rounds"; new_gen
   [ "$(cat "$S/branch" 2>/dev/null)" != "$branch" ] || rm -rf "${S:?}"
   n=$(printf '%s' "$stop" | jq -r '.rounds')
   printf 'baseline review: stopped. This review has gone %s rounds without a pass, and a review stops at %s.\n' "$n" "$LIMIT"
@@ -785,10 +788,9 @@ cmd_review() {
   [ -z "$task" ]     || { [ -f "$task" ] && [ -r "$task" ] && [ -s "$task" ]; } || die "the task must be a readable file that is not empty: $task"
   [ -z "$disputes" ] || { [ -f "$disputes" ] && [ -r "$disputes" ]; } || die "cannot read the disputes file $disputes"
   if [ -d "$S" ] && { [ "$restart" -eq 1 ] || [ "$(cat "$S/branch" 2>/dev/null)" != "$branch" ]; }; then rm -rf "$S"; fi
-  # A session carries on only while the branch's count is the one it counted on. A pass or a stop
-  # of the branch, which may have come in another worktree, ends that count, and the session with it.
-  if [ -d "$S" ] && [ -e "$S/gen" ] && [ ! -e "$S/carried" ] &&
-     [ "$(jq -r '.gen // empty' "$A.rounds" 2>/dev/null)" != "$(cat "$S/gen")" ]; then rm -rf "$S"; fi
+  # A session carries on only in the generation of the branch it was made in. A pass or a stop of
+  # the branch, which may have come in another worktree, starts a new one and ends the session.
+  if [ -d "$S" ] && [ -e "$S/gen" ] && [ "$(gen_now)" != "$(cat "$S/gen")" ]; then rm -rf "$S"; fi
 
   # A session whose first round never reached the reviewers holds nothing: it starts over from
   # the arguments. Once a round has been sent to them the review is in progress, even if that
@@ -876,7 +878,7 @@ cmd_review() {
       # A copy, marked until its round reaches the reviewers, so that any stop before then
       # leaves the review that passed as it was.
       rm -rf "$S.next" && cp -R "$S.last" "$S.next" && : > "$S.next/carried" && : > "$S.next/carried-on" &&
-        rm -f "$S.next/gen" && mv "$S.next" "$S" ||
+        gen_now > "$S.next/gen" && mv "$S.next" "$S" ||
         die "could not carry on the review kept in $S.last"
       followup=$(cat "$S/round")
     else
@@ -885,7 +887,7 @@ cmd_review() {
       mkdir -p "$S" || die "cannot create $S"
       printf '%s\n' "$branch" > "$S/branch"; printf '%s\n' "$base" > "$S/base"; echo 0 > "$S/round"; echo '[]' > "$S/ledger.json"
       printf '%s\n' "$parent" > "$S/parent"; printf '%s\n' "$names" > "$S/reviewers"; printf '%s\n' "$FROM" > "$S/from"
-      printf '%s\n' "$given" > "$S/base-arg"
+      printf '%s\n' "$given" > "$S/base-arg"; gen_now > "$S/gen"
     fi
   fi
   # A session recorded before task.seen was kept answered on the task it holds.
@@ -1209,7 +1211,7 @@ cmd_review() {
   }
   [ -z "$mark" ] || rm -f "$mark"
   # A pass settles any stop on the branch's record: the change that replaced it passed.
-  rm -f "$A.rounds" "$A.stopped" "$A".stopped-*.md
+  rm -f "$A.rounds" "$A.stopped" "$A".stopped-*.md; new_gen
   printf '\n== result: PASS (round %s, every reviewer)\n' "$round"
   jq -r '[.[] | select(.status == "dismissed")] | if length == 0 then empty else
       "   dropped by majority during this review (a reviewer lesson if the same kind comes back):",

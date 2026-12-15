@@ -1289,6 +1289,16 @@ git -C "$PROJ" worktree remove --force "$T/wt2"; git -C "$PROJ" switch -q work; 
 finding "still counts wrong" > "$STUB/codex.reply"
 t "back in the first worktree, its session from before the stop is not carried on: exit 1" rc_is 1 review --task "$T/task"
 t "the review there starts at round 1"  has "$T/review.out" "round 1,"
+
+fresh; git -C "$PROJ" commit -q -am "the change"; review --task "$T/task"
+echo after-the-pass >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "after the pass"; echo "this is not json" > "$STUB/codex.reply"
+BASELINE_REVIEW_ATTEMPTS=1 t "a review carrying a pass on whose round a reviewer cannot answer: exit 2" rc_is 2 review
+git -C "$PROJ" switch -q -c parked main; git -C "$PROJ" worktree add -q "$T/wt2" work; echo "$PASS" > "$STUB/codex.reply"
+t "the branch passes a review in another worktree: exit 0" wt2 --task "$T/task"
+git -C "$PROJ" worktree remove --force "$T/wt2"; git -C "$PROJ" switch -q work; git -C "$PROJ" branch -q -D parked
+finding "still counts wrong" > "$STUB/codex.reply"
+t "back in the first worktree, the review it was carrying on is not: exit 1" rc_is 1 review --task "$T/task"
+t "a new review starts there at round 1" has "$T/review.out" "round 1,"
 git config --global --unset baseline.maxRounds
 git -C "$PROJ" switch -q work; git -C "$PROJ" reset -q --hard "$STOPTIP"; git -C "$PROJ" clean -q -f -d
 REVIEWERS="codex,gemini"
