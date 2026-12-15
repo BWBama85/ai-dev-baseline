@@ -14,8 +14,9 @@ it, and a review that has not passed after five rounds stops for the change to b
   reviewer and exits 4 (`STOPPED`). It prints the rounds, the files the findings kept landing on
   and the blocking findings still open, and writes a comment with them for the change's issue. A
   new review of that branch goes ahead only on a change smaller, in changed lines, than the one
-  that stopped, and its first round shows the reviewers the findings open at the stop. A second
-  stop on the same branch goes to the owner, with both records. From the third round without a
+  that stopped, and its first round shows the reviewers the findings open at the stop. Where that
+  smaller replacement stops too, before the branch passes, it goes to the owner, with both
+  records. From the third round without a
   pass, a failed round says so and repeats the lesson: stop patching, simplify or remove the part
   the findings keep landing on. The count belongs to the branch: neither `--restart` nor another
   branch or worktree starts it over, and only a pass or a stop does. A round a reviewer could not
@@ -32,10 +33,13 @@ it, and a review that has not passed after five rounds stops for the change to b
 
 ### Changed
 
-- **`/peer-review` weighs a finding before fixing it.** Is it part of the task, can the change
-  meet it in normal use, and did the change bring it? A no is disputed with that reason. A fix is
-  the smallest change that closes the finding: machinery the task did not ask for is not written,
-  and the part a finding lands on is removed instead. `/implement` keeps a task's "done" to the
+- **`/peer-review` weighs a blocking finding before fixing it.** Is it part of the task, can the
+  change meet it in normal use, and did the change bring it? A no is disputed with that reason,
+  unless the finding has already come back upheld. A fix is the smallest change that closes the
+  finding, and machinery the task did not ask for is not written: where a fix would need it, the
+  finding is disputed, the part it lands on is removed, or the work is filed and the finding
+  disputed as outside the task. An upheld finding is fixed the smallest way, or the part it lands
+  on is removed. `/implement` keeps a task's "done" to the
   issue's.
 - **The rules, the README and `/peer-review` no longer say "there is no round limit"**. They
   still say nothing ships with a blocking finding open. "Run to the end" has a third case for
