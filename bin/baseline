@@ -649,9 +649,11 @@ approval_of() {
 # the machine. Only the global git configuration is read, so nothing in a project can change it.
 max_rounds() {
   local n
+  local m
   n=$(git config --global --get baseline.maxRounds 2>/dev/null) || n=5
-  case "$n" in ''|0*|*[!0-9]*) die "baseline.maxRounds in your global git configuration must be a whole number above 0, not '$n'" ;; esac
-  printf '%s\n' "$n"
+  m=${n#"${n%%[!0]*}"}
+  case "$m" in ''|*[!0-9]*|???????*) die "baseline.maxRounds in your global git configuration must be a whole number from 1 to 999999, not '$n'" ;; esac
+  printf '%s\n' "$m"
 }
 
 # How many rounds branch $A has gone without a pass. The count is the branch's, not a session's: it
@@ -668,6 +670,9 @@ count_round() {
     | .open = [$l[0][] | select(.status == "open" or .status == "upheld") | {id, file, line, problem, fix}]' \
     > "$A.rounds.next" && mv "$A.rounds.next" "$A.rounds"
 }
+
+# How many reviews of the branch have stopped since it last passed.
+stops_now() { jq 'length' "$A.stopped" 2>/dev/null || echo 0; }
 
 # The five files the findings landed on most, from the branch's record, each line "  <n>  <file>".
 landed_on() {
@@ -726,7 +731,8 @@ stop_review() {
     for n in $(seq 1 "$k"); do printf '  %s\n' "$A.stopped-$n.md"; done
   else
     printf 'Next: split the change with /plan, or remove the part the findings keep landing on. Then review what is\n'
-    printf 'left with --restart --task <file>. A new review of %s starts only on a change smaller than this one.\n' "$branch"
+    printf 'left with --restart --task <file>, and the --base and --reviewers this review was started with, where\n'
+    printf 'it had them. A new review of %s starts only on a change smaller than this one.\n' "$branch"
   fi
   printf '\n== result: STOPPED\n'
 }
@@ -778,6 +784,9 @@ cmd_review() {
   [ -z "$task" ]     || { [ -f "$task" ] && [ -r "$task" ] && [ -s "$task" ]; } || die "the task must be a readable file that is not empty: $task"
   [ -z "$disputes" ] || { [ -f "$disputes" ] && [ -r "$disputes" ]; } || die "cannot read the disputes file $disputes"
   if [ -d "$S" ] && { [ "$restart" -eq 1 ] || [ "$(cat "$S/branch" 2>/dev/null)" != "$branch" ]; }; then rm -rf "$S"; fi
+  # A session that began before the branch's latest stop, which may have come in another worktree,
+  # is a review that stopped: it is not carried on.
+  if [ -d "$S" ] && [ "$(cat "$S/stops" 2>/dev/null || echo 0)" != "$(stops_now)" ]; then rm -rf "$S"; fi
 
   # A session whose first round never reached the reviewers holds nothing: it starts over from
   # the arguments. Once a round has been sent to them the review is in progress, even if that
@@ -865,7 +874,7 @@ cmd_review() {
       # A copy, marked until its round reaches the reviewers, so that any stop before then
       # leaves the review that passed as it was.
       rm -rf "$S.next" && cp -R "$S.last" "$S.next" && : > "$S.next/carried" && : > "$S.next/carried-on" &&
-        mv "$S.next" "$S" ||
+        stops_now > "$S.next/stops" && mv "$S.next" "$S" ||
         die "could not carry on the review kept in $S.last"
       followup=$(cat "$S/round")
     else
@@ -874,7 +883,7 @@ cmd_review() {
       mkdir -p "$S" || die "cannot create $S"
       printf '%s\n' "$branch" > "$S/branch"; printf '%s\n' "$base" > "$S/base"; echo 0 > "$S/round"; echo '[]' > "$S/ledger.json"
       printf '%s\n' "$parent" > "$S/parent"; printf '%s\n' "$names" > "$S/reviewers"; printf '%s\n' "$FROM" > "$S/from"
-      printf '%s\n' "$given" > "$S/base-arg"
+      printf '%s\n' "$given" > "$S/base-arg"; stops_now > "$S/stops"
     fi
   fi
   # A session recorded before task.seen was kept answered on the task it holds.
