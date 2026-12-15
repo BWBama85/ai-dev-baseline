@@ -104,12 +104,12 @@ blocking finding before you touch the code, with three questions:
 3. **Did the change bring it?** Not a fault that was there before the change, and that the
    change leaves as it was.
 
-A finding that gets a no to any of them is disputed, with that answer as the reason. For each
-blocking finding:
+A finding that gets a no to any of them is disputed, with that answer as the reason, unless it
+has come back `UPHELD` (below). For each blocking finding:
 
 - **You agree.** Fix it with the smallest change that closes it, and look for the same mistake
-  elsewhere in the change and fix that too. Where the fix would add machinery the task did not
-  ask for (a lock, a lease, a retry scheme, a parser), do not write it. Dispute the finding, or
+  elsewhere in the change and fix that too. Do not write machinery the task did not ask for (a
+  lock, a lease, a retry scheme, a parser): where a fix would need it, dispute the finding, or
   remove the part of the change it lands on, or file the work as an issue the way `/plan` writes
   one and dispute the finding as outside the task. Then make the mistake hard to repeat, in the
   commit that fixes it. Where a test, a lint rule, a type or an assertion can catch this class
@@ -125,7 +125,9 @@ blocking finding:
   with two reviewers). Otherwise, where a majority says it does not block (the votes for `NOTE`
   and for not an issue together, yours among them), it comes back `NOTE` and is answered in step
   4 like any note. Otherwise it comes back
-  `UPHELD`, and then you fix it. An upheld finding cannot be disputed again.
+  `UPHELD`, and then you fix it, the smallest way, or where that would need machinery the task
+  did not ask for, remove the part of the change it lands on. An upheld finding cannot be
+  disputed again.
 - **A finding the majority dropped** was a reviewer's mistake. If the same kind was dropped
   before in this project, or plainly will come up again, add a lesson that starts with `Review:`
   and says what not to flag here. Reviewers are shown the lessons in every review.
