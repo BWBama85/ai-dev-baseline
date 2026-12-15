@@ -452,6 +452,7 @@ fresh() {
   find "$PROJ/.git" -maxdepth 1 -name 'baseline-review*' -exec rm -rf {} +
   find "$PROJ/.git" -path '*/baseline-approved/*.notes' -delete 2>/dev/null
   find "$PROJ/.git" -path '*/baseline-approved/*.stopped*' -delete 2>/dev/null
+  find "$PROJ/.git" -path '*/baseline-approved/*.rounds' -delete 2>/dev/null
   echo three >> "$PROJ/app.txt"
   echo brand-new-file > "$PROJ/new.txt"
   echo accented-name > "$PROJ/café.txt"
@@ -1231,6 +1232,25 @@ fresh; finding "still counts wrong" > "$STUB/codex.reply"; review --task "$T/tas
 t "a review started over: exit 1"       rc_is 1 review --restart --task "$T/task"
 t "carries its rounds on, and stops: exit 4" rc_is 4 review --restart --task "$T/task"
 
+fresh; finding "still counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
+lines "$PROJ/grown.txt" 1100 grown; git -C "$PROJ" add grown.txt
+t "a restart refused for its size: exit 3" rc_is 3 review --restart --task "$T/task"
+git -C "$PROJ" rm -q -f grown.txt
+t "does not start the count over: the next round is the last: exit 1" rc_is 1 review --restart --task "$T/task"
+t "and the review then stops: exit 4"   rc_is 4 review
+
+fresh; finding "still counts wrong" > "$STUB/codex.reply"; review --task "$T/task"; fixed 1; review
+git -C "$PROJ" stash -q -u; git -C "$PROJ" switch -q -c other main; echo other >> "$PROJ/app.txt"; echo "$PASS" > "$STUB/codex.reply"
+t "another branch reviewed in the same worktree: exit 0" review --task "$T/task"
+git -C "$PROJ" reset -q --hard; git -C "$PROJ" switch -q work; git -C "$PROJ" stash pop -q; git -C "$PROJ" branch -q -D other
+t "and back on the branch that went the limit, the review stops: exit 4" rc_is 4 review --task "$T/task"
+t "with the findings still open"        has "$T/review.out" "  R2-codex-1  app.txt:2  still counts wrong"
+
+fresh; printf '{"verdict":"FINDINGS","findings":[{"file":"parser.c","line":1,"severity":"blocking","problem":"a","fix":"f"},{"file":"parser.c","line":2,"severity":"blocking","problem":"b","fix":"f"}],"rulings":[]}\n' > "$STUB/codex.reply"
+review --task "$T/task"; finding "still counts wrong" > "$STUB/codex.reply"; review --restart --task "$T/task"
+t "after a restart, the stop: exit 4"   rc_is 4 review
+t "names where the findings landed before the restart too, the most first" sh -c 'grep -A1 "^The findings kept landing on:" "$1" | grep -qx "  2  parser.c"' _ "$T/review.out"
+
 git config --global baseline.maxRounds 0
 fresh; t "a number the owner set that is not above 0 is refused: exit 3" rc_is 3 review --task "$T/task"
 git config --global --unset baseline.maxRounds
@@ -1243,7 +1263,7 @@ t "the rules still say nothing ships with a blocking finding open" says "$SRC/ru
 t "so does the README"                  says "$SRC/README.md" "Nothing ships with a blocking finding open."
 t "and /peer-review"                    says "$SRC/skills/peer-review/SKILL.md" "Do not stop to ask the owner, and never ship with a blocking finding open."
 t "/peer-review documents the stop's exit code" says "$SRC/skills/peer-review/SKILL.md" "- **Exit 4, \`STOPPED\`**: the review went five rounds without a pass, and no reviewer was asked."
-t "and that the author acts on it without the owner" says "$SRC/skills/peer-review/SKILL.md" "Do what the output says, without the owner:"
+t "and that the author acts on it without the owner" says "$SRC/skills/peer-review/SKILL.md" "Do what the output says, without the owner: put the comment file it names on the layer's issue (with no tracker, keep it with the plan file), then make the change smaller, split with \`/plan\` or with the part the findings keep landing on removed, and review what replaces it from step 2, with \`--restart\`."
 t "until the change that replaced it stops as well" says "$SRC/skills/peer-review/SKILL.md" "Only when the output says an earlier review of this branch stopped as well does it go to the owner, with the records it names."
 
 # --- review: the edges -----------------------------------------------------------------------
