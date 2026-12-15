@@ -1252,25 +1252,6 @@ t "after a restart, the stop: exit 4"   rc_is 4 review
 t "names where the findings landed before the restart too, the most first" sh -c 'grep -A1 "^The findings kept landing on:" "$1" | grep -qx "  2  parser.c"' _ "$T/review.out"
 
 fresh; finding "still counts wrong" > "$STUB/codex.reply"; review --task "$T/task"; fixed 1; review
-rm -f "${NOTES%.notes}.rounds" "$PROJ/.git/baseline-review/counted"
-t "a review in progress before the count was kept for the branch is counted from its own record: exit 4" rc_is 4 review
-t "with its findings still open"        has "$T/review.out" "  R2-codex-1  app.txt:2  still counts wrong"
-
-fresh; finding "still counts wrong" > "$STUB/codex.reply"; review --task "$T/task"; fixed 1; review
-rm -f "${NOTES%.notes}.rounds" "$PROJ/.git/baseline-review/counted"
-git -C "$PROJ" stash -q -u; git -C "$PROJ" switch -q -c other main; echo other >> "$PROJ/app.txt"; echo "$PASS" > "$STUB/codex.reply"
-t "such a review is counted for its own branch when another is reviewed first: exit 0" review --task "$T/task"
-git -C "$PROJ" reset -q --hard; git -C "$PROJ" switch -q work; git -C "$PROJ" stash pop -q; git -C "$PROJ" branch -q -D other
-t "and back on its branch, the review stops: exit 4" rc_is 4 review --task "$T/task"
-t "with its findings"                   has "$T/review.out" "  R2-codex-1  app.txt:2  still counts wrong"
-
-fresh; finding "still counts wrong" > "$STUB/codex.reply"; review --task "$T/task"; fixed 1; review
-rm -f "$PROJ/.git/baseline-review/counted"; echo '{"n":1,"files":{},"open":[]}' > "${NOTES%.notes}.rounds"
-t "such a review never writes over a record the branch already has: exit 1" rc_is 1 review
-t "which this round counts on from"     has "$T/review.out" "round 3,"
-t "and the review then stops: exit 4"   rc_is 4 review
-
-fresh; finding "still counts wrong" > "$STUB/codex.reply"; review --task "$T/task"; fixed 1; review
 t "a stop that is due is not held up by a task file that is gone: exit 4" rc_is 4 review --restart --task "$T/no-such-task"
 t "a task file that is gone is still refused once nothing is due: exit 3" rc_is 3 review --restart --task "$T/no-such-task"
 t "a task named as a directory is refused, though a file of that name exists: exit 3" rc_is 3 review --restart --task "$T/task/"

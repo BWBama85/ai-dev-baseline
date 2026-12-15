@@ -669,24 +669,6 @@ count_round() {
     > "$A.rounds.next" && mv "$A.rounds.next" "$A.rounds"
 }
 
-# Count the review in session $S, recorded before the count was kept for the branch, on the record
-# of that branch, $1: its rounds since its last pass (a review that carried a pass on counts from the round of
-# that pass, kept in $S.last), where their findings landed, the last size and the open findings.
-seed_rounds() {
-  local round after=0 size A=$1
-  round=$(cat "$S/round" 2>/dev/null) || return 0
-  case "$round" in ''|0|*[!0-9]*) return 0 ;; esac
-  [ ! -e "$S/carried-on" ] || { after=$(cat "$S.last/round" 2>/dev/null) && case "$after" in ''|*[!0-9]*) false ;; esac; } || after=$round
-  [ "$round" -gt "$after" ] || return 0
-  size=$(cat "$S/r$round/left-out.size" 2>/dev/null) || size=""
-  case "$size" in ''|*[!0-9]*) size=null ;; esac
-  mkdir -p "$(dirname "$A")" &&
-    jq --argjson after "$after" --argjson n "$((round - after))" --argjson size "$size" '
-      {n: $n, size: $size, files: (reduce (.[] | select(.round > $after) | .file) as $f ({}; .[$f] += 1)),
-       open: [.[] | select(.status == "open" or .status == "upheld") | {id, file, line, problem, fix}]}' \
-      "$S/ledger.json" > "$A.rounds.next" && mv "$A.rounds.next" "$A.rounds"
-}
-
 # The five files the findings landed on most, from the branch's record, each line "  <n>  <file>".
 landed_on() {
   jq -r '.files // {} | to_entries | sort_by(-.value) | .[0:5][] | "  \(.value)  \(.key)"' "$A.rounds" 2>/dev/null
@@ -750,7 +732,7 @@ stop_review() {
 }
 
 cmd_review() {
-  local base="" parent="" task="" disputes="" reviewers="" restart=0 large=0 size retask=0 passed="" pbase pparent ppass given followup="" OLD OLDD GD ORDER ATTRS S R A round names r cand snap prev now must voters branch d bad tofix left_out pid mark why LIMIT stopped named rset=0 x
+  local base="" parent="" task="" disputes="" reviewers="" restart=0 large=0 size retask=0 passed="" pbase pparent ppass given followup="" OLD OLDD GD ORDER ATTRS S R A round names r cand snap prev now must voters branch d bad tofix left_out pid mark why LIMIT stopped named rset=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --base)     [ $# -ge 2 ] || die "--base needs a ref";      base=$2;     shift 2 ;;
@@ -791,14 +773,6 @@ cmd_review() {
   # A branch that has gone the limit of rounds without a pass stops here, whatever this call asks,
   # --restart included.
   LIMIT=$(max_rounds) || exit 3
-  # A review that was in progress before the count was kept for the branch (its session is not
-  # marked counted) is counted from its own record the first time it is seen, on the record of the
-  # branch it belongs to, whichever is checked out now. A record the branch already has is newer,
-  # and is never written over.
-  if [ -d "$S" ] && [ -s "$S/branch" ] && [ ! -e "$S/carried" ] && [ ! -e "$S/counted" ]; then
-    x=$(approval_of "$(cat "$S/branch")") && [ -n "$x" ] && { [ -e "$x.rounds" ] || seed_rounds "$x"; } && : > "$S/counted" ||
-      die "could not count the rounds of the review in progress on the branch's record"
-  fi
   [ "$(unpassed)" -lt "$LIMIT" ] || { stop_review; return 4; }
   [ "$rset" -eq 0 ] || reviewers=$(reviewers_named "$named") || exit 3
   [ -z "$task" ]     || { [ -f "$task" ] && [ -r "$task" ] && [ -s "$task" ]; } || die "the task must be a readable file that is not empty: $task"
@@ -1177,7 +1151,7 @@ cmd_review() {
   rm -f "$A.notes.lock"
   mv "$R/noted.json" "$S/ledger.json" || die "could not save the session"
   echo "$round" > "$S/round"; echo "$snap" > "$S/snap"; cp "$S/task.md" "$S/task.seen"
-  count_round && : > "$S/counted" || die "could not count this round on the branch's record $A.rounds"
+  count_round || die "could not count this round on the branch's record $A.rounds"
 
   for r in $names; do
     printf '\n== %s: %s\n' "$r" "$(jq -r '.verdict' "$R/$r/reply.json")"
