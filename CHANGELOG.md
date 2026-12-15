@@ -3,6 +3,55 @@
 Installs follow the newest `v*` tag, so each entry here reaches every project the next time work
 starts there.
 
+## 4.5.0
+
+Reviews settle sooner: a finding says whether it blocks, the author weighs each one before fixing
+it, and a review that has not passed after five rounds stops for the change to be made smaller.
+
+### Added
+
+- **A review stops after five rounds without a pass.** The next `baseline review` asks no
+  reviewer and exits 4 (`STOPPED`). It prints the rounds, the files the findings kept landing on
+  and the blocking findings still open, and writes a comment with them for the change's issue. A
+  new review of that branch goes ahead only on a change smaller, in changed lines, than the one
+  that stopped, and its first round shows the reviewers the findings open at the stop. Where that
+  smaller replacement stops too, before the branch passes, it goes to the owner, with both
+  records. From the third round without a
+  pass, a failed round says so and repeats the lesson: stop patching, simplify or remove the part
+  the findings keep landing on. The count belongs to the branch: neither `--restart` nor another
+  branch or worktree starts it over, and only a pass or a stop does. A round a reviewer could not
+  answer does not count. The owner can set another number for the machine with
+  `git config --global baseline.maxRounds <n>`; nothing in a project can. A review already in
+  progress when this release installs counts its rounds from then on.
+- **A finding is blocking or a note.** Only a blocking finding (a wrong result, a crash or lost
+  data in normal use, a security hole, part of the task not done, a broken project rule) fails a
+  round. A note goes on the branch's record under an id of its own (`N1`, `N2`), is shown to later
+  rounds so it is not raised again, and needs an outcome before the change ships: `fixed`,
+  `filed` or `left`, recorded with `baseline approved --notes <file>`, which prints the "Review
+  notes" lines for the pull request. A disputed finding can also be kept as a note where a
+  majority says it does not block. `baseline ready` proves each reviewer gives the new field.
+
+### Changed
+
+- **`/peer-review` weighs a blocking finding before fixing it.** Is it part of the task, can the
+  change meet it in normal use, and did the change bring it? A no is disputed with that reason,
+  unless the finding has already come back upheld. A fix is the smallest change that closes the
+  finding, and machinery the task did not ask for is not written: where a fix would need it, the
+  finding is disputed, the part it lands on is removed, or the work is filed and the finding
+  disputed as outside the task. An upheld finding is fixed the smallest way, or the part it lands
+  on is removed. `/implement` keeps a task's "done" to the
+  issue's.
+- **The rules, the README and `/peer-review` no longer say "there is no round limit"**. They
+  still say nothing ships with a blocking finding open. "Run to the end" has a third case for
+  stopping for the owner: a review stopped, and the smaller change that replaced it stopped too.
+
+### Fixed
+
+- **Codex reviews without the owner's rules files.** Its `allow` rules run a matching command
+  outside the sandbox, and a review loaded them: proven with Codex 0.177.4 writing a file outside
+  the reviewers' copy. `reviewers/codex` now passes `--ignore-rules`, and gives the model by
+  `--model`, since Codex 0.175.0 deprecated `-c` for it.
+
 ## 4.4.0
 
 Reviews cost less: a later round sends only what changed, generated files stay out of the patch,
