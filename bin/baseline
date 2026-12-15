@@ -84,7 +84,6 @@ SELF='~/.claude/baseline/bin/baseline'
 
 die() { printf 'baseline: %s\n' "$*" >&2; exit 3; }
 version() { cat "$ROOT/VERSION" 2>/dev/null || echo unknown; }
-abspath() { printf '%s/%s\n' "$(cd "$(dirname "$1")" && pwd -P)" "$(basename "$1")"; }
 gitpath() { local p; p=$(git -C "$1" rev-parse --git-path "$2") || return 1; case "$p" in /*) echo "$p" ;; *) echo "$1/$p" ;; esac; }
 
 # Every reviewer there is: one executable per reviewer in reviewers/. A reviewer's name is
@@ -670,11 +669,11 @@ count_round() {
     > "$A.rounds.next" && mv "$A.rounds.next" "$A.rounds"
 }
 
-# Count the review in session $S, recorded before the count was kept for the branch, on the branch's
-# record: its rounds since its last pass (a review that carried a pass on counts from the round of
+# Count the review in session $S, recorded before the count was kept for the branch, on the record
+# of that branch, $1: its rounds since its last pass (a review that carried a pass on counts from the round of
 # that pass, kept in $S.last), where their findings landed, the last size and the open findings.
 seed_rounds() {
-  local round after=0 size
+  local round after=0 size A=$1
   round=$(cat "$S/round" 2>/dev/null) || return 0
   case "$round" in ''|0|*[!0-9]*) return 0 ;; esac
   [ ! -e "$S/carried-on" ] || { after=$(cat "$S.last/round" 2>/dev/null) && case "$after" in ''|*[!0-9]*) false ;; esac; } || after=$round
@@ -765,8 +764,8 @@ cmd_review() {
   done
   command -v jq >/dev/null 2>&1 || die "review needs jq"
   # The files are named from here, and read only once a stop due on the branch has had its turn.
-  [ -z "$task" ]     || { x=$(abspath "$task" 2>/dev/null) && task=$x; }
-  [ -z "$disputes" ] || { x=$(abspath "$disputes" 2>/dev/null) && disputes=$x; }
+  case "$task" in ''|/*) ;; *) task="$PWD/$task" ;; esac
+  case "$disputes" in ''|/*) ;; *) disputes="$PWD/$disputes" ;; esac
   TIMEOUT=${BASELINE_REVIEW_TIMEOUT:-900}
   case "$TIMEOUT" in ''|*[!0-9]*) die "BASELINE_REVIEW_TIMEOUT must be a number of seconds" ;; esac
 
@@ -792,10 +791,12 @@ cmd_review() {
   # A branch that has gone the limit of rounds without a pass stops here, whatever this call asks,
   # --restart included.
   LIMIT=$(max_rounds) || exit 3
-  # A review that was in progress before the count was kept for the branch is counted from its own
-  # record the first time it is seen.
-  if [ ! -e "$A.rounds" ] && [ -d "$S" ] && [ "$(cat "$S/branch" 2>/dev/null)" = "$branch" ] && [ ! -e "$S/carried" ]; then
-    seed_rounds || die "could not count the rounds of the review in progress on the branch's record $A.rounds"
+  # A review that was in progress before the count was kept for the branch (its session is not
+  # marked counted) is counted from its own record the first time it is seen, on the record of the
+  # branch it belongs to, whichever is checked out now.
+  if [ -d "$S" ] && [ -s "$S/branch" ] && [ ! -e "$S/carried" ] && [ ! -e "$S/counted" ]; then
+    x=$(approval_of "$(cat "$S/branch")") && [ -n "$x" ] && seed_rounds "$x" && : > "$S/counted" ||
+      die "could not count the rounds of the review in progress on the branch's record"
   fi
   [ "$(unpassed)" -lt "$LIMIT" ] || { stop_review; return 4; }
   [ "$rset" -eq 0 ] || reviewers=$(reviewers_named "$named") || exit 3
@@ -1175,7 +1176,7 @@ cmd_review() {
   rm -f "$A.notes.lock"
   mv "$R/noted.json" "$S/ledger.json" || die "could not save the session"
   echo "$round" > "$S/round"; echo "$snap" > "$S/snap"; cp "$S/task.md" "$S/task.seen"
-  count_round || die "could not count this round on the branch's record $A.rounds"
+  count_round && : > "$S/counted" || die "could not count this round on the branch's record $A.rounds"
 
   for r in $names; do
     printf '\n== %s: %s\n' "$r" "$(jq -r '.verdict' "$R/$r/reply.json")"
