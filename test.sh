@@ -30,6 +30,7 @@ t() { # t <name> <command...>: ok when the command succeeds
 }
 not() { ! "$@"; }
 has() { grep -qF -- "$2" "$1"; }          # has <file> <text>
+says() { tr -s ' \n' '  ' < "$1" | grep -qF -- "$2"; }  # says <file> <text>: text that may wrap across lines
 rc_is() { local want=$1; shift; "$@" >/dev/null 2>&1; [ $? -eq "$want" ]; }
 
 # --- a release history to install from --------------------------------------------------------
@@ -1533,17 +1534,17 @@ t "and that the review carries on, showing the reviewers the change" grep -qF 't
 t "/implement says the same"            grep -qF 'given the file with `--task`, carries on and shows the reviewers what changed' "$SRC/skills/implement/SKILL.md"
 
 # The author weighs a finding before fixing it, and a fix stays small.
-t "/peer-review asks whether a finding is part of the task" grep -qF '**Is it part of the task?**' "$SRC/skills/peer-review/SKILL.md"
-t "whether the change can meet it in normal use" grep -qF '**Is it a failure the change can meet in normal use?**' "$SRC/skills/peer-review/SKILL.md"
-t "and whether the change brought it"   grep -qF '**Did the change bring it?**' "$SRC/skills/peer-review/SKILL.md"
-t "a no to any of them is disputed"     grep -qF 'A finding that gets a no to any of them is disputed' "$SRC/skills/peer-review/SKILL.md"
-t "unless it has come back upheld"      grep -qF 'with that answer as the reason, unless it' "$SRC/skills/peer-review/SKILL.md"
-t "which is fixed, or the part it lands on removed" grep -qF '  did not ask for, remove the part of the change it lands on. An upheld finding cannot be' "$SRC/skills/peer-review/SKILL.md"
-t "a fix is the smallest change that closes it" grep -qF 'Fix it with the smallest change that closes it' "$SRC/skills/peer-review/SKILL.md"
-t "and machinery the task did not ask for is not written" grep -qF 'Do not write machinery the task did not ask for' "$SRC/skills/peer-review/SKILL.md"
-t "the fix is read against the lessons and its tests run" grep -qF 'read each fix against the project'"'"'s lessons, and run the tests of what' "$SRC/skills/peer-review/SKILL.md"
-t "a lesson goes in the commit that fixes its finding" grep -qF 'A check or a lesson goes in the commit that fixes its finding' "$SRC/skills/peer-review/SKILL.md"
-t "/implement keeps done to what the issue says" grep -qF 'says it and no wider' "$SRC/skills/implement/SKILL.md"
+PR_SKILL="$SRC/skills/peer-review/SKILL.md"
+t "/peer-review asks whether a finding is part of the task" says "$PR_SKILL" '1. **Is it part of the task?**'
+t "whether the change can meet it in normal use" says "$PR_SKILL" '2. **Is it a failure the change can meet in normal use?**'
+t "and whether the change brought it"   says "$PR_SKILL" '3. **Did the change bring it?** Not a fault that was there before the change, and that the change leaves as it was.'
+t "a no to any of them is disputed, unless it has come back upheld" says "$PR_SKILL" 'A finding that gets a no to any of them is disputed, with that answer as the reason, unless it has come back `UPHELD` (below).'
+t "a fix is the smallest change that closes it" says "$PR_SKILL" 'Fix it with the smallest change that closes it'
+t "and machinery the task did not ask for is not written" says "$PR_SKILL" 'Do not write machinery the task did not ask for (a lock, a lease, a retry scheme, a parser): where a fix would need it, dispute the finding, or remove the part of the change it lands on, or file the work as an issue'
+t "an upheld finding is fixed, or the part it lands on removed, never disputed again" says "$PR_SKILL" '`UPHELD`, and then you fix it, the smallest way, or where that would need machinery the task did not ask for, remove the part of the change it lands on. An upheld finding cannot be disputed again.'
+t "the fix is read against the lessons and its tests run" says "$PR_SKILL" 'Before the next round, read each fix against the project'"'"'s lessons, and run the tests of what it touched.'
+t "a lesson goes in the commit that fixes its finding" says "$PR_SKILL" 'A check or a lesson goes in the commit that fixes its finding, so that it is in the tree before the round that passes'
+t "/implement keeps done to what the issue says" says "$SRC/skills/implement/SKILL.md" 'what "done" means, as the issue says it and no wider, since the reviewers weigh findings against it;'
 
 fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"; stubs
 t "--restart starts the review over"    review --restart --task "$T/task2"
