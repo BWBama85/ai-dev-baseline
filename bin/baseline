@@ -670,6 +670,24 @@ count_round() {
     > "$A.rounds.next" && mv "$A.rounds.next" "$A.rounds"
 }
 
+# Count the review in session $S, recorded before the count was kept for the branch, on the branch's
+# record: its rounds since its last pass (a review that carried a pass on counts from the round of
+# that pass, kept in $S.last), where their findings landed, the last size and the open findings.
+seed_rounds() {
+  local round after=0 size
+  round=$(cat "$S/round" 2>/dev/null) || return 0
+  case "$round" in ''|0|*[!0-9]*) return 0 ;; esac
+  [ ! -e "$S/carried-on" ] || { after=$(cat "$S.last/round" 2>/dev/null) && case "$after" in ''|*[!0-9]*) false ;; esac; } || after=$round
+  [ "$round" -gt "$after" ] || return 0
+  size=$(cat "$S/r$round/left-out.size" 2>/dev/null) || size=""
+  case "$size" in ''|*[!0-9]*) size=null ;; esac
+  mkdir -p "$(dirname "$A")" &&
+    jq --argjson after "$after" --argjson n "$((round - after))" --argjson size "$size" '
+      {n: $n, size: $size, files: (reduce (.[] | select(.round > $after) | .file) as $f ({}; .[$f] += 1)),
+       open: [.[] | select(.status == "open" or .status == "upheld") | {id, file, line, problem, fix}]}' \
+      "$S/ledger.json" > "$A.rounds.next" && mv "$A.rounds.next" "$A.rounds"
+}
+
 # The five files the findings landed on most, from the branch's record, each line "  <n>  <file>".
 landed_on() {
   jq -r '.files // {} | to_entries | sort_by(-.value) | .[0:5][] | "  \(.value)  \(.key)"' "$A.rounds" 2>/dev/null
@@ -733,23 +751,22 @@ stop_review() {
 }
 
 cmd_review() {
-  local base="" parent="" task="" disputes="" reviewers="" restart=0 large=0 size retask=0 passed="" pbase pparent ppass given followup="" OLD OLDD GD ORDER ATTRS S R A round names r cand snap prev now must voters branch d bad tofix left_out pid mark why LIMIT stopped
+  local base="" parent="" task="" disputes="" reviewers="" restart=0 large=0 size retask=0 passed="" pbase pparent ppass given followup="" OLD OLDD GD ORDER ATTRS S R A round names r cand snap prev now must voters branch d bad tofix left_out pid mark why LIMIT stopped named rset=0 x
   while [ $# -gt 0 ]; do
     case "$1" in
       --base)     [ $# -ge 2 ] || die "--base needs a ref";      base=$2;     shift 2 ;;
       --task)     [ $# -ge 2 ] || die "--task needs a file";     task=$2;     shift 2 ;;
       --disputes) [ $# -ge 2 ] || die "--disputes needs a file"; disputes=$2; shift 2 ;;
-      --reviewers) [ $# -ge 2 ] || die "--reviewers needs the names"; reviewers=$(reviewers_named "$2") || exit 3; shift 2 ;;
+      --reviewers) [ $# -ge 2 ] || die "--reviewers needs the names"; named=$2; rset=1; shift 2 ;;
       --restart)  restart=1; shift ;;
       --large)    large=1; shift ;;
       *) die "review: unknown argument '$1'" ;;
     esac
   done
   command -v jq >/dev/null 2>&1 || die "review needs jq"
-  [ -z "$task" ]     || { [ -f "$task" ] && [ -r "$task" ] && [ -s "$task" ]; }         || die "the task must be a readable file that is not empty: $task"
-  [ -z "$disputes" ] || { [ -f "$disputes" ] && [ -r "$disputes" ]; } || die "cannot read the disputes file $disputes"
-  [ -z "$task" ]     || task=$(abspath "$task")
-  [ -z "$disputes" ] || disputes=$(abspath "$disputes")
+  # The files are named from here, and read only once a stop due on the branch has had its turn.
+  [ -z "$task" ]     || { x=$(abspath "$task" 2>/dev/null) && task=$x; }
+  [ -z "$disputes" ] || { x=$(abspath "$disputes" 2>/dev/null) && disputes=$x; }
   TIMEOUT=${BASELINE_REVIEW_TIMEOUT:-900}
   case "$TIMEOUT" in ''|*[!0-9]*) die "BASELINE_REVIEW_TIMEOUT must be a number of seconds" ;; esac
 
@@ -775,7 +792,15 @@ cmd_review() {
   # A branch that has gone the limit of rounds without a pass stops here, whatever this call asks,
   # --restart included.
   LIMIT=$(max_rounds) || exit 3
+  # A review that was in progress before the count was kept for the branch is counted from its own
+  # record the first time it is seen.
+  if [ ! -e "$A.rounds" ] && [ -d "$S" ] && [ "$(cat "$S/branch" 2>/dev/null)" = "$branch" ] && [ ! -e "$S/carried" ]; then
+    seed_rounds || die "could not count the rounds of the review in progress on the branch's record $A.rounds"
+  fi
   [ "$(unpassed)" -lt "$LIMIT" ] || { stop_review; return 4; }
+  [ "$rset" -eq 0 ] || reviewers=$(reviewers_named "$named") || exit 3
+  [ -z "$task" ]     || { [ -f "$task" ] && [ -r "$task" ] && [ -s "$task" ]; } || die "the task must be a readable file that is not empty: $task"
+  [ -z "$disputes" ] || { [ -f "$disputes" ] && [ -r "$disputes" ]; } || die "cannot read the disputes file $disputes"
   if [ -d "$S" ] && { [ "$restart" -eq 1 ] || [ "$(cat "$S/branch" 2>/dev/null)" != "$branch" ]; }; then rm -rf "$S"; fi
 
   # A session whose first round never reached the reviewers holds nothing: it starts over from

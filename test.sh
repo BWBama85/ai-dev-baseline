@@ -1251,6 +1251,15 @@ review --task "$T/task"; finding "still counts wrong" > "$STUB/codex.reply"; rev
 t "after a restart, the stop: exit 4"   rc_is 4 review
 t "names where the findings landed before the restart too, the most first" sh -c 'grep -A1 "^The findings kept landing on:" "$1" | grep -qx "  2  parser.c"' _ "$T/review.out"
 
+fresh; finding "still counts wrong" > "$STUB/codex.reply"; review --task "$T/task"; fixed 1; review
+rm -f "${NOTES%.notes}.rounds"
+t "a review in progress before the count was kept for the branch is counted from its own record: exit 4" rc_is 4 review
+t "with its findings still open"        has "$T/review.out" "  R2-codex-1  app.txt:2  still counts wrong"
+
+fresh; finding "still counts wrong" > "$STUB/codex.reply"; review --task "$T/task"; fixed 1; review
+t "a stop that is due is not held up by a task file that is gone: exit 4" rc_is 4 review --restart --task "$T/no-such-task"
+t "a task file that is gone is still refused once nothing is due: exit 3" rc_is 3 review --restart --task "$T/no-such-task"
+
 git config --global baseline.maxRounds 0
 fresh; t "a number the owner set that is not above 0 is refused: exit 3" rc_is 3 review --task "$T/task"
 git config --global --unset baseline.maxRounds
