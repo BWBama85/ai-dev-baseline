@@ -1202,7 +1202,10 @@ t "each one"                            has "$STUB/codex.prompt" '- R5-codex-1  
 t "to be confirmed fixed or gone"       says "$STUB/codex.prompt" "Check each against this change: report it again as a finding where it is still a defect, and say nothing of one that is fixed or whose part of the change is gone."
 t "and once it passes, the branch is approved" approved
 fresh; echo '[{"branch":"work","rounds":5,"size":0,"open":[],"files":[]}]' > "${NOTES%.notes}.stopped"
-t "a stopped change with no line counted sets no size for the review that replaces it: exit 0" review --restart --task "$T/task"
+rm -f "$STUB/codex.prompt"
+t "after a stop on a change with no line counted, no change on the branch is smaller: exit 3" rc_is 3 review --restart --task "$T/task"
+t "nobody is asked"                     not test -e "$STUB/codex.prompt"
+t "and the way out is new branches"     says "$T/review.out" "split the work onto new branches with /plan, and review each there."
 
 # The owner sets the number for the machine. Nothing in the project can.
 git -C "$PROJ" reset -q --hard "$STOPTIP"; git config --global baseline.maxRounds 2; git -C "$PROJ" config baseline.maxRounds 9

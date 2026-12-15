@@ -949,14 +949,19 @@ cmd_review() {
   [ "$large" -eq 0 ] || : > "$S/large" || die "could not record --large in the session"
   size=$(cat "$R/left-out.size" 2>/dev/null) && [ -n "$size" ] || die "could not count the lines of this change"
   # After a review of this branch stopped, the review that replaces it goes ahead only on a smaller
-  # change, every round. A stopped change with no line counted (generated, binary or lockfiles only)
-  # cannot be made smaller in lines, so it sets no size.
+  # change, every round.
   stopped=$(jq -r '.[-1].size // empty' "$A.stopped" 2>/dev/null) || stopped=""
-  if [ -n "$stopped" ] && [ "$stopped" -gt 0 ] && [ "$size" -ge "$stopped" ]; then
+  if [ -n "$stopped" ] && [ "$size" -ge "$stopped" ]; then
     printf 'baseline review: refused. The last review of %s stopped after %s rounds without a pass, on a change of %s\n' \
       "$branch" "$(jq -r '.[-1].rounds' "$A.stopped")" "$stopped" >&2
     printf 'changed lines. This change is %s: a review of this branch starts again only on a smaller change.\n' "$size" >&2
-    printf 'Split it with /plan, or remove the part the findings kept landing on, and review what is left.\n' >&2
+    if [ "$stopped" -eq 0 ]; then
+      # Generated files, lockfiles and binary files count no lines, so nothing on the branch is smaller.
+      printf 'No line of the change that stopped was counted, so no change on this branch is smaller: split the\n' >&2
+      printf 'work onto new branches with /plan, and review each there.\n' >&2
+    else
+      printf 'Split it with /plan, or remove the part the findings kept landing on, and review what is left.\n' >&2
+    fi
     [ ! -e "$S/task.keep" ] || mv "$S/task.keep" "$S/task.md"
     rm -rf "$R"; [ "$round" -gt 1 ] || [ -e "$S/sent" ] || rm -rf "$S"
     exit 3
