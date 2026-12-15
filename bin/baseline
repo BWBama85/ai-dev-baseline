@@ -793,9 +793,10 @@ cmd_review() {
   LIMIT=$(max_rounds) || exit 3
   # A review that was in progress before the count was kept for the branch (its session is not
   # marked counted) is counted from its own record the first time it is seen, on the record of the
-  # branch it belongs to, whichever is checked out now.
+  # branch it belongs to, whichever is checked out now. A record the branch already has is newer,
+  # and is never written over.
   if [ -d "$S" ] && [ -s "$S/branch" ] && [ ! -e "$S/carried" ] && [ ! -e "$S/counted" ]; then
-    x=$(approval_of "$(cat "$S/branch")") && [ -n "$x" ] && seed_rounds "$x" && : > "$S/counted" ||
+    x=$(approval_of "$(cat "$S/branch")") && [ -n "$x" ] && { [ -e "$x.rounds" ] || seed_rounds "$x"; } && : > "$S/counted" ||
       die "could not count the rounds of the review in progress on the branch's record"
   fi
   [ "$(unpassed)" -lt "$LIMIT" ] || { stop_review; return 4; }
