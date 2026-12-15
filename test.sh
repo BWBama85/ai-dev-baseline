@@ -1532,6 +1532,17 @@ t "/peer-review says to pass a changed task again" grep -qF 'add it to the task 
 t "and that the review carries on, showing the reviewers the change" grep -qF 'the review carries on as the next' "$SRC/skills/peer-review/SKILL.md"
 t "/implement says the same"            grep -qF 'given the file with `--task`, carries on and shows the reviewers what changed' "$SRC/skills/implement/SKILL.md"
 
+# The author weighs a finding before fixing it, and a fix stays small.
+t "/peer-review asks whether a finding is part of the task" grep -qF '**Is it part of the task?**' "$SRC/skills/peer-review/SKILL.md"
+t "whether the change can meet it in normal use" grep -qF '**Is it a failure the change can meet in normal use?**' "$SRC/skills/peer-review/SKILL.md"
+t "and whether the change brought it"   grep -qF '**Did the change bring it?**' "$SRC/skills/peer-review/SKILL.md"
+t "a no to any of them is disputed"     grep -qF 'A finding that gets a no to any of them is disputed' "$SRC/skills/peer-review/SKILL.md"
+t "a fix is the smallest change that closes it" grep -qF 'Fix it with the smallest change that closes it' "$SRC/skills/peer-review/SKILL.md"
+t "and machinery the task did not ask for is not written" grep -qF 'Where the fix would add machinery the task did not' "$SRC/skills/peer-review/SKILL.md"
+t "the fix is read against the lessons and its tests run" grep -qF 'read each fix against the project'"'"'s lessons, and run the tests of what' "$SRC/skills/peer-review/SKILL.md"
+t "a lesson goes in the commit that fixes its finding" grep -qF 'A check or a lesson goes in the commit that fixes its finding' "$SRC/skills/peer-review/SKILL.md"
+t "/implement keeps done to what the issue says" grep -qF 'says it and no wider' "$SRC/skills/implement/SKILL.md"
+
 fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"; stubs
 t "--restart starts the review over"    review --restart --task "$T/task2"
 t "as round 1"                          has "$T/review.out" "PASS (round 1, every reviewer)"
