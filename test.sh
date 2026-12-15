@@ -451,6 +451,7 @@ fresh() {
   git -C "$PROJ" clean -q -f -d
   find "$PROJ/.git" -maxdepth 1 -name 'baseline-review*' -exec rm -rf {} +
   find "$PROJ/.git" -path '*/baseline-approved/*.notes' -delete 2>/dev/null
+  find "$PROJ/.git" -path '*/baseline-approved/*.stopped*' -delete 2>/dev/null
   echo three >> "$PROJ/app.txt"
   echo brand-new-file > "$PROJ/new.txt"
   echo accented-name > "$PROJ/café.txt"
@@ -1157,6 +1158,93 @@ t "its retry, grown past the size, is refused: exit 3" rc_is 3 review
 t "and the log the first attempt named is still there" test -s "$log"
 
 git -C "$PROJ" switch -q work; git -C "$PROJ" reset -q --hard "$WORKTIP"; git -C "$PROJ" clean -q -f -d
+
+# --- review: a review that does not pass stops -------------------------------------------------
+
+STOPTIP=$(git -C "$PROJ" rev-parse work); REVIEWERS=""
+fixed() { echo "fix $1" >> "$PROJ/app.txt"; rm -f "$STUB/codex.prompt"; }
+fresh; finding "still counts wrong" > "$STUB/codex.reply"
+t "a review with a blocking finding: exit 1" rc_is 1 review --task "$T/task"
+fixed 1
+t "round 2, still failing: exit 1"      rc_is 1 review
+t "two rounds without a pass say nothing of it" not has "$T/review.out" "without a pass"
+fixed 2
+t "round 3, still failing: exit 1"      rc_is 1 review
+t "from the third round without a pass, the round says the review is past what a change of the right size takes" has "$T/review.out" "== this review has gone 3 rounds without a pass, and a change of the right size passes in one to three."
+t "repeats the lesson"                  has "$T/review.out" "Stop patching: simplify or remove the part the findings keep landing on, then review again."
+t "names where the findings landed"     has "$T/review.out" "   3  app.txt"
+t "and says when the review stops"      has "$T/review.out" "At 5 rounds without a pass the review stops"
+fixed 3; review; fixed 4
+t "round 5, still failing: exit 1"      rc_is 1 review
+fixed 5
+t "the next call asks no reviewer: exit 4" rc_is 4 review
+t "nobody was asked"                    not test -e "$STUB/codex.prompt"
+t "it says the review stopped"          has "$T/review.out" "== result: STOPPED"
+t "what the review cost"                grep -qx "What it cost: 5 rounds, on a change of [0-9]* changed lines. Tokens are not recorded." "$T/review.out"
+t "where the findings kept landing"     has "$T/review.out" "  5  app.txt"
+t "the blocking findings still open"    has "$T/review.out" "  R5-codex-1  app.txt:2  still counts wrong"
+t "and what to do next"                 has "$T/review.out" "Next: split the change with /plan, or remove the part the findings keep landing on."
+body=$(sed -n "s/^Put \(.*\) on the change's issue as a comment\.\$/\1/p" "$T/review.out")
+t "a comment for the change's issue holds the open findings" has "$body" '- R5-codex-1 `app.txt:2`: still counts wrong'
+t "and says how many rounds"            has "$body" "stopped after 5 rounds without a pass"
+git -C "$PROJ" commit -q -am "what the stopped review saw"
+t "the branch is not approved: exit 1"  rc_is 1 approved
+t "a new review on a change as large is refused: exit 3" rc_is 3 review --restart --task "$T/task"
+t "it says a review of the branch starts again only on a smaller change" has "$T/review.out" "starts again only on a smaller change"
+t "and nobody was asked"                not test -e "$STUB/codex.prompt"
+t "nor does it go ahead without --restart: exit 3" rc_is 3 review --task "$T/task"
+git -C "$PROJ" rm -q new.txt café.txt; git -C "$PROJ" commit -q -m "a smaller change"; echo "$PASS" > "$STUB/codex.reply"
+t "a smaller change is reviewed again: exit 0" review --restart --task "$T/task"
+t "its reviewers are shown the findings open when the last review stopped" has "$STUB/codex.prompt" "## Open when the last review of this branch stopped"
+t "each one"                            has "$STUB/codex.prompt" '- R5-codex-1  `app.txt:2`  still counts wrong'
+t "to be confirmed fixed or gone"       says "$STUB/codex.prompt" "Check each against this change: report it again as a finding where it is still a defect, and say nothing of one that is fixed or whose part of the change is gone."
+t "and once it passes, the branch is approved" approved
+
+# The owner sets the number for the machine. Nothing in the project can.
+git -C "$PROJ" reset -q --hard "$STOPTIP"; git config --global baseline.maxRounds 2; git -C "$PROJ" config baseline.maxRounds 9
+fresh; finding "still counts wrong" > "$STUB/codex.reply"; review --task "$T/task"; fixed 1
+t "the owner's number: a second round still fails: exit 1" rc_is 1 review
+fixed 2
+t "the review stops at the owner's number, whatever the project's own setting says: exit 4" rc_is 4 review
+git -C "$PROJ" rm -q --cached new.txt café.txt
+t "the change made smaller: exit 1"     rc_is 1 review --restart --task "$T/task"
+t "its second round fails: exit 1"      rc_is 1 review
+t "a second review of the branch to stop: exit 4" rc_is 4 review
+t "goes to the owner"                   has "$T/review.out" "Take it to the owner, with the records of the stops:"
+t "with both records"                   sh -c 'test "$(grep -c "\.stopped-[12]\.md\$" "$1")" = 2' _ "$T/review.out"
+git -C "$PROJ" config --unset baseline.maxRounds
+
+fresh; finding "still counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
+echo "this is not json" > "$STUB/codex.reply"
+BASELINE_REVIEW_ATTEMPTS=1 t "a round a reviewer cannot answer: exit 2" rc_is 2 review
+finding "still counts wrong" > "$STUB/codex.reply"
+t "does not count: the next round is answered: exit 1" rc_is 1 review
+t "and that one is round 2"             has "$T/review.out" "round 2,"
+t "after which the review stops: exit 4" rc_is 4 review
+
+fresh; finding "still counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
+echo "R1-codex-1: true only of an empty file" > "$T/disputes"; ruling R1-codex-1 ISSUE > "$STUB/codex.reply"
+t "a round that only rules on a dispute: exit 1" rc_is 1 review --disputes "$T/disputes"
+t "counts: the review then stops: exit 4" rc_is 4 review
+
+fresh; finding "still counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
+t "a review started over: exit 1"       rc_is 1 review --restart --task "$T/task"
+t "carries its rounds on, and stops: exit 4" rc_is 4 review --restart --task "$T/task"
+
+git config --global baseline.maxRounds 0
+fresh; t "a number the owner set that is not above 0 is refused: exit 3" rc_is 3 review --task "$T/task"
+git config --global --unset baseline.maxRounds
+git -C "$PROJ" switch -q work; git -C "$PROJ" reset -q --hard "$STOPTIP"; git -C "$PROJ" clean -q -f -d
+REVIEWERS="codex,gemini"
+for f in rules/baseline.md README.md skills/peer-review/SKILL.md; do
+  t "$f no longer says there is no round limit" not says "$SRC/$f" "no round limit"
+done
+t "the rules still say nothing ships with a blocking finding open" says "$SRC/rules/baseline.md" "Nothing ships with a blocking finding open or a note unanswered."
+t "so does the README"                  says "$SRC/README.md" "Nothing ships with a blocking finding open."
+t "and /peer-review"                    says "$SRC/skills/peer-review/SKILL.md" "Do not stop to ask the owner, and never ship with a blocking finding open."
+t "/peer-review documents the stop's exit code" says "$SRC/skills/peer-review/SKILL.md" "- **Exit 4, \`STOPPED\`**: the review went five rounds without a pass, and no reviewer was asked."
+t "and that the author acts on it without the owner" says "$SRC/skills/peer-review/SKILL.md" "Do what the output says, without the owner:"
+t "until the change that replaced it stops as well" says "$SRC/skills/peer-review/SKILL.md" "Only when the output says an earlier review of this branch stopped as well does it go to the owner, with the records it names."
 
 # --- review: the edges -----------------------------------------------------------------------
 

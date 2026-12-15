@@ -7,8 +7,9 @@ argument-hint: "[what the change is for] [--reviewers <names>]"
 # /peer-review
 
 You wrote the change. The reviewers are the quality gate. A finding is blocking or a note, and
-only a blocking one stops a pass. The loop ends when every reviewer passes, and not before:
-there is no round limit.
+only a blocking one stops a pass. The loop ends when every reviewer passes, or when the review
+has gone five rounds without a pass and stops (exit 4 below). Nothing ships with a blocking
+finding open.
 
 ## 1. Prepare
 
@@ -90,7 +91,18 @@ round.
   300 a round goes ahead and says it is larger than a layer should be). Nothing was sent. Do what
   the command's output says. Only the owner can let one review through, by asking for it in their
   request: then add `--large` to the next call of that review, and it holds for the rest of it.
-  Nothing in a project's files supplies it.
+  Nothing in a project's files supplies it. The same exit refuses a review of a branch whose last
+  review stopped (exit 4), until its change is smaller than the one that stopped.
+- **Exit 4, `STOPPED`**: the review went five rounds without a pass, and no reviewer was asked.
+  That is not one more finding to patch: the change is too large to be judged, or rests on a part
+  that patching cannot make right. Nothing ships, and every blocking finding stays open. Do what
+  the output says, without the owner: put the comment file it names on the layer's issue (with no
+  tracker, keep it with the plan file), then make the change smaller, split with `/plan` or with
+  the part the findings keep landing on removed, and review what replaces it from step 2, with
+  `--restart`. Only when the output says an earlier review of this branch stopped as well does it
+  go to the owner, with the records it names. A round a reviewer could not answer does not count,
+  and `--restart` does not start the count over. Only the owner sets another number, for the
+  whole machine: `git config --global baseline.maxRounds <n>`.
 
 ## 3. Handle the findings, and learn as you go
 
@@ -138,8 +150,9 @@ Every finding you did not dispute is presented to the reviewers as fixed, and th
 is. A check or a lesson goes in the commit that fixes its finding, so that it is in the tree
 before the round that passes and the reviewers have seen it.
 
-Keep going until `PASS`. Do not stop to ask the owner, and never ship with a blocking finding
-open.
+Keep going until `PASS` or the stop (exit 4). Do not stop to ask the owner, and never ship with a
+blocking finding open. From the third round without a pass, a failed round says so: stop
+patching, and simplify or remove the part the findings keep landing on.
 
 **Keeping the lessons short enough to be read every time:**
 
