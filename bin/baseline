@@ -652,7 +652,9 @@ max_rounds() {
   local m
   n=$(git config --global --get baseline.maxRounds 2>/dev/null) || n=5
   m=${n#"${n%%[!0]*}"}
-  case "$m" in ''|*[!0-9]*|???????*) die "baseline.maxRounds in your global git configuration must be a whole number from 1 to 999999, not '$n'" ;; esac
+  case "$m" in ''|*[!0-9]*) die "baseline.maxRounds in your global git configuration must be a whole number above 0, not '$n'" ;; esac
+  # More rounds than any review will run is the same as no number at all, and is kept comparable.
+  [ "${#m}" -le 6 ] || m=999999
   printf '%s\n' "$m"
 }
 
@@ -662,17 +664,16 @@ max_rounds() {
 unpassed() { jq -r '.n // 0' "$A.rounds" 2>/dev/null || echo 0; }
 
 # Count round $round of session $S, which has just been recorded, on the branch's record: the round,
-# the files its findings landed on, the size of the change, and the blocking findings now open.
+# the files its findings landed on, the size of the change, and the blocking findings now open. The
+# record is named by an id written when it starts, which the session keeps (see cmd_review).
 count_round() {
-  { cat "$A.rounds" 2>/dev/null || echo '{}'; } | jq --slurpfile l "$S/ledger.json" --argjson round "$round" --argjson size "$size" '
-    .n = ((.n // 0) + 1) | .size = $size
+  { cat "$A.rounds" 2>/dev/null || echo '{}'; } | jq --slurpfile l "$S/ledger.json" --argjson round "$round" --argjson size "$size" \
+      --arg gen "$(date +%s)-$$-$RANDOM" '
+    .gen = (.gen // $gen) | .n = ((.n // 0) + 1) | .size = $size
     | .files = reduce ($l[0][] | select(.round == $round) | .file) as $f (.files // {}; .[$f] += 1)
     | .open = [$l[0][] | select(.status == "open" or .status == "upheld") | {id, file, line, problem, fix}]' \
-    > "$A.rounds.next" && mv "$A.rounds.next" "$A.rounds"
+    > "$A.rounds.next" && mv "$A.rounds.next" "$A.rounds" && jq -r '.gen' "$A.rounds" > "$S/gen"
 }
-
-# How many reviews of the branch have stopped since it last passed.
-stops_now() { jq 'length' "$A.stopped" 2>/dev/null || echo 0; }
 
 # The five files the findings landed on most, from the branch's record, each line "  <n>  <file>".
 landed_on() {
@@ -784,9 +785,10 @@ cmd_review() {
   [ -z "$task" ]     || { [ -f "$task" ] && [ -r "$task" ] && [ -s "$task" ]; } || die "the task must be a readable file that is not empty: $task"
   [ -z "$disputes" ] || { [ -f "$disputes" ] && [ -r "$disputes" ]; } || die "cannot read the disputes file $disputes"
   if [ -d "$S" ] && { [ "$restart" -eq 1 ] || [ "$(cat "$S/branch" 2>/dev/null)" != "$branch" ]; }; then rm -rf "$S"; fi
-  # A session that began before the branch's latest stop, which may have come in another worktree,
-  # is a review that stopped: it is not carried on.
-  if [ -d "$S" ] && [ "$(cat "$S/stops" 2>/dev/null || echo 0)" != "$(stops_now)" ]; then rm -rf "$S"; fi
+  # A session carries on only while the branch's count is the one it counted on. A pass or a stop
+  # of the branch, which may have come in another worktree, ends that count, and the session with it.
+  if [ -d "$S" ] && [ -e "$S/gen" ] && [ ! -e "$S/carried" ] &&
+     [ "$(jq -r '.gen // empty' "$A.rounds" 2>/dev/null)" != "$(cat "$S/gen")" ]; then rm -rf "$S"; fi
 
   # A session whose first round never reached the reviewers holds nothing: it starts over from
   # the arguments. Once a round has been sent to them the review is in progress, even if that
@@ -874,7 +876,7 @@ cmd_review() {
       # A copy, marked until its round reaches the reviewers, so that any stop before then
       # leaves the review that passed as it was.
       rm -rf "$S.next" && cp -R "$S.last" "$S.next" && : > "$S.next/carried" && : > "$S.next/carried-on" &&
-        stops_now > "$S.next/stops" && mv "$S.next" "$S" ||
+        rm -f "$S.next/gen" && mv "$S.next" "$S" ||
         die "could not carry on the review kept in $S.last"
       followup=$(cat "$S/round")
     else
@@ -883,7 +885,7 @@ cmd_review() {
       mkdir -p "$S" || die "cannot create $S"
       printf '%s\n' "$branch" > "$S/branch"; printf '%s\n' "$base" > "$S/base"; echo 0 > "$S/round"; echo '[]' > "$S/ledger.json"
       printf '%s\n' "$parent" > "$S/parent"; printf '%s\n' "$names" > "$S/reviewers"; printf '%s\n' "$FROM" > "$S/from"
-      printf '%s\n' "$given" > "$S/base-arg"; stops_now > "$S/stops"
+      printf '%s\n' "$given" > "$S/base-arg"
     fi
   fi
   # A session recorded before task.seen was kept answered on the task it holds.

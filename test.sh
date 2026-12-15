@@ -1263,7 +1263,7 @@ t "a task named relative to where the command runs is read from there: exit 1" r
 git config --global baseline.maxRounds 0
 fresh; t "a number the owner set that is not above 0 is refused: exit 3" rc_is 3 review --task "$T/task"
 git config --global baseline.maxRounds 10000000000000000000
-t "nor one too large to compare: exit 3" rc_is 3 review --task "$T/task"
+t "a number larger than any review runs is taken as one: exit 0" review --task "$T/task"
 git config --global baseline.maxRounds 01
 fresh; finding "still counts wrong" > "$STUB/codex.reply"
 t "a number written with a leading zero is read as a number: exit 1" rc_is 1 review --task "$T/task"
@@ -1272,12 +1272,23 @@ t "and the review stops after it: exit 4" rc_is 4 review
 git config --global baseline.maxRounds 2
 fresh; finding "still counts wrong" > "$STUB/codex.reply"; git -C "$PROJ" commit -q -am "the change"; review --task "$T/task"; review
 git -C "$PROJ" switch -q -c parked main; git -C "$PROJ" worktree add -q "$T/wt2" work
-t "a branch moved to another worktree stops there: exit 4" rc_is 4 sh -c 'cd "$1" && PATH="$2" "$3" review > "$4" 2>&1' _ "$T/wt2" "$BIN:$SYS" "$BASELINE" "$T/review.out"
+# shellcheck disable=SC2120  # its arguments arrive through t
+wt2() { ( cd "$T/wt2" && PATH="$BIN:$SYS" "$BASELINE" review "$@" ) > "$T/review.out" 2>&1; }
+t "a branch moved to another worktree stops there: exit 4" rc_is 4 wt2
 git -C "$PROJ" worktree remove --force "$T/wt2"; git -C "$PROJ" switch -q work; git -C "$PROJ" branch -q -D parked
 git -C "$PROJ" rm -q new.txt café.txt; rm -f "$STUB/codex.prompt"
 t "back in the first worktree, its session there is not carried on: exit 1" rc_is 1 review --task "$T/task"
 t "the smaller change is reviewed whole, as round 1" has "$T/review.out" "round 1,"
 t "with the findings open at the stop"  has "$STUB/codex.prompt" "## Open when the last review of this branch stopped"
+
+fresh; finding "still counts wrong" > "$STUB/codex.reply"; git -C "$PROJ" commit -q -am "the change"; review --task "$T/task"; review
+git -C "$PROJ" switch -q -c parked main; git -C "$PROJ" worktree add -q "$T/wt2" work
+wt2; git -C "$T/wt2" rm -q new.txt café.txt; echo "$PASS" > "$STUB/codex.reply"
+t "the smaller change passes in the other worktree: exit 0" wt2 --restart --task "$T/task"
+git -C "$PROJ" worktree remove --force "$T/wt2"; git -C "$PROJ" switch -q work; git -C "$PROJ" branch -q -D parked
+finding "still counts wrong" > "$STUB/codex.reply"
+t "back in the first worktree, its session from before the stop is not carried on: exit 1" rc_is 1 review --task "$T/task"
+t "the review there starts at round 1"  has "$T/review.out" "round 1,"
 git config --global --unset baseline.maxRounds
 git -C "$PROJ" switch -q work; git -C "$PROJ" reset -q --hard "$STOPTIP"; git -C "$PROJ" clean -q -f -d
 REVIEWERS="codex,gemini"
