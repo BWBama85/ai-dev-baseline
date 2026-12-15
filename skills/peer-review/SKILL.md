@@ -94,11 +94,26 @@ round.
 
 ## 3. Handle the findings, and learn as you go
 
-The reviewers decide whether the change passes. For each blocking finding:
+The reviewers decide whether the change passes. A fix is new code, and the next round reviews
+it: a fix that adds a mechanism hands the reviewers a new place to find holes. So weigh every
+blocking finding before you touch the code, with three questions:
 
-- **You agree.** Fix it, and look for the same mistake elsewhere in the change and fix that too.
-  Then make it hard to repeat, in the same commit. Where a test, a lint rule, a type or an
-  assertion can catch this class of mistake, add it. Where none can, and the same kind of mistake
+1. **Is it part of the task?** The task file says what the change is for and what "done" means.
+2. **Is it a failure the change can meet in normal use?** Not one that needs an input, a setup
+   or an attacker the task gives no reason to expect.
+3. **Did the change bring it?** Not a fault that was there before the change, and that the
+   change leaves as it was.
+
+A finding that gets a no to any of them is disputed, with that answer as the reason, unless it
+has come back `UPHELD` (below). For each blocking finding:
+
+- **You agree.** Fix it with the smallest change that closes it, and look for the same mistake
+  elsewhere in the change and fix that too. Do not write machinery the task did not ask for (a
+  lock, a lease, a retry scheme, a parser): where a fix would need it, dispute the finding, or
+  remove the part of the change it lands on, or file the work as an issue the way `/plan` writes
+  one and dispute the finding as outside the task. Then make the mistake hard to repeat, in the
+  commit that fixes it. Where a test, a lint rule, a type or an assertion can catch this class
+  of mistake, add it. Where none can, and the same kind of mistake
   could happen in this project again, add one line under `### Lessons` in the project's baseline
   block: the rule for the class of mistake, not the story of this one ("Escape user input in
   every `$wpdb` query", not "the search form had an injection bug"). A one-off slip with no
@@ -110,14 +125,18 @@ The reviewers decide whether the change passes. For each blocking finding:
   with two reviewers). Otherwise, where a majority says it does not block (the votes for `NOTE`
   and for not an issue together, yours among them), it comes back `NOTE` and is answered in step
   4 like any note. Otherwise it comes back
-  `UPHELD`, and then you fix it. An upheld finding cannot be disputed again.
+  `UPHELD`, and then you fix it, the smallest way, or where that would need machinery the task
+  did not ask for, remove the part of the change it lands on. An upheld finding cannot be
+  disputed again.
 - **A finding the majority dropped** was a reviewer's mistake. If the same kind was dropped
   before in this project, or plainly will come up again, add a lesson that starts with `Review:`
   and says what not to flag here. Reviewers are shown the lessons in every review.
 
-Then run the project's check if you changed anything, commit, and run step 2 again. Every finding
-you did not dispute is presented to the reviewers as fixed, and they check that it is. Checks and
-lessons go in before the round that passes, so that the reviewers have seen them.
+Before the next round, read each fix against the project's lessons, and run the tests of what
+it touched. Then run the project's check if you changed anything, commit, and run step 2 again.
+Every finding you did not dispute is presented to the reviewers as fixed, and they check that it
+is. A check or a lesson goes in the commit that fixes its finding, so that it is in the tree
+before the round that passes and the reviewers have seen it.
 
 Keep going until `PASS`. Do not stop to ask the owner, and never ship with a blocking finding
 open.

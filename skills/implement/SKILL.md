@@ -68,9 +68,10 @@ Work is tracked as issues, and one issue is one layer: one branch, one pull requ
   before you build it.
 - Read the project's instructions, including the lessons in its baseline block, and the code or
   system you are about to change.
-- Write one task file per layer (`mktemp`): the issue's text; what "done" means; and, under a
-  heading `Assumptions`, every choice the issue left open and how you settled it. The reviewers
-  judge the layer against this file. A choice you settle during the review goes into it too: the
+- Write one task file per layer (`mktemp`): the issue's text; what "done" means, as the issue
+  says it and no wider, since the reviewers weigh findings against it; and, under a heading
+  `Assumptions`, every choice the issue left open and how you settled it. The reviewers judge
+  the layer against this file. A choice you settle during the review goes into it too: the
   next round, given the file with `--task`, carries on and shows the reviewers what changed.
 
 ## 2. Branch
