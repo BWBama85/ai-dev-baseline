@@ -1533,18 +1533,21 @@ t "/peer-review says to pass a changed task again" grep -qF 'add it to the task 
 t "and that the review carries on, showing the reviewers the change" grep -qF 'the review carries on as the next' "$SRC/skills/peer-review/SKILL.md"
 t "/implement says the same"            grep -qF 'given the file with `--task`, carries on and shows the reviewers what changed' "$SRC/skills/implement/SKILL.md"
 
-# The author weighs a finding before fixing it, and a fix stays small.
+# The author weighs a finding before fixing it, and a fix stays small. Each pin is a whole sentence.
 PR_SKILL="$SRC/skills/peer-review/SKILL.md"
-t "/peer-review asks whether a finding is part of the task" says "$PR_SKILL" '1. **Is it part of the task?**'
-t "whether the change can meet it in normal use" says "$PR_SKILL" '2. **Is it a failure the change can meet in normal use?**'
+t "/peer-review weighs every blocking finding before touching the code" says "$PR_SKILL" 'So weigh every blocking finding before you touch the code, with three questions:'
+t "asks whether a finding is part of the task" says "$PR_SKILL" '1. **Is it part of the task?** The task file says what the change is for and what "done" means.'
+t "whether the change can meet it in normal use" says "$PR_SKILL" '2. **Is it a failure the change can meet in normal use?** Not one that needs an input, a setup or an attacker the task gives no reason to expect.'
 t "and whether the change brought it"   says "$PR_SKILL" '3. **Did the change bring it?** Not a fault that was there before the change, and that the change leaves as it was.'
 t "a no to any of them is disputed, unless it has come back upheld" says "$PR_SKILL" 'A finding that gets a no to any of them is disputed, with that answer as the reason, unless it has come back `UPHELD` (below).'
-t "a fix is the smallest change that closes it" says "$PR_SKILL" 'Fix it with the smallest change that closes it'
-t "and machinery the task did not ask for is not written" says "$PR_SKILL" 'Do not write machinery the task did not ask for (a lock, a lease, a retry scheme, a parser): where a fix would need it, dispute the finding, or remove the part of the change it lands on, or file the work as an issue'
-t "an upheld finding is fixed, or the part it lands on removed, never disputed again" says "$PR_SKILL" '`UPHELD`, and then you fix it, the smallest way, or where that would need machinery the task did not ask for, remove the part of the change it lands on. An upheld finding cannot be disputed again.'
+t "a fix is the smallest change that closes it" says "$PR_SKILL" '**You agree.** Fix it with the smallest change that closes it, and look for the same mistake elsewhere in the change and fix that too.'
+t "and machinery the task did not ask for is not written" says "$PR_SKILL" 'Do not write machinery the task did not ask for (a lock, a lease, a retry scheme, a parser): where a fix would need it, dispute the finding, or remove the part of the change it lands on, or file the work as an issue the way `/plan` writes one and dispute the finding as outside the task.'
+t "a lesson is written in the commit that fixes its finding" says "$PR_SKILL" 'Then make the mistake hard to repeat, in the commit that fixes it.'
+t "an upheld finding is fixed, or the part it lands on removed" says "$PR_SKILL" '`UPHELD`, and then you fix it, the smallest way, or where that would need machinery the task did not ask for, remove the part of the change it lands on.'
+t "and is never disputed again"         says "$PR_SKILL" 'An upheld finding cannot be disputed again.'
 t "the fix is read against the lessons and its tests run" says "$PR_SKILL" 'Before the next round, read each fix against the project'"'"'s lessons, and run the tests of what it touched.'
-t "a lesson goes in the commit that fixes its finding" says "$PR_SKILL" 'A check or a lesson goes in the commit that fixes its finding, so that it is in the tree before the round that passes'
-t "/implement keeps done to what the issue says" says "$SRC/skills/implement/SKILL.md" 'what "done" means, as the issue says it and no wider, since the reviewers weigh findings against it;'
+t "a check or a lesson is in the tree before the round that passes" says "$PR_SKILL" 'A check or a lesson goes in the commit that fixes its finding, so that it is in the tree before the round that passes and the reviewers have seen it.'
+t "/implement keeps done to what the issue says" says "$SRC/skills/implement/SKILL.md" 'Write one task file per layer (`mktemp`): the issue'"'"'s text; what "done" means, as the issue says it and no wider, since the reviewers weigh findings against it; and, under a heading `Assumptions`, every choice the issue left open and how you settled it.'
 
 fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"; stubs
 t "--restart starts the review over"    review --restart --task "$T/task2"
