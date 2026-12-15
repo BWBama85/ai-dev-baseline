@@ -95,7 +95,8 @@ files it finds. A change to `.gitattributes` itself is always in the patch. A ch
 `/plan` allows a layer, over 1,000 changed lines with those files not counted, is refused before
 any reviewer is asked, unless the owner's request lets that review through (`--large`). The baseline does not fence a reviewer's CLI off from
 the rest of your disk, any more than it does Claude's: Codex runs in its own read-only sandbox,
-without your apps, plugins or MCP servers, Gemini runs with its shell, file-writing and MCP
+without your apps, plugins or MCP servers, and without your Codex rules files, whose allow rules
+run a command outside that sandbox. Gemini runs with its shell, file-writing and MCP
 tools denied, and Pi runs with its four read tools and nothing else. None of them can change
 anything, here or in a connected service, but each can read what your account can read. What Pi
 is sent goes to the host that serves its model for your OpenRouter account.

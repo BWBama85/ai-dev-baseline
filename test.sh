@@ -477,8 +477,8 @@ t "every reviewer passes: exit 0"       review --task "$T/task"
 t "the result is PASS"                  has "$T/review.out" "== result: PASS"
 t "the session is closed and kept as a record" test -d "$PROJ/.git/baseline-review.last" -a ! -d "$PROJ/.git/baseline-review"
 t "codex runs read-only"                has "$STUB/codex.args" "--sandbox read-only"
-t "codex runs without the owner's config, apps or plugins" has "$STUB/codex.args" "--ignore-user-config --disable apps --disable plugins"
-t "but with the owner's choice of model" has "$STUB/codex.args" 'model="owner-model-9"'
+t "codex runs without the owner's config, rules files, apps or plugins" has "$STUB/codex.args" "--ignore-user-config --ignore-rules --disable apps --disable plugins"
+t "but with the owner's choice of model" has "$STUB/codex.args" '--model owner-model-9'
 t "and reasoning effort"                has "$STUB/codex.args" 'model_reasoning_effort="high"'
 cp "$HOME/.codex/config.toml" "$T/codex-config.keep"
 printf '  [profiles.other]\nmodel = "not-this-one"\n' > "$HOME/.codex/config.toml"
