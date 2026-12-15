@@ -1537,16 +1537,17 @@ project_line() {
     done | sed 's|^\.ai-dev-baseline$|.ai-dev-baseline/|'
     git show :.claude/settings.json 2>/dev/null |
       jq -r '[.hooks? // {} | .. | .command? // empty | strings
-              | select(test("(^|[/\\s\"\u0027])(precommit|implement-issue)-gate\\.sh($|[\\s\"\u0027;&|])"))]
+              | select(test("^\\s*((bash|sh|exec)\\s+)?\\S*\\.claude/scripts/(precommit|implement-issue)-gate\\.sh[\"\u0027]?(\\s|[;&|]|$)"))]
         | if length > 0 then "a hook in .claude/settings.json that runs v3'"'"'s precommit-gate.sh or implement-issue-gate.sh" else empty end' 2>/dev/null
   } | paste -s -d '|' - | sed 's/|/, /g')
-  if [ -n "$v3" ]; then
+  [ -n "$v3" ] || return 0
+  # A pinned v3 install is removed by its own uninstaller, which /adopt leaves to the owner.
+  if git -C "$top" show :.ai-dev-baseline/upstream.toml 2>/dev/null | grep -qE '^[[:space:]]*mode[[:space:]]*=[[:space:]]*"pinned"'; then
+    echo "FIX      project $top: baseline v3 is still in it, as a pinned install: $v3. First the owner runs its own uninstaller (.claude/adb/lib/pinned-install.sh, as its usage says). Then do the /adopt steps, which remove the rest, as their own change landed on the default branch, and bring this branch up to date with the default branch."
+  else
     echo "FIX      project $top: baseline v3 is still in it: $v3. Do the /adopt steps, which remove it, as their own change landed on the default branch. Then bring this branch up to date with the default branch."
-    # A pinned v3 install is removed by its own uninstaller, which /adopt leaves to the owner.
-    ! git -C "$top" show :.ai-dev-baseline/upstream.toml 2>/dev/null | grep -qE '^[[:space:]]*mode[[:space:]]*=[[:space:]]*"pinned"' ||
-      echo "FIX      project $top: it holds a pinned v3 install, which only its own uninstaller removes. That is the owner's to run: .claude/adb/lib/pinned-install.sh, as its usage says."
-    return 1
   fi
+  return 1
 }
 
 # The permission mode Claude Code is configured to start in. A command cannot see the mode of the
