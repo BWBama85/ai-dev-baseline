@@ -29,7 +29,16 @@
 #       this review through with --large; over 300 the round says it is larger than a layer should be.
 #       A finding is blocking or a note, and only a blocking one fails the round. A note is not
 #       disputed: it goes on the branch's record of notes, to be given an outcome (see approved).
-#       Exit 0 PASS · 1 FAIL, findings to fix · 2 FAIL, a reviewer could not answer · 3 usage or refused.
+#       A review that has gone five rounds without a pass stops: the next call asks no reviewer,
+#       prints what the review cost and where its findings landed, and keeps the blocking findings
+#       still open on the branch's record, for the change's issue and for the review that
+#       replaces it. That review starts only on a change smaller than the one that stopped. The
+#       count is the branch's: neither --restart nor a review of another branch starts it over,
+#       and only a pass or a stop does. A round a reviewer could not answer does not count. Only
+#       the owner sets another number, for the machine:
+#       `git config --global baseline.maxRounds 7`.
+#       Exit 0 PASS · 1 FAIL, findings to fix · 2 FAIL, a reviewer could not answer · 3 usage or refused
+#       · 4 STOPPED, too many rounds without a pass.
 #       On a layer of a stack of pull requests (gh stack) the base is the layer below.
 #       Who reviews is a full list of names, from one of two places. --reviewers names them for
 #       the review that starts with it (`codex,gemini`, or `gemini` alone). Otherwise the
@@ -75,7 +84,6 @@ SELF='~/.claude/baseline/bin/baseline'
 
 die() { printf 'baseline: %s\n' "$*" >&2; exit 3; }
 version() { cat "$ROOT/VERSION" 2>/dev/null || echo unknown; }
-abspath() { printf '%s/%s\n' "$(cd "$(dirname "$1")" && pwd -P)" "$(basename "$1")"; }
 gitpath() { local p; p=$(git -C "$1" rev-parse --git-path "$2") || return 1; case "$p" in /*) echo "$p" ;; *) echo "$1/$p" ;; esac; }
 
 # Every reviewer there is: one executable per reviewer in reviewers/. A reviewer's name is
@@ -637,24 +645,119 @@ approval_of() {
   printf '%s/baseline-approved/%s\n' "$(cd "$(git rev-parse --git-common-dir)" && pwd -P)" "$(printf '%s' "$1" | git hash-object --stdin)"
 }
 
+# The rounds a review may go without a pass before it stops: five, or the number the owner set for
+# the machine. Only the global git configuration is read, so nothing in a project can change it.
+max_rounds() {
+  local n
+  local m
+  n=$(git config --global --get baseline.maxRounds 2>/dev/null) || n=5
+  m=${n#"${n%%[!0]*}"}
+  case "$m" in ''|*[!0-9]*) die "baseline.maxRounds in your global git configuration must be a whole number above 0, not '$n'" ;; esac
+  # More rounds than any review will run is the same as no number at all, and is kept comparable.
+  [ "${#m}" -le 6 ] || m=999999
+  printf '%s\n' "$m"
+}
+
+# How many rounds branch $A has gone without a pass. The count is the branch's, not a session's: it
+# is kept beside its pass record ($A.rounds), so that neither --restart nor another branch reviewed
+# in this worktree starts it over. Only a pass or a stop does.
+unpassed() { jq -r '.n // 0' "$A.rounds" 2>/dev/null || echo 0; }
+
+# Count round $round of session $S, which has just been recorded, on the branch's record: the round,
+# the files its findings landed on, the size of the change, and the blocking findings now open.
+count_round() {
+  { cat "$A.rounds" 2>/dev/null || echo '{}'; } | jq --slurpfile l "$S/ledger.json" --argjson round "$round" --argjson size "$size" '
+    .n = ((.n // 0) + 1) | .size = $size
+    | .files = reduce ($l[0][] | select(.round == $round) | .file) as $f (.files // {}; .[$f] += 1)
+    | .open = [$l[0][] | select(.status == "open" or .status == "upheld") | {id, file, line, problem, fix}]' \
+    > "$A.rounds.next" && mv "$A.rounds.next" "$A.rounds"
+}
+
+# The branch's generation ($A.gen): an id written anew at every pass and every stop of the branch,
+# in whichever worktree. A session keeps the one it was made in, and carries on only while it holds.
+new_gen() { printf '%s-%s-%s\n' "$(date +%s)" "$$" "$RANDOM" > "$A.gen"; }
+gen_now() { cat "$A.gen" 2>/dev/null || true; }
+
+# The five files the findings landed on most, from the branch's record, each line "  <n>  <file>".
+landed_on() {
+  jq -r '.files // {} | to_entries | sort_by(-.value) | .[0:5][] | "  \(.value)  \(.key)"' "$A.rounds" 2>/dev/null
+}
+
+# From the third round without a pass, a failed round says so, and what to do instead of patching.
+past_rounds() {
+  local n
+  n=$(unpassed)
+  [ "$n" -ge 3 ] || return 0
+  printf '\n== this review has gone %s rounds without a pass, and a change of the right size passes in one to three.\n' "$n"
+  printf '   Stop patching: simplify or remove the part the findings keep landing on, then review again. They landed on:\n'
+  landed_on | sed 's/^/ /'
+  printf '   At %s rounds without a pass the review stops, and the change has to be made smaller.\n' "$LIMIT"
+}
+
+# Stop the review of the branch, which has gone $LIMIT rounds without a pass: no reviewer is asked.
+# The stop goes on the branch's record ($A.stopped), with the blocking findings still open, and the
+# count and any session of the branch in this worktree end. The review that replaces it is shown
+# those findings, and starts only on a smaller change. A comment for the change's issue is written
+# beside the record.
+stop_review() {
+  local n stop k body
+  stop=$(jq -c --arg branch "$branch" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
+    {branch: $branch, rounds: .n, size: .size, at: $at, open: (.open // []),
+     files: (.files // {} | to_entries | sort_by(-.value) | .[0:5] | map({file: .key, n: .value}))}' "$A.rounds") ||
+    die "the record of this branch's rounds, $A.rounds, cannot be read, so the review cannot be stopped cleanly"
+  { cat "$A.stopped" 2>/dev/null || echo '[]'; } | jq --argjson s "$stop" '. + [$s]' > "$A.stopped.next" &&
+    mv "$A.stopped.next" "$A.stopped" || die "could not record the stop in $A.stopped"
+  k=$(jq 'length' "$A.stopped")
+  body="$A.stopped-$k.md"
+  printf '%s' "$stop" | jq -r --arg limit "$LIMIT" '
+    "The review of `\(.branch)` stopped after \(.rounds) rounds without a pass (the limit is \($limit)). "
+    + "The change was \(.size // "an unrecorded number of") changed lines when the reviewers last saw it. "
+    + "It is to be made smaller, or the part the findings kept landing on removed, and reviewed again.\n",
+    "Where the findings landed:\n", (.files[] | "- `\(.file)`: \(.n)"),
+    (if (.open | length) == 0 then "\nNo blocking finding was open." else
+      "\nBlocking findings still open, which the review that replaces this one is shown:\n",
+      (.open[] | "- \(.id) `\(.file):\(.line)`: \(.problem | gsub("\\s+"; " "))") end)' > "$body" ||
+    die "could not write $body"
+  rm -f "$A.rounds"; new_gen
+  [ "$(cat "$S/branch" 2>/dev/null)" != "$branch" ] || rm -rf "${S:?}"
+  n=$(printf '%s' "$stop" | jq -r '.rounds')
+  printf 'baseline review: stopped. This review has gone %s rounds without a pass, and a review stops at %s.\n' "$n" "$LIMIT"
+  printf 'No reviewer was asked. The change does not pass: nothing on %s is approved.\n\n' "$branch"
+  printf 'What it cost: %s rounds, on a change of %s changed lines. Tokens are not recorded.\n' "$n" "$(printf '%s' "$stop" | jq -r '.size // "an unrecorded number of"')"
+  printf 'The findings kept landing on:\n'
+  printf '%s' "$stop" | jq -r '.files[] | "  \(.n)  \(.file)"'
+  printf '%s' "$stop" | jq -r '.open | if length == 0 then empty else "Still open, and kept for the review that replaces this one:",
+    (.[] | "  \(.id)  \(.file):\(.line)  \(.problem | gsub("\\s+"; " "))") end'
+  printf '\nPut %s on the change'"'"'s issue as a comment.\n' "$body"
+  if [ "$k" -ge 2 ]; then
+    printf '\nThis is review %s of %s to stop: the one before it stopped too, and its change was made smaller.\n' "$k" "$branch"
+    printf 'Take it to the owner, with the records of the stops:\n'
+    for n in $(seq 1 "$k"); do printf '  %s\n' "$A.stopped-$n.md"; done
+  else
+    printf 'Next: split the change with /plan, or remove the part the findings keep landing on. Then review what is\n'
+    printf 'left with --restart --task <file>, and the --base and --reviewers this review was started with, where\n'
+    printf 'it had them. A new review of %s starts only on a change smaller than this one.\n' "$branch"
+  fi
+  printf '\n== result: STOPPED\n'
+}
+
 cmd_review() {
-  local base="" parent="" task="" disputes="" reviewers="" restart=0 large=0 size retask=0 passed="" pbase pparent ppass given followup="" OLD OLDD GD ORDER ATTRS S R A round names r cand snap prev now must voters branch d bad tofix left_out pid mark why
+  local base="" parent="" task="" disputes="" reviewers="" restart=0 large=0 size retask=0 passed="" pbase pparent ppass given followup="" OLD OLDD GD ORDER ATTRS S R A round names r cand snap prev now must voters branch d bad tofix left_out pid mark why LIMIT stopped named rset=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --base)     [ $# -ge 2 ] || die "--base needs a ref";      base=$2;     shift 2 ;;
       --task)     [ $# -ge 2 ] || die "--task needs a file";     task=$2;     shift 2 ;;
       --disputes) [ $# -ge 2 ] || die "--disputes needs a file"; disputes=$2; shift 2 ;;
-      --reviewers) [ $# -ge 2 ] || die "--reviewers needs the names"; reviewers=$(reviewers_named "$2") || exit 3; shift 2 ;;
+      --reviewers) [ $# -ge 2 ] || die "--reviewers needs the names"; named=$2; rset=1; shift 2 ;;
       --restart)  restart=1; shift ;;
       --large)    large=1; shift ;;
       *) die "review: unknown argument '$1'" ;;
     esac
   done
   command -v jq >/dev/null 2>&1 || die "review needs jq"
-  [ -z "$task" ]     || { [ -f "$task" ] && [ -r "$task" ] && [ -s "$task" ]; }         || die "the task must be a readable file that is not empty: $task"
-  [ -z "$disputes" ] || { [ -f "$disputes" ] && [ -r "$disputes" ]; } || die "cannot read the disputes file $disputes"
-  [ -z "$task" ]     || task=$(abspath "$task")
-  [ -z "$disputes" ] || disputes=$(abspath "$disputes")
+  # The files are named from here, and read only once a stop due on the branch has had its turn.
+  case "$task" in ''|/*) ;; *) task="$PWD/$task" ;; esac
+  case "$disputes" in ''|/*) ;; *) disputes="$PWD/$disputes" ;; esac
   TIMEOUT=${BASELINE_REVIEW_TIMEOUT:-900}
   case "$TIMEOUT" in ''|*[!0-9]*) die "BASELINE_REVIEW_TIMEOUT must be a number of seconds" ;; esac
 
@@ -676,7 +779,18 @@ cmd_review() {
 
   # The full name is read and trimmed, since the short form changes when a tag has the same name.
   branch=$(git symbolic-ref --quiet HEAD 2>/dev/null) && branch=${branch#refs/heads/} || branch="(detached)"
+  A=$(approval_of "$branch") && [ -n "$A" ] || die "cannot find the git directory"
+  # A branch that has gone the limit of rounds without a pass stops here, whatever this call asks,
+  # --restart included.
+  LIMIT=$(max_rounds) || exit 3
+  [ "$(unpassed)" -lt "$LIMIT" ] || { stop_review; return 4; }
+  [ "$rset" -eq 0 ] || reviewers=$(reviewers_named "$named") || exit 3
+  [ -z "$task" ]     || { [ -f "$task" ] && [ -r "$task" ] && [ -s "$task" ]; } || die "the task must be a readable file that is not empty: $task"
+  [ -z "$disputes" ] || { [ -f "$disputes" ] && [ -r "$disputes" ]; } || die "cannot read the disputes file $disputes"
   if [ -d "$S" ] && { [ "$restart" -eq 1 ] || [ "$(cat "$S/branch" 2>/dev/null)" != "$branch" ]; }; then rm -rf "$S"; fi
+  # A session carries on only in the generation of the branch it was made in. A pass or a stop of
+  # the branch, which may have come in another worktree, starts a new one and ends the session.
+  if [ -d "$S" ] && [ -e "$S/gen" ] && [ "$(gen_now)" != "$(cat "$S/gen")" ]; then rm -rf "$S"; fi
 
   # A session whose first round never reached the reviewers holds nothing: it starts over from
   # the arguments. Once a round has been sent to them the review is in progress, even if that
@@ -702,7 +816,6 @@ cmd_review() {
   fi
   if [ ! -d "$S" ]; then
     # The pass on record for this branch, where the review that passed it is kept in this worktree.
-    A=$(approval_of "$branch") && [ -n "$A" ] || die "cannot find the git directory"
     [ "$restart" -eq 1 ] || [ "$(cat "$S.last/branch" 2>/dev/null)" != "$branch" ] || [ ! -f "$A" ] ||
       { read -r passed && read -r pbase && read -r pparent && read -r ppass; } < "$A" || passed=""
     [ -n "$passed" ] || [ -z "$disputes" ] || die "there is no review in progress to dispute"
@@ -764,7 +877,8 @@ cmd_review() {
         die "the review that passed '$branch' was by: $(cat "$S.last/reviewers" 2>/dev/null), and this one would be by: $names. To have them review, start over with --restart --task <file>$([ -z "$reviewers" ] || printf " --reviewers '%s'" "$(printf '%s' "$reviewers" | tr ' ' ',')")"
       # A copy, marked until its round reaches the reviewers, so that any stop before then
       # leaves the review that passed as it was.
-      rm -rf "$S.next" && cp -R "$S.last" "$S.next" && : > "$S.next/carried" && : > "$S.next/carried-on" && mv "$S.next" "$S" ||
+      rm -rf "$S.next" && cp -R "$S.last" "$S.next" && : > "$S.next/carried" && : > "$S.next/carried-on" &&
+        gen_now > "$S.next/gen" && mv "$S.next" "$S" ||
         die "could not carry on the review kept in $S.last"
       followup=$(cat "$S/round")
     else
@@ -773,7 +887,7 @@ cmd_review() {
       mkdir -p "$S" || die "cannot create $S"
       printf '%s\n' "$branch" > "$S/branch"; printf '%s\n' "$base" > "$S/base"; echo 0 > "$S/round"; echo '[]' > "$S/ledger.json"
       printf '%s\n' "$parent" > "$S/parent"; printf '%s\n' "$names" > "$S/reviewers"; printf '%s\n' "$FROM" > "$S/from"
-      printf '%s\n' "$given" > "$S/base-arg"
+      printf '%s\n' "$given" > "$S/base-arg"; gen_now > "$S/gen"
     fi
   fi
   # A session recorded before task.seen was kept answered on the task it holds.
@@ -802,7 +916,6 @@ cmd_review() {
          sort | uniq -d | tr '\n' ' ')
   [ -z "$bad" ] || die "staged and unstaged changes differ in: $bad. Stage or unstage them, so that what is reviewed is what gets committed."
   snap=$(snapshot) || die "git could not snapshot the working tree. Check that user.name and user.email are set."
-  A=$(approval_of "$branch") && [ -n "$A" ] || die "cannot find the git directory"
   # Reviewers are pointed at a copy of the snapshot in a directory outside the repository, so they
   # start among the tracked files as reviewed, and their CLIs do not pick up instruction files
   # from the working directory above. The copy is every tracked file, untransformed.
@@ -835,6 +948,24 @@ cmd_review() {
   # owner let this review through (--large).
   [ "$large" -eq 0 ] || : > "$S/large" || die "could not record --large in the session"
   size=$(cat "$R/left-out.size" 2>/dev/null) && [ -n "$size" ] || die "could not count the lines of this change"
+  # After a review of this branch stopped, the review that replaces it goes ahead only on a smaller
+  # change, every round.
+  stopped=$(jq -r '.[-1].size // empty' "$A.stopped" 2>/dev/null) || stopped=""
+  if [ -n "$stopped" ] && [ "$size" -ge "$stopped" ]; then
+    printf 'baseline review: refused. The last review of %s stopped after %s rounds without a pass, on a change of %s\n' \
+      "$branch" "$(jq -r '.[-1].rounds' "$A.stopped")" "$stopped" >&2
+    printf 'changed lines. This change is %s: a review of this branch starts again only on a smaller change.\n' "$size" >&2
+    if [ "$stopped" -eq 0 ]; then
+      # Generated files, lockfiles and binary files count no lines, so nothing on the branch is smaller.
+      printf 'No line of the change that stopped was counted, so no change on this branch is smaller: split the\n' >&2
+      printf 'work onto new branches with /plan, and review each there.\n' >&2
+    else
+      printf 'Split it with /plan, or remove the part the findings kept landing on, and review what is left.\n' >&2
+    fi
+    [ ! -e "$S/task.keep" ] || mv "$S/task.keep" "$S/task.md"
+    rm -rf "$R"; [ "$round" -gt 1 ] || [ -e "$S/sent" ] || rm -rf "$S"
+    exit 3
+  fi
   if [ "$size" -gt 1000 ] && [ ! -e "$S/large" ]; then
     printf 'baseline review: refused. This change is %s changed lines, and a review takes 1,000 at most.\n' "$size" >&2
     printf 'Generated files, lockfiles and binary files are not counted, and a moved file counts as a move. Most of it is in:\n' >&2
@@ -894,6 +1025,9 @@ cmd_review() {
     [ ! -s "$A.notes" ] || jq -r '.notes | if length == 0 then empty else
         "\n## Notes already on record for this branch\n\nThe author answers each of these before the change ships. Do not raise them again.\n",
         (.[] | "- \(.id)  `\(.file):\(.line)`  \(.problem)") end' "$A.notes"
+    [ "$round" -ne 1 ] || [ ! -s "$A.stopped" ] || jq -r '.[-1] | if (.open | length) == 0 then empty else
+        "\n## Open when the last review of this branch stopped\n\nThe last review of this branch stopped after \(.rounds) rounds without a pass, and this change replaces it. These blocking findings were still open then. Check each against this change: report it again as a finding where it is still a defect, and say nothing of one that is fixed or whose part of the change is gone.\n",
+        (.open[] | "- \(.id)  `\(.file):\(.line)`  \(.problem)") end' "$A.stopped"
     if [ "$round" -eq 1 ]; then
       printf '\n## Round 1: the whole change is open\n\nThis is the one round in which the whole change is open to review. Later rounds show you only what changed since the round before, and take only findings about that, so every finding you have belongs in this reply.\n'
       printf '\n## Files in the repository\n\nA copy of every tracked file, as reviewed, is in %s\n\n' "$VIEW"
@@ -1036,6 +1170,7 @@ cmd_review() {
   rm -f "$A.notes.lock"
   mv "$R/noted.json" "$S/ledger.json" || die "could not save the session"
   echo "$round" > "$S/round"; echo "$snap" > "$S/snap"; cp "$S/task.md" "$S/task.seen"
+  count_round || die "could not count this round on the branch's record $A.rounds"
 
   for r in $names; do
     printf '\n== %s: %s\n' "$r" "$(jq -r '.verdict' "$R/$r/reply.json")"
@@ -1059,12 +1194,14 @@ cmd_review() {
   fi
 
   if [ -n "$tofix" ]; then
+    past_rounds
     printf '\n== result: FAIL\n   to fix: %s\n' "$tofix"
     printf '   Fix each one, or dispute one with a line "ID: reason" in a file passed as --disputes. Then run %s review again.\n' "$SELF"
     return 1
   fi
   now=$(snapshot) || now=""
   if [ -z "$now" ] || [ "$(git rev-parse "$snap^{tree}")" != "$(git rev-parse "$now^{tree}")" ]; then
+    past_rounds
     printf '\n== result: FAIL. The files changed while the reviewers were reading them.\n   Run %s review again; the next round covers what changed.\n' "$SELF"
     return 1
   fi
@@ -1079,6 +1216,8 @@ cmd_review() {
     return 1
   }
   [ -z "$mark" ] || rm -f "$mark"
+  # A pass settles any stop on the branch's record: the change that replaced it passed.
+  rm -f "$A.rounds" "$A.stopped" "$A".stopped-*.md; new_gen
   printf '\n== result: PASS (round %s, every reviewer)\n' "$round"
   jq -r '[.[] | select(.status == "dismissed")] | if length == 0 then empty else
       "   dropped by majority during this review (a reviewer lesson if the same kind comes back):",

@@ -32,8 +32,11 @@ you ──▶ Claude: ready ▶ understand ▶ build ▶ check ──▶ Codex �
    alone that takes Codex's agreement, and with two reviewers, two of three. Otherwise it becomes
    a note when a majority says it does not block: the votes for a note and for not an issue
    together, Claude's among them. Otherwise Claude fixes it.
-5. **Until every reviewer passes.** There is no round limit and nothing ships with a blocking
-   finding open. Each note gets an outcome before the change ships: fixed when that is cheap and
+5. **Until every reviewer passes.** Nothing ships with a blocking finding open. A change of the
+   right size passes in one to three rounds, and a review that has gone five without a pass stops:
+   no reviewer is asked again, the findings still open go on the change's issue, and the change is
+   made smaller and reviewed anew. The owner can set another number for the machine with
+   `git config --global baseline.maxRounds <n>`. Each note gets an outcome before the change ships: fixed when that is cheap and
    plainly right, filed as an issue when it is real work, or left with its reason. The notes and
    their outcomes go in the pull request's body, and `baseline approved` refuses while one has
    none. Round 1 shows the reviewers the whole change. A later round shows them only what changed
