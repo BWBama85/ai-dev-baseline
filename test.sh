@@ -1615,14 +1615,14 @@ t "a tracked v3 agents.toml does: exit 1" rc_is 1 ready
 t "naming it, and the way out"          says "$T/ready.out" "FIX project $V3P: baseline v3 is still in it: agents.toml. Do the /adopt steps, which remove it, as their own change landed on the default branch. Then bring this branch up to date with the default branch."
 mkdir "$V3P/.ai-dev-baseline"; echo d > "$V3P/.ai-dev-baseline/decisions.md"; echo p > "$V3P/.ai-dev-baseline/patterns.md"
 git -C "$V3P" add .ai-dev-baseline; ready
-t "its directory is named once"         has "$T/ready.out" "baseline v3 is still in it: agents.toml, .ai-dev-baseline/."
-git -C "$V3P" rm -q -r agents.toml .ai-dev-baseline
+t "its directory is named once"         has "$T/ready.out" "baseline v3 is still in it: .ai-dev-baseline/, agents.toml."
+git -C "$V3P" rm -q -r -f agents.toml .ai-dev-baseline
 t "once /adopt has removed them, work starts: exit 0" ready
 mkdir -p "$V3P/.claude/scripts"; echo gate > "$V3P/.claude/scripts/precommit-gate.sh"; echo gate > "$V3P/.claude/scripts/implement-issue-gate.sh"
 git -C "$V3P" add .claude/scripts
 t "v3's two gate scripts stop it: exit 1" rc_is 1 ready
 t "both named"                          has "$T/ready.out" "baseline v3 is still in it: .claude/scripts/implement-issue-gate.sh, .claude/scripts/precommit-gate.sh."
-git -C "$V3P" rm -q -r .claude/scripts
+git -C "$V3P" rm -q -r -f .claude/scripts; mkdir -p "$V3P/.claude"
 printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":".claude/scripts/precommit-gate.sh"}]}]}}\n' > "$V3P/.claude/settings.json"
 t "a hook nobody tracks that runs one does not: exit 0" ready
 git -C "$V3P" add .claude/settings.json
