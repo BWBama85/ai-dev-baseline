@@ -111,7 +111,8 @@ the project's, not a leftover: keep it. `.claude/settings.json` is the project's
 taking out only the hook entries that call a baseline v3 script, and keep every other hook,
 permission and setting.
 
-One exception: if `.ai-dev-baseline/upstream.toml` says `mode = "pinned"`, the project carries a
+One exception: if a tracked `.ai-dev-baseline/upstream.toml` says `mode = "pinned"` (as the
+index holds it: `git show :.ai-dev-baseline/upstream.toml`), the project carries a
 vendored v3 install with its own uninstaller (`.claude/adb/lib/pinned-install.sh`). That
 uninstaller is the owner's to run, and `baseline ready` refuses work until it has. So look for it
 in step 1, and if it is there, stop before changing anything: tell the owner to run it, and do
