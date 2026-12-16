@@ -31,9 +31,9 @@ Read the `Release:` line of the project's baseline block.
 - **`none`**: this project does not cut releases; a merge is how it ships. Say so and stop.
 - **`see <file>`**: the project has its own procedure, which knows its build, its deploy, what
   its last release was and how to tell that a release worked. Read that file and follow it. From
-  this page keep only step 2's first two points (waiting pull requests, a green default branch)
-  and the rule that whatever it changes in the repository goes through `/peer-review` before it
-  merges. The rest of this page is for `tag`.
+  this page keep only step 2's first two points (waiting pull requests, a green default branch),
+  the rule that whatever it changes in the repository goes through `/peer-review` before it
+  merges, and the end of step 7's report: what comes next. The rest of this page is for `tag`.
 - **`tag`**: a version tag on the default branch is the release. Go on.
 
 ## 2. What is being released
@@ -144,9 +144,9 @@ one, what is in it, the commit it is cut from, what was left out, and anything l
 person, with the exact command.
 
 End it with what comes next, the way `/implement` step 7 ends its report: what `/next`
-recommends, once the release is published, or, where it is not (its pull request waits under
-`Merge: manual`, or a cause went to the owner), after what is waiting and on what. Do not start
-that next piece of work.
+recommends once the release is published, or, where it is not (its pull request waits under
+`Merge: manual`, or a cause went to the owner), what is waiting, on what, and the commands that
+finish it, then `/next`, to be run once they have. Do not start that next piece of work.
 
 A run that was cut short part-way is not picked up by guesswork. Say which of these already
 exist for the version (its pull request, its tag here, its tag on the host, its published

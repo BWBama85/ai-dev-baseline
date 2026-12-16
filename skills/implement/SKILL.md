@@ -265,5 +265,6 @@ project has fallen behind on, and anything left for a person, with the exact com
 End it with what comes next: run `~/.claude/baseline/bin/baseline next` once the work has merged
 and its issues are closed, and give its recommendation, its reason and its command, as `/next`
 reports them. Where the work did not merge (`Merge: manual`, or a cause that went to the owner),
-say first what is waiting and on what, and then what `/next` says comes after it. Do not start
-that next piece of work: the owner runs the command.
+`/next` cannot yet say what follows it: say what is waiting, on what, and the commands that
+finish it, and end with `/next`, to be run once they have. Do not start that next piece of work:
+the owner runs the command.
