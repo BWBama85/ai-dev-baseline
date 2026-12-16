@@ -2362,6 +2362,9 @@ nx '[(i(1) | goal("v1.1.0") | by(3)), (i(2) | goal("v1.2.0")), (i(3) | by(4)), i
 nxt
 t "so does the blocker of a blocker"    says_next "next:      /implement 4"
 t "naming the work it holds up"         says_next "why:       It holds up #1, which would come first."
+nx '[(i(2) | by(3) | by(5) | .closedByPullRequestsReferences.nodes = [{number: 31, state: "OPEN"}]), i(3), (i(5) | .closedByPullRequestsReferences.nodes = [{number: 30, state: "OPEN"}])]'
+nxt
+t "of two blockers of the same work, the one started comes first" says_next "next:      /implement 5"
 
 nx '[(i(10) | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), i(11), (i(12) | unmarked)]'
 nxt
@@ -2392,6 +2395,8 @@ release_stubs() { echo '[{"name": "v1.0.0"}, {"name": "v1.1.0-rc.1"}, {"name": "
 nx '[(i(5) | goal("v1.2.0"))]' "v1.0.0 v1.1.0 v1.2.0"; release_stubs
 nxt
 t "a goal with no open issue, and changes since the last release, is a release" says_next "next:      /release v1.1.0"
+mkdir -p "$NX/src"; ( cd "$NX/src" && PATH="$BIN:$SYS" "$BASELINE" next ) > "$T/next.sub" 2>&1
+t "the same answer from a subdirectory of the project" cmp -s "$T/next.out" "$T/next.sub"
 t "naming the goal, which is not the released one" says_next "why:       The current release goal, v1.1.0, has no open issue, and 3 commit(s) have merged since v1.0.0."
 t "what merged is counted from the last full release" has "$STUB/gh.calls" "compare/v1.0.0...main"
 t "the next goal's work is ready after it" says_next "ready:     /implement 5  issue 5"

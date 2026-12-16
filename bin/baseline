@@ -1731,9 +1731,9 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
     | $w + [$w[] as $v | behind($v; $seen + [$w[].n])[]];
   ($work | map(. as $u | behind($u; [$u.n]) as $w
     | ([$u.key] + [$w[].key] | min) as $k
-    | . + {key: $k, for: (if $k == $u.key then null else [$w[] | select(.key == $k) | .n][0] end),
+    | . + {key: $k, own: $u.key, for: (if $k == $u.key then null else [$w[] | select(.key == $k) | .n][0] end),
            action: (if .blockers != [] then "blocked" elif .marked | not then "plan" else "implement" end)})) as $work
-| ($work | map(select(.action != "blocked")) | sort_by(.key)) as $ready
+| ($work | map(select(.action != "blocked")) | sort_by(.key, .own)) as $ready
 | ($goals[0]) as $g
 | ($release != "none" and $release != "" and $g != null and $ahead > 0
    and ([$open[] | select(.milestone.title == $g)] | length) == 0
@@ -1768,7 +1768,7 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
 cmd_next() {
   local pages release last="" ahead=0 branches default merged=""
   [ $# -eq 0 ] || die "next: unknown argument '$1'"
-  git rev-parse --git-dir > /dev/null 2>&1 || die "next: this directory is not a git repository"
+  cd "$(git rev-parse --show-toplevel 2>/dev/null)" 2>/dev/null || die "next: this directory is not in a git work tree"
   case "$(git config --get remote.origin.url 2>/dev/null)" in
     *github.com*) ;;
     *) printf 'next:      unknown\nwhy:       There is no tracker here to read: the project has no GitHub remote. The plan file /plan wrote is the list of work.\n'
