@@ -2397,6 +2397,7 @@ nxt
 t "a goal with no open issue, and changes since the last release, is a release" says_next "next:      /release v1.1.0"
 mkdir -p "$NX/src"; ( cd "$NX/src" && PATH="$BIN:$SYS" "$BASELINE" next ) > "$T/next.sub" 2>&1
 t "the same answer from a subdirectory of the project" cmp -s "$T/next.out" "$T/next.sub"
+t "and outside a git work tree, no answer: exit 3" rc_is 3 sh -c 'cd "$1" && PATH="$2:$3" "$4" next' _ "$T/elsewhere" "$BIN" "$SYS" "$BASELINE"
 t "naming the goal, which is not the released one" says_next "why:       The current release goal, v1.1.0, has no open issue, and 3 commit(s) have merged since v1.0.0."
 t "what merged is counted from the last full release" has "$STUB/gh.calls" "compare/v1.0.0...main"
 t "the next goal's work is ready after it" says_next "ready:     /implement 5  issue 5"
@@ -2421,6 +2422,10 @@ t "it waits on that layer"              says_next "blocked:   #10 issue 10  (by 
 t "whichever repository the split layer's own layers are in" says_next "blocked:   #40 issue 40  (by #41, split into layers of its own)"
 t "a split layer whose layers are closed is ready to close" says_next "close:     #12 issue 12  (every sub-issue is closed)"
 t "and a layer's sub-issue elsewhere is named" says_next "elsewhere: example/other#3, a sub-issue of #41 in another repository, is left out"
+nx '[(i(6) | .parent = {number: 2, state: "OPEN", repository: {nameWithOwner: "example/other"}}), i(7)]'
+nxt
+t "an issue that is a layer of a stack elsewhere is not offered here" says_next "next:      /implement 7"
+t "and is named"                        says_next "elsewhere: #6, a layer of example/other#2 in another repository, is left out"
 
 NEXT_SKILL="$SRC/skills/next/SKILL.md"
 t "/next asks the one command"           says "$NEXT_SKILL" 'The answer comes from the tracker, read by one command, so that two sessions give the same one.'

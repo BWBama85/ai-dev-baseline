@@ -1670,6 +1670,7 @@ NEXT_QUERY='query($owner: String!, $name: String!, $endCursor: String) {
         number title createdAt
         labels(first: 50) { nodes { name } }
         milestone { title }
+        parent { number state repository { nameWithOwner } }
         blockedBy(first: 50) { nodes { number state repository { nameWithOwner } } }
         closedByPullRequestsReferences(first: 10, includeClosedPrs: true) { nodes { number state } }
         subIssues(first: 100) { nodes { number state repository { nameWithOwner }
@@ -1701,7 +1702,9 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
   def waits_on($members): [.blockedBy.nodes[]? | select(.state == "OPEN")
       | select(.repository.nameWithOwner != $me or (.number as $b | $members | index($b) | not))
       | {n: .number, ref: ref, here: (.repository.nameWithOwner == $me)}];
-  ([$open[].subIssues.nodes[] | select(.repository.nameWithOwner == $me) | .number]) as $layers
+  # A layer is built with its stack: one of a stack in another repository is left to that one.
+  ([$open[].subIssues.nodes[] | select(.repository.nameWithOwner == $me) | .number]
+   + [$open[] | select(.parent.state == "OPEN" and .parent.repository.nameWithOwner != $me) | .number]) as $layers
 | [$open[] | select(.number as $n | $layers | index($n) | not)
    | [.subIssues.nodes[] | select(.repository.nameWithOwner == $me)] as $subs
    | {n: .number, title, created: .createdAt, ms: .milestone.title}
@@ -1761,14 +1764,16 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
   ($work[] | select(.action == "blocked") | "blocked:   #\(.n) \(.title)  (by \([.blockers[].ref] | join(", ")))"),
   ($open[] | select(any(.subIssues.nodes[]; .repository.nameWithOwner != $me)) | "elsewhere: \([.subIssues.nodes[]
     | select(.repository.nameWithOwner != $me) | ref] | join(", ")), a sub-issue of #\(.number) in another repository, is left out"),
+  ($open[] | select(.parent.state == "OPEN" and .parent.repository.nameWithOwner != $me)
+    | "elsewhere: #\(.number), a layer of \(.parent | ref) in another repository, is left out"),
   ($open[] | select(.subIssues.nodes != [] and all(.subIssues.nodes[]; .state != "OPEN"))
     | "close:     #\(.number) \(.title)  (every sub-issue is closed)")'
 
 # What to work on next here, read from the tracker and changed nowhere.
 cmd_next() {
-  local pages release last="" ahead=0 branches default merged=""
+  local pages release last="" ahead=0 branches default merged="" top
   [ $# -eq 0 ] || die "next: unknown argument '$1'"
-  cd "$(git rev-parse --show-toplevel 2>/dev/null)" 2>/dev/null || die "next: this directory is not in a git work tree"
+  top=$(git rev-parse --show-toplevel 2>/dev/null) && cd "$top" || die "next: this directory is not in a git work tree"
   case "$(git config --get remote.origin.url 2>/dev/null)" in
     *github.com*) ;;
     *) printf 'next:      unknown\nwhy:       There is no tracker here to read: the project has no GitHub remote. The plan file /plan wrote is the list of work.\n'
