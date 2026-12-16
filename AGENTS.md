@@ -64,6 +64,7 @@ An issue titled `lesson: ...` is a lesson some project found that holds everywhe
 - Merge: auto
 - PR review: codex
 - Release: tag
+- Issues: planned
 
 ### Lessons
 

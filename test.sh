@@ -435,7 +435,7 @@ project() { # project <dir> [<the Reviewers line an earlier release wrote>]
   mkdir -p "$1"
   git -C "$1" init -q -b main
   echo one > "$1/app.txt"
-  printf '# Project\n\n<!-- baseline:start -->\n## Baseline\n\n- Check: `true`\n%s- Versions: latest stable\n- Merge: auto\n- PR review: none\n- Release: none\n\n### Lessons\n\n- Project-lesson-marker: count from one.\n<!-- baseline:end -->\n' "${2:+- Reviewers: $2
+  printf '# Project\n\n<!-- baseline:start -->\n## Baseline\n\n- Check: `true`\n%s- Versions: latest stable\n- Merge: auto\n- PR review: none\n- Release: none\n- Issues: none\n\n### Lessons\n\n- Project-lesson-marker: count from one.\n<!-- baseline:end -->\n' "${2:+- Reviewers: $2
 }" > "$1/AGENTS.md"
   echo '@AGENTS.md' > "$1/CLAUDE.md"
   git -C "$1" add -A
@@ -1615,7 +1615,17 @@ t "and is told too that its Reviewers line is no longer read" has "$T/ready.out"
 TPL="$T/tpl"; project "$TPL"
 { echo '# Project'; sed -n '/^<!-- baseline:start -->$/,/^<!-- baseline:end -->$/p' "$SRC/skills/adopt/SKILL.md"; } > "$TPL/AGENTS.md"
 PROJ=$TPL; ready
-t "the block /adopt writes is set up as this release expects" has "$T/ready.out" "tpl: set up"
+t "the block /adopt writes first lacks only its Issues line" has "$T/ready.out" "tpl: NOT SET UP as this release expects (its block has no line for: Issues)."
+sed -i.bak 's/^- Release: none$/&\
+- Issues: planned/' "$TPL/AGENTS.md"; rm -f "$TPL/AGENTS.md.bak"; ready
+t "and with the line its step 6 adds, it is set up as this release expects" has "$T/ready.out" "tpl: set up"
+ADOPT_SKILL="$SRC/skills/adopt/SKILL.md"
+t "/adopt writes the Issues line now only where there is no tracker" says "$ADOPT_SKILL" "A project with no tracker (no remote, or a host without issues) has none to plan: add \`- Issues: none\` after the \`Release\` line here, and leave step 6 out."
+t "and plans the existing issues once the adoption has landed" says "$ADOPT_SKILL" "Once the adoption has landed on the default branch, or at once on a refresh that changed nothing, follow \`/plan\` step 5 for the project's existing issues (read \`~/.claude/skills/plan/SKILL.md\` if it is not loaded)."
+t "then lands the Issues line as a second change" says "$ADOPT_SKILL" "Then, where the block has no \`Issues\` line yet, add \`- Issues: planned\` after its \`Release\` line, and land that as a second change, as step 5 lands the first."
+t "or leaves the step to the next refresh while the owner merges" says "$ADOPT_SKILL" "Where the adoption waits for the owner to merge it (\`Merge: manual\`), stop before this step: \`baseline ready\` then reports the missing line, and the \`/adopt\` refresh it asks for does this step."
+t "and reports every issue with its outcome" says "$ADOPT_SKILL" "What was added, what was removed, anything left for a person, and \`/plan\`'s report: every issue and its outcome."
+t "/implement waits for the whole adoption, its issues planned" says "$SRC/skills/implement/SKILL.md" "see it landed on the default branch (its steps 5 and 6) before you branch for this task."
 t "and holds no Reviewers line"         not has "$T/ready.out" "no longer read"
 t "/adopt is told to remove one on a refresh" sh -c 'grep -q "may hold a .Reviewers:. line" "$1" && grep -q "Remove the line on a refresh" "$1"' _ "$SRC/skills/adopt/SKILL.md"
 t "/implement takes --reviewers, in a header that is one quoted string" grep -qxF 'argument-hint: "<issue number(s) | what to do> [--reviewers <names>]"' "$SRC/skills/implement/SKILL.md"
@@ -2193,6 +2203,9 @@ t "a block that lacks a line this release writes needs a refresh" has "$T/ready.
 grep -v '^- Release:' "$PRP/AGENTS.md" > "$PRP/AGENTS.md.new" && mv "$PRP/AGENTS.md.new" "$PRP/AGENTS.md"
 ( cd "$PRP" && PATH="$BIN:$SYS" "$BASELINE" ready ) > "$T/ready.out" 2>&1
 t "the Release line among them"         has "$T/ready.out" "its block has no line for: Merge, Release"
+grep -v '^- Issues:' "$PRP/AGENTS.md" > "$PRP/AGENTS.md.new" && mv "$PRP/AGENTS.md.new" "$PRP/AGENTS.md"
+( cd "$PRP" && PATH="$BIN:$SYS" "$BASELINE" ready ) > "$T/ready.out" 2>&1
+t "and the Issues line, which says /plan has been through the issues" has "$T/ready.out" "its block has no line for: Merge, Release, Issues"
 
 # --- a stack of pull requests -----------------------------------------------------------------
 
