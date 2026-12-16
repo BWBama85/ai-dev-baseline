@@ -153,6 +153,9 @@ That block, plus an `@AGENTS.md` line in `CLAUDE.md` and a `linguist-generated` 
 file, state directory, per-project hook or CI is added, so adopting cannot break a project, and
 removing the block, and any `linguist-generated` lines it added to `.gitattributes`, undoes it.
 What `/plan` then does in the project's tracker, below, stays there.
+A project with a command that runs only the tests of what changed can add
+`- Check changed: <command>` after `Check`: a fix made during a review then runs that, and the
+full check runs before the first round and on the commit that ships.
 
 Once the adoption has merged, `/adopt` runs `/plan` over the project's open issues, so that each is sized
 for a stacked pull request before anything builds it, and then adds the `Issues: planned` line

@@ -147,7 +147,12 @@ has come back `UPHELD` (below). For each blocking finding:
   and says what not to flag here. Reviewers are shown the lessons in every review.
 
 Before the next round, read each fix against the project's lessons, and run the tests of what
-it touched. Then run the project's check if you changed anything, commit, and run step 2 again.
+it touched, and the project's lint where it has one. Where the project's baseline block has a
+`Check changed:` line, that command is how: run it with the commit the review compares against
+(the merge-base with the default branch, or the layer below) as its last argument. Otherwise pick
+the tests that cover the files you changed. The full check does not run between rounds: it runs
+before the first round and on the commit that ships (`/implement` step 4). Then commit, and run
+step 2 again.
 Every finding you did not dispute is presented to the reviewers as fixed, and they check that it
 is. A check or a lesson goes in the commit that fixes its finding, so that it is in the tree
 before the round that passes and the reviewers have seen it.

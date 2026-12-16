@@ -17,7 +17,10 @@ spelling (Pi's is `/skill:implement`), use that spelling in anything you tell th
 3. **Prove it works.** Run the project's check: the `Check:` line in its baseline block, or its
    evident test command. Where nothing automated exists (a server change, a config file, a one-off
    script), verify the real effect and say how. Run targeted tests while you iterate and the full
-   check once before review. Do not start long or CPU-heavy runs the task does not need.
+   check once before review. A fix made during a review runs only the tests of what it touched
+   and the project's lint: the full check runs again on the commit that ships, not after each
+   round (`/implement` step 4 says how). Do not start long or CPU-heavy runs the task does not
+   need.
 4. **The reviewers decide.** You are the author. Codex is the quality gate: a change in
    behaviour is done when it passes, through `/peer-review` (`/implement` includes it). Two
    things can name other reviewers, beside Codex or in its place, and nothing else can: the
