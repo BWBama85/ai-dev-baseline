@@ -879,6 +879,10 @@ fresh; used; echo "this is not json" > "$STUB/codex.reply"
 BASELINE_REVIEW_ATTEMPTS=2 t "a reviewer that cannot answer: exit 2" rc_is 2 review --task "$T/task"
 t "is recorded too, with no verdict and the tokens of every attempt" last_of codex '.verdict == null and .findings == null and .attempts == 2 and .tokens == 1400'
 t "and the round still ends with the totals" lastline "== used by this review so far: 1 round, 1740 tokens"
+t "codex's events are in its log as well" has "$PROJ/.git/baseline-review/r1/codex/log" '"type":"turn.completed"'
+fresh; used; echo 1 > "$STUB/agy.rc"
+BASELINE_REVIEW_ATTEMPTS=1 t "a reviewer CLI that fails after reporting its tokens: exit 2" rc_is 2 review --task "$T/task"
+t "has those tokens recorded"           last_of gemini '.verdict == null and .tokens == 340'
 chmod 000 "$USAGE"
 fresh; review --task "$T/task"
 t "a record that cannot be written does not stop the review" has "$T/review.out" "== result: PASS"
@@ -1228,7 +1232,7 @@ rm -f "$STUB/codex.prompt"
 t "the next call asks no reviewer: exit 4" rc_is 4 review
 t "nobody was asked"                    not test -e "$STUB/codex.prompt"
 t "it says the review stopped"          has "$T/review.out" "== result: STOPPED"
-t "what the review cost"                grep -qx "What it cost: 5 rounds and 0 tokens, as the reviewers' CLIs reported them, on a change of [0-9]* changed lines." "$T/review.out"
+t "what the review cost"                grep -qx "What it cost: 5 rounds, on a change of [0-9]* changed lines." "$T/review.out"
 t "where the findings kept landing"     has "$T/review.out" "  5  app.txt"
 t "the blocking findings still open"    has "$T/review.out" "  R5-codex-1  app.txt:2  still counts wrong"
 t "and what to do next"                 has "$T/review.out" "Next: split the change with /plan, or remove the part the findings keep landing on."

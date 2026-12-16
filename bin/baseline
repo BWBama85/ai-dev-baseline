@@ -691,16 +691,10 @@ max_rounds() {
 unpassed() { jq -r '.n // 0' "$A.rounds" 2>/dev/null || echo 0; }
 
 # Count round $round of session $S, which has just been recorded, on the branch's record: the round,
-# the tokens its reviewers reported, the files its findings landed on, the size of the change, and
-# the blocking findings now open.
+# the files its findings landed on, the size of the change, and the blocking findings now open.
 count_round() {
-  local r k=0 a s t
-  for r in $names; do
-    t=""; read -r a s t < "$R/$r/usage" 2>/dev/null
-    [ -z "$t" ] || k=$((k + t))
-  done
-  { cat "$A.rounds" 2>/dev/null || echo '{}'; } | jq --slurpfile l "$S/ledger.json" --argjson round "$round" --argjson size "$size" --argjson k "$k" '
-    .n = ((.n // 0) + 1) | .size = $size | .tokens = ((.tokens // 0) + $k)
+  { cat "$A.rounds" 2>/dev/null || echo '{}'; } | jq --slurpfile l "$S/ledger.json" --argjson round "$round" --argjson size "$size" '
+    .n = ((.n // 0) + 1) | .size = $size
     | .files = reduce ($l[0][] | select(.round == $round) | .file) as $f (.files // {}; .[$f] += 1)
     | .open = [$l[0][] | select(.status == "open" or .status == "upheld") | {id, file, line, problem, fix}]' \
     > "$A.rounds.next" && mv "$A.rounds.next" "$A.rounds"
@@ -783,7 +777,7 @@ past_rounds() {
 stop_review() {
   local n stop k body
   stop=$(jq -c --arg branch "$branch" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
-    {branch: $branch, rounds: .n, size: .size, tokens: (.tokens // 0), at: $at, open: (.open // []),
+    {branch: $branch, rounds: .n, size: .size, at: $at, open: (.open // []),
      files: (.files // {} | to_entries | sort_by(-.value) | .[0:5] | map({file: .key, n: .value}))}' "$A.rounds") ||
     die "the record of this branch's rounds, $A.rounds, cannot be read, so the review cannot be stopped cleanly"
   { cat "$A.stopped" 2>/dev/null || echo '[]'; } | jq --argjson s "$stop" '. + [$s]' > "$A.stopped.next" &&
@@ -804,8 +798,7 @@ stop_review() {
   n=$(printf '%s' "$stop" | jq -r '.rounds')
   printf 'baseline review: stopped. This review has gone %s rounds without a pass, and a review stops at %s.\n' "$n" "$LIMIT"
   printf 'No reviewer was asked. The change does not pass: nothing on %s is approved.\n\n' "$branch"
-  printf 'What it cost: %s rounds and %s tokens, as the reviewers'"'"' CLIs reported them, on a change of %s changed lines.\n' \
-    "$n" "$(printf '%s' "$stop" | jq -r '.tokens')" "$(printf '%s' "$stop" | jq -r '.size // "an unrecorded number of"')"
+  printf 'What it cost: %s rounds, on a change of %s changed lines.\n' "$n" "$(printf '%s' "$stop" | jq -r '.size // "an unrecorded number of"')"
   printf 'The findings kept landing on:\n'
   printf '%s' "$stop" | jq -r '.files[] | "  \(.n)  \(.file)"'
   printf '%s' "$stop" | jq -r '.open | if length == 0 then empty else "Still open, and kept for the review that replaces this one:",
@@ -1205,7 +1198,7 @@ cmd_review() {
   record_round || printf 'What this round used could not be recorded in %s.\n' "$(usage_file)"
   if [ -n "$bad" ]; then
     for r in $bad; do printf '\n== %s could not answer, after every attempt: %s\n   log: %s\n' "$r" "$(cat "$R/$r.why")" "$R/$r/log"; done
-    printf '\n== result: FAIL. A reviewer could not answer, so nothing was recorded.\n'
+    printf '\n== result: FAIL. A reviewer could not answer, so the round does not count and none of its findings was recorded.\n'
     # The diagnosis is of this review's reviewers, wherever they came from and whatever the
     # project's setting says by now.
     printf "   Fix the cause (%s doctor --probe --reviewers '%s' names it), then run the same command again, without --restart if it had it.\n" "$SELF" "$(printf '%s' "$names" | tr ' ' ',')"

@@ -33,6 +33,8 @@ shift 5
     --ignore-rules --disable apps --disable plugins "$@" --json --cd "$view" \
     --output-schema "$schema" --output-last-message "$reply" - < "$prompt" > "$reply.events"
   rc=$?
+  # The events go to this reviewer's log as well, where its failures are looked for.
+  cat "$reply.events" 2>/dev/null
   jq -R -n '[inputs | fromjson? | select(type == "object" and .type == "turn.completed") | .usage
              | (.input_tokens // 0) - (.cached_input_tokens // 0) + (.output_tokens // 0)]
             | if length == 0 then empty else add end' "$reply.events" > "$reply.tokens" 2>/dev/null

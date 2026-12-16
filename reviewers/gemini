@@ -12,9 +12,11 @@ cd "$4" || exit 1
 if [ "$(wc -c < "$1")" -le 100000 ]; then arg=$(cat "$1")
 else arg="Your instructions and the change to review are in the file $1. Read all of it, to the last line, then do what it says."; fi
 agy --settings '{"permissions":{"deny":["command(*)","write_file(*)","mcp(*)"]}}' --add-dir "$dir" \
-    --output-format json --json-schema "$2" -p "$arg" > "$dir/envelope.json" || exit $?
-# The envelope counts the run's tokens: input not read from its cache, and output.
+    --output-format json --json-schema "$2" -p "$arg" > "$dir/envelope.json"
+rc=$?
+# The envelope counts the run's tokens, a failed run's too: input not read from its cache, and output.
 jq -r '.usage.total_tokens // empty' "$dir/envelope.json" > "$3.tokens" 2>/dev/null
+[ "$rc" -eq 0 ] || exit "$rc"
 if ! jq -e '.status == "SUCCESS" and (.structured_output | type) == "object"' "$dir/envelope.json" > /dev/null; then
   echo "agy did not return a structured reply: $(jq -r '"status \(.status), \(.error)"' "$dir/envelope.json" 2>/dev/null | cut -c 1-300)" >&2
   exit 1
