@@ -37,6 +37,11 @@
 #       and only a pass or a stop does. A round a reviewer could not answer does not count. Only
 #       the owner sets another number, for the machine:
 #       `git config --global baseline.maxRounds 7`.
+#       Every reviewer asked in a round adds one line to this machine's record of what reviews used,
+#       .git/baseline-usage.jsonl in the install: the time, the project, the branch, the round, the
+#       prompt's size, the tokens its CLI reported, how long it took, its verdict, the number of
+#       findings and the attempts. It holds no code and no finding text. A round ends with what the
+#       review has used so far.
 #       Exit 0 PASS · 1 FAIL, findings to fix · 2 FAIL, a reviewer could not answer · 3 usage or refused
 #       · 4 STOPPED, too many rounds without a pass.
 #       On a layer of a stack of pull requests (gh stack) the base is the layer below.
@@ -303,17 +308,23 @@ reply_problem() {
 # Ask reviewer $1 until its reply can be used, three attempts at most (BASELINE_REVIEW_ATTEMPTS).
 # $2 is the prompt, $3 a directory of its own that no other reviewer is shown, $4 the ids it must
 # rule on. It is pointed at the directory $VIEW. The reply lands in $3/reply.json. When every
-# attempt fails, the reason lands in $3/failed.
+# attempt fails, the reason lands in $3/failed. What it took lands in $3/usage after every attempt:
+# "<attempts> <seconds> <tokens>", the tokens summed over the attempts whose CLI reported them,
+# and left out where none did.
 ask() {
-  local name=$1 dir=$3 must=$4 try=1 rc why
+  local name=$1 dir=$3 must=$4 try=1 rc why t0 tokens="" n
   local prompt="$dir/prompt.md" reply="$dir/reply.json" log="$dir/log"
   mkdir -p "$dir" || return 1
   printf 'no attempt finished\n' > "$dir/failed"
   cp "$2" "$prompt" || return 1
+  t0=$(date +%s)
   while :; do
-    : > "$reply"
+    : > "$reply"; rm -f "$reply.tokens"
     rc=0
     bounded "$log" "$ROOT/reviewers/$name" "$prompt" "$SCHEMA" "$reply" "$VIEW" || rc=$?
+    n=$(cat "$reply.tokens" 2>/dev/null) || n=""
+    case "$n" in ''|*[!0-9]*) ;; *) [ "${#n}" -gt 15 ] || tokens=$(( ${tokens:-0} + 10#$n )) ;; esac
+    printf '%s %s %s\n' "$try" "$(( $(date +%s) - t0 ))" "$tokens" > "$dir/usage"
     if [ "$rc" -eq 143 ] || [ "$rc" -eq 137 ]; then why="it did not answer within ${TIMEOUT}s"
     elif [ "$rc" -eq 127 ]; then why="its CLI is not installed (run: $SELF doctor)"
     elif [ "$rc" -ne 0 ]; then why="its command exited $rc (its own output is in the log)"
@@ -689,6 +700,54 @@ count_round() {
     > "$A.rounds.next" && mv "$A.rounds.next" "$A.rounds"
 }
 
+# The machine's record of what reviews used, in the install's git directory: outside every project,
+# kept across updates, and readable only by the owner. One JSON object a line, one line for each
+# reviewer asked in a round. It holds no code and no finding text.
+usage_file() { gitpath "$ROOT" baseline-usage.jsonl; }
+
+# Add a line for each reviewer of round $round to the record: what it was sent and what it took,
+# from $R/<reviewer>/usage. One named in $bad could not answer, so it has no verdict.
+record_round() {
+  local f r a s k vf project at bytes lines=""
+  f=$(usage_file) || return 1
+  project=$(cd "$(git rev-parse --git-common-dir)" && pwd -P) || return 1
+  case "$project" in */.git) project=${project%/.git} ;; esac
+  at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  bytes=$(wc -c < "$R/prompt.md" | tr -d ' ') || return 1
+  for r in $names; do
+    a="" s="" k=""
+    read -r a s k < "$R/$r/usage" 2>/dev/null
+    vf='{"verdict":null,"findings":null}'
+    case " $bad " in
+      *" $r "*) ;;
+      *) vf=$(jq -c '{verdict: .verdict, findings: (.findings | length)}' "$R/$r/reply.json") || return 1 ;;
+    esac
+    lines="$lines$(jq -nc --arg at "$at" --arg project "$project" --arg branch "$branch" --arg review "$rid" \
+      --argjson round "$round" --arg reviewer "$r" --argjson bytes "$bytes" --arg tokens "$k" --arg seconds "$s" \
+      --arg attempts "$a" --argjson vf "$vf" '
+      {at: $at, project: $project, branch: $branch, review: $review, round: $round, reviewer: $reviewer,
+       prompt_bytes: $bytes, tokens: ($tokens | tonumber? // null), seconds: ($seconds | tonumber? // null),
+       verdict: $vf.verdict, findings: $vf.findings, attempts: ($attempts | tonumber? // null)}')" || return 1
+    lines="$lines
+"
+  done
+  printf '%s' "$lines" >> "$f"
+}
+
+# The last lines of a round: what review $rid has used so far, read back from the record.
+review_totals() {
+  local f
+  f=$(usage_file) && [ -f "$f" ] || return 0
+  jq -R -n -r --arg id "$rid" '[inputs | fromjson? | select(type == "object" and .review == $id)] as $l
+    | if ($l | length) == 0 then empty else
+        ([$l[].round] | unique | length) as $rounds
+        | ([$l[].tokens | numbers] | add // 0) as $tokens
+        | ([$l[] | select(.tokens == null) | .reviewer] | unique) as $none
+        | "\n== used by this review so far: \($rounds) round\(if $rounds == 1 then "" else "s" end), \($tokens) tokens"
+          + (if ($none | length) == 0 then "" else " (no count reported by: \($none | join(", ")))" end)
+      end' "$f" 2>/dev/null
+}
+
 # The branch's generation ($A.gen): an id written anew at every pass and every stop of the branch,
 # in whichever worktree. A session keeps the one it was made in, and carries on only while it holds.
 new_gen() { printf '%s-%s-%s\n' "$(date +%s)" "$$" "$RANDOM" > "$A.gen"; }
@@ -739,7 +798,7 @@ stop_review() {
   n=$(printf '%s' "$stop" | jq -r '.rounds')
   printf 'baseline review: stopped. This review has gone %s rounds without a pass, and a review stops at %s.\n' "$n" "$LIMIT"
   printf 'No reviewer was asked. The change does not pass: nothing on %s is approved.\n\n' "$branch"
-  printf 'What it cost: %s rounds, on a change of %s changed lines. Tokens are not recorded.\n' "$n" "$(printf '%s' "$stop" | jq -r '.size // "an unrecorded number of"')"
+  printf 'What it cost: %s rounds, on a change of %s changed lines.\n' "$n" "$(printf '%s' "$stop" | jq -r '.size // "an unrecorded number of"')"
   printf 'The findings kept landing on:\n'
   printf '%s' "$stop" | jq -r '.files[] | "  \(.n)  \(.file)"'
   printf '%s' "$stop" | jq -r '.open | if length == 0 then empty else "Still open, and kept for the review that replaces this one:",
@@ -758,7 +817,7 @@ stop_review() {
 }
 
 cmd_review() {
-  local base="" parent="" task="" disputes="" reviewers="" restart=0 large=0 size retask=0 passed="" pbase pparent ppass given followup="" OLD OLDD GD ORDER ATTRS S R A round names r cand snap prev now must voters branch d bad tofix left_out pid mark why LIMIT stopped named rset=0
+  local base="" parent="" task="" disputes="" reviewers="" restart=0 large=0 size retask=0 passed="" pbase pparent ppass given followup="" OLD OLDD GD ORDER ATTRS S R A round names r cand snap prev now must voters branch d bad tofix left_out pid mark why LIMIT stopped named rset=0 rid
   while [ $# -gt 0 ]; do
     case "$1" in
       --base)     [ $# -ge 2 ] || die "--base needs a ref";      base=$2;     shift 2 ;;
@@ -1112,6 +1171,9 @@ cmd_review() {
   # From here the reviewers are looking at this branch again, which supersedes an earlier pass
   # of it, whatever becomes of this round.
   rm -f "$A"
+  # The review's id, which every line of the record carries. A review that carries on a pass keeps it.
+  [ -s "$S/id" ] || printf '%s-%s-%s\n' "$(date +%s)" "$$" "$RANDOM" > "$S/id" || die "could not write $S/id"
+  rid=$(cat "$S/id")
   : > "$S/sent"; rm -f "$S/carried"
   for r in $names; do ask "$r" "$R/prompt.md" "$W/$r" "$must" & done
   wait
@@ -1133,13 +1195,15 @@ cmd_review() {
     else why=$(reply_problem "$R/$r/reply.json" "$must"); fi
     [ -z "$why" ] || { printf '%s\n' "$why" > "$R/$r.why"; bad="$bad $r"; }
   done
+  record_round || printf 'What this round used could not be recorded in %s.\n' "$(usage_file)"
   if [ -n "$bad" ]; then
     for r in $bad; do printf '\n== %s could not answer, after every attempt: %s\n   log: %s\n' "$r" "$(cat "$R/$r.why")" "$R/$r/log"; done
-    printf '\n== result: FAIL. A reviewer could not answer, so nothing was recorded.\n'
+    printf '\n== result: FAIL. A reviewer could not answer, so the round does not count and none of its findings was recorded.\n'
     # The diagnosis is of this review's reviewers, wherever they came from and whatever the
     # project's setting says by now.
     printf "   Fix the cause (%s doctor --probe --reviewers '%s' names it), then run the same command again, without --restart if it had it.\n" "$SELF" "$(printf '%s' "$names" | tr ' ' ',')"
     printf '   That asks the same reviewers. To have others review, start over: --restart --task <file>, with --reviewers or after changing the setting.\n'
+    review_totals
     return 2
   fi
 
@@ -1213,12 +1277,14 @@ cmd_review() {
     past_rounds
     printf '\n== result: FAIL\n   to fix: %s\n' "$tofix"
     printf '   Fix each one, or dispute one with a line "ID: reason" in a file passed as --disputes. Then run %s review again.\n' "$SELF"
+    review_totals
     return 1
   fi
   now=$(snapshot) || now=""
   if [ -z "$now" ] || [ "$(git rev-parse "$snap^{tree}")" != "$(git rev-parse "$now^{tree}")" ]; then
     past_rounds
     printf '\n== result: FAIL. The files changed while the reviewers were reading them.\n   Run %s review again; the next round covers what changed.\n' "$SELF"
+    review_totals
     return 1
   fi
   # PASS is for one tree, and is announced only once that is on record. `baseline approved`
@@ -1229,6 +1295,7 @@ cmd_review() {
     printf '%s-%s-%s\n' "$(date +%s)" "$$" "$RANDOM" > "$S/pass" && rm -rf "$S.last" && mv "$S" "$S.last" &&
     mkdir -p "$(dirname "$A")" && printf '%s\n%s\n%s\n%s\n' "$(cat "$S.last/tree")" "$base" "$parent" "$(cat "$S.last/pass")" > "$A" || {
     printf '\n== result: FAIL. Every reviewer passed, but the result could not be saved in %s.\n   Free the space or fix the permissions, then run %s review again.\n' "$S" "$SELF"
+    review_totals
     return 1
   }
   [ -z "$mark" ] || rm -f "$mark"
@@ -1242,6 +1309,7 @@ cmd_review() {
   [ ! -e "$A.notes" ] || jq -r '[.notes[] | select(.outcome == null)] | if length == 0 then empty else
       "\n== notes on this branch with no outcome yet: give each one before it ships (/peer-review step 4)",
       (.[] | "   \(.id)  \(.file):\(.line)  \(.problem)") end' "$A.notes"
+  review_totals
   return 0
 }
 
