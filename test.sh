@@ -1745,6 +1745,12 @@ t "the fix is read against the lessons and its tests run" says "$PR_SKILL" 'Befo
 t "a check or a lesson is in the tree before the round that passes" says "$PR_SKILL" 'A check or a lesson goes in the commit that fixes its finding, so that it is in the tree before the round that passes and the reviewers have seen it.'
 t "/implement keeps done to what the issue says" says "$SRC/skills/implement/SKILL.md" 'Write one task file per layer (`mktemp`): the issue'"'"'s text; what "done" means, as the issue says it and no wider, since the reviewers weigh findings against it; and, under a heading `Assumptions`, every choice the issue left open and how you settled it.'
 
+# /implement builds only what /plan has marked, and says what it planned on the way.
+IMPL_SKILL="$SRC/skills/implement/SKILL.md"
+t "/implement builds only a planned issue" says "$IMPL_SKILL" "Every issue whose change you would build, each sub-issue of a parent and each of several numbers included, carries \`/plan\`'s mark: the label \`planned\` (\`gh issue view <n> --json labels --jq '.labels[].name'\`), or on a host without labels the last line \`Planned by /plan.\`"
+t "an unmarked one is planned first, and what comes out is built" says "$IMPL_SKILL" "One that does not is planned first: follow \`/plan\` for that issue, which sizes it as its step 5 says, and build what comes out of it in its place: the issue itself once it carries the mark, the layers it was split into, or the issues it names for its parts, one that was open already included, each of which carries the mark or is planned first."
+t "one /plan closed or left unmarked is not built" says "$IMPL_SKILL" "One that \`/plan\` closed, or left unmarked as not work to build, is not built: say so."
+t "the report says which issues were planned on the way" says "$IMPL_SKILL" "What changed, layer by layer, how it was verified, the review results, which issues you planned on the way and what came of each, what was merged, which issues were closed, anything the project has fallen behind on, and anything left for a person, with the exact command."
 # /plan marks what it sizes and puts it in a release goal, and goes through existing issues.
 PLAN_SKILL="$SRC/skills/plan/SKILL.md"
 t "/plan marks every issue it files or sizes" says "$PLAN_SKILL" 'Every issue this skill files or sizes, a parent included, gets two things:'
