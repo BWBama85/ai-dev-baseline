@@ -42,7 +42,7 @@ shift 5
   # A used-up limit ends the run with a failed turn or an error event, whose message is the one
   # Codex writes for that error ("You've hit your usage limit ... Try again at ...").
   jq -R -n -r '[inputs | fromjson? | select(type == "object" and (.type == "turn.failed" or .type == "error"))
-                | (.error.message // .message) | strings | select(test("hit your usage limit"; "i"))] | first // empty' \
+                | (.error.message // .message) | strings | select(test("^You[\u2019'"'"']ve hit your usage limit"))] | first // empty' \
     "$reply.events" > "$reply.quota" 2>/dev/null
   exit "$rc"
 }

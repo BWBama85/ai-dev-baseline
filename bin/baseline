@@ -341,7 +341,7 @@ ask() {
     elif [ "$rc" -eq 127 ]; then why="its CLI is not installed (run: $SELF doctor)"
     elif [ -s "$reply.quota" ]; then
       # A used-up quota does not come back on a retry: it is said once, as the CLI said it.
-      why="its quota is used up. It says: $(tr -s '[:space:]' ' ' < "$reply.quota" | cut -c 1-300)"
+      why="its quota is used up. It says: $(tr -s '[:space:]' ' ' < "$reply.quota")"
       printf 'attempt %s: %s\n' "$try" "$why" >> "$log"
       printf '%s\n' "$why" > "$dir/failed"; : > "$dir/quota"
       return 1

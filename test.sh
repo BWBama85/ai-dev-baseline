@@ -970,10 +970,11 @@ chmod 600 "$USAGE"
 cp "$T/usage.keep" "$USAGE"
 
 fresh; echo 1 > "$STUB/codex.rc"
-printf '{"type":"turn.failed","error":{"message":"You\xe2\x80\x99ve hit your usage limit. Try again at 5:00 PM."}}\n' > "$STUB/codex.events"
+LONG=$(printf 'Upgrade your plan for more usage. %.0s' 1 2 3 4 5 6 7 8 9 10); LONG=${LONG% }
+printf '{"type":"turn.failed","error":{"message":"You\xe2\x80\x99ve hit your usage limit. %s Try again at 5:00 PM."}}\n' "$LONG" > "$STUB/codex.events"
 t "a reviewer whose quota is used up: exit 2" rc_is 2 review --task "$T/task"
 t "is asked once, and not again in that call" test "$(cat "$STUB/codex.n")" = 1
-t "it is reported as a quota, with when it resets" has "$T/review.out" "its quota is used up. It says: You’ve hit your usage limit. Try again at 5:00 PM."
+t "it is reported as a quota, whole, with when it resets" has "$T/review.out" "its quota is used up. It says: You’ve hit your usage limit. $LONG Try again at 5:00 PM."
 t "once"                                test "$(grep -c 'hit your usage limit' "$T/review.out")" = 1
 t "and it goes to the owner"            has "$T/review.out" "The quota of codex is used up: that goes to the owner"
 fresh; echo 1 > "$STUB/agy.rc"
@@ -982,8 +983,8 @@ t "so is Gemini's: exit 2"              rc_is 2 review --task "$T/task"
 t "reported as a quota"                 has "$T/review.out" "its quota is used up. It says: Individual quota reached. Resets in 42 minutes."
 t "and asked once"                      test "$(cat "$STUB/agy.n")" = 1
 fresh; echo 1 > "$STUB/agy.rc"
-echo '{"status":"ERROR","error":"the model is overloaded"}' > "$STUB/agy.envelope"
-BASELINE_REVIEW_ATTEMPTS=2 t "a failure that is not a quota is still tried again: exit 2" rc_is 2 review --task "$T/task"
+echo '{"status":"ERROR","error":"Failed to fetch quota information"}' > "$STUB/agy.envelope"
+BASELINE_REVIEW_ATTEMPTS=2 t "a failure that only mentions a quota is still tried again: exit 2" rc_is 2 review --task "$T/task"
 t "as before"                           test "$(cat "$STUB/agy.n")" = 2
 
 # --- review: files nobody writes by hand -------------------------------------------------------

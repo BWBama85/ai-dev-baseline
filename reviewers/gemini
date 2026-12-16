@@ -16,8 +16,8 @@ agy --settings '{"permissions":{"deny":["command(*)","write_file(*)","mcp(*)"]}}
 rc=$?
 # The envelope counts the run's tokens, a failed run's too: input not read from its cache, and output.
 jq -r '.usage.total_tokens // empty' "$dir/envelope.json" > "$3.tokens" 2>/dev/null
-# A used-up quota is a failed status whose error names the quota ("Individual quota reached").
-jq -r 'select(.status != "SUCCESS") | .error | strings | select(test("quota"; "i"))' "$dir/envelope.json" > "$3.quota" 2>/dev/null
+# A used-up quota is a failed status whose error is agy's own message for it, "Individual quota reached".
+jq -r 'select(.status != "SUCCESS") | .error | strings | select(startswith("Individual quota reached"))' "$dir/envelope.json" > "$3.quota" 2>/dev/null
 [ "$rc" -eq 0 ] || exit "$rc"
 if ! jq -e '.status == "SUCCESS" and (.structured_output | type) == "object"' "$dir/envelope.json" > /dev/null; then
   echo "agy did not return a structured reply: $(jq -r '"status \(.status), \(.error)"' "$dir/envelope.json" 2>/dev/null | cut -c 1-300)" >&2
