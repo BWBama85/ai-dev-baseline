@@ -365,7 +365,8 @@ elif [ -f "$STUB/codex.reply" ]; then probe "$STUB/codex.prompt" < "$STUB/codex.
 # With --json, its events on standard output: one turn, with the tokens in $STUB/codex.usage.
 case " $(cat "$STUB/codex.args") " in *" --json "*)
   echo '{"type":"thread.started","thread_id":"t"}'
-  [ ! -f "$STUB/codex.usage" ] || printf '{"type":"turn.completed","usage":%s}\n' "$(cat "$STUB/codex.usage")" ;;
+  [ ! -f "$STUB/codex.usage" ] || printf '{"type":"turn.completed","usage":%s}\n' "$(cat "$STUB/codex.usage")"
+  [ ! -f "$STUB/codex.events" ] || cat "$STUB/codex.events" ;;
 esac
 exit "$(cat "$STUB/codex.rc" 2>/dev/null || echo 0)"
 EOF
@@ -384,7 +385,8 @@ done
 n=$(( $(cat "$STUB/agy.n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$STUB/agy.n"
 r="$STUB/agy.reply"; [ ! -f "$r.$n" ] || r="$r.$n"
 [ ! -f "$STUB/agy.updates-codex" ] || cat "$STUB/agy.updates-codex" > "$STUB/codex.version"
-[ ! -f "$r" ] || printf '{"status":"SUCCESS","error":null,"structured_output":%s,"usage":%s}\n' "$(probe "$STUB/agy.prompt" < "$r")" "$(cat "$STUB/agy.usage" 2>/dev/null || echo '{}')"
+if [ -f "$STUB/agy.envelope" ]; then cat "$STUB/agy.envelope"
+elif [ -f "$r" ]; then printf '{"status":"SUCCESS","error":null,"structured_output":%s,"usage":%s}\n' "$(probe "$STUB/agy.prompt" < "$r")" "$(cat "$STUB/agy.usage" 2>/dev/null || echo '{}')"; fi
 exit "$(cat "$STUB/agy.rc" 2>/dev/null || echo 0)"
 EOF
 # pi takes its prompt on stdin, prints its reply, and is asked first whether it is signed in.
@@ -884,7 +886,7 @@ t "codex's events are in its log as well" has "$PROJ/.git/baseline-review/r1/cod
 fresh; used; echo 1 > "$STUB/agy.rc"
 BASELINE_REVIEW_ATTEMPTS=1 t "a reviewer CLI that fails after reporting its tokens: exit 2" rc_is 2 review --task "$T/task"
 t "has those tokens recorded"           last_of gemini '.verdict == null and .tokens == 340'
-chmod 000 "$USAGE"
+chmod 400 "$USAGE"
 fresh; review --task "$T/task"
 t "a record that cannot be written does not stop the review" has "$T/review.out" "== result: PASS"
 t "it says so"                          has "$T/review.out" "could not be recorded in $USAGE"
@@ -923,6 +925,66 @@ mv "$USAGE" "$T/usage.gone"
 usage
 t "a record not yet written says so"    has "$T/usage.out" "No review has been recorded on this machine yet."
 cp "$T/usage.keep" "$USAGE"
+
+# --- review: the daily cap on review tokens ----------------------------------------------------
+
+cp "$USAGE" "$T/usage.keep"
+DAY=$(date +%Y-%m-%d)
+spent() { jq -nc --arg p "$1" --argjson t "$2" '{at: (now | todate), project: $p, branch: "work", review: "spent", round: 1,
+  reviewer: "codex", prompt_bytes: 10, tokens: $t, seconds: 1, verdict: "PASS", findings: 0, attempts: 1}' >> "$USAGE"; }
+lines() { wc -l < "$USAGE" | tr -d ' '; }
+: > "$USAGE"; spent "$T/proj A" 1500000; spent "$T/proj B" 400000
+fresh
+t "under the daily cap a round goes ahead: exit 0" review --task "$T/task"
+spent "$T/proj B" 100000; N=$(lines)
+fresh
+t "once the day's tokens reach the cap no reviewer is asked: exit 2" rc_is 2 review --task "$T/task"
+t "nobody was asked"                    not test -e "$STUB/codex.prompt" -o -e "$STUB/agy.prompt"
+t "and nothing was recorded"            test "$(lines)" = "$N"
+t "it says what the day used, and the cap" says "$T/review.out" "have used 2000000 tokens today ($DAY, local time), and the daily cap is 2000000."
+t "by which projects"                   grep -qE "^ +1500000 tokens  $T/proj A\$" "$T/review.out"
+t "when the cap lifts"                  has "$T/review.out" "The cap lifts at midnight, local time"
+t "and how the owner raises it for the day" has "$T/review.out" "git config --global baseline.$DAY.dailyTokens <tokens>"
+git -C "$PROJ" config baseline.dailyTokens 9000000
+git -C "$PROJ" config "baseline.$DAY.dailyTokens" 9000000
+fresh
+t "a project's own setting does not raise it: exit 2" rc_is 2 review --task "$T/task"
+git -C "$PROJ" config --unset baseline.dailyTokens
+git -C "$PROJ" config --unset "baseline.$DAY.dailyTokens"
+git config --global "baseline.$DAY.dailyTokens" 3000000
+fresh
+t "the owner's raise for the day lets a round go ahead: exit 0" review --task "$T/task"
+git config --global --unset "baseline.$DAY.dailyTokens"
+git config --global baseline.dailyTokens 2500000
+fresh
+t "and so does a cap the owner sets for every day: exit 0" review --task "$T/task"
+git config --global baseline.dailyTokens lots
+fresh
+t "a cap that is not a number is refused: exit 3" rc_is 3 review --task "$T/task"
+git config --global --unset baseline.dailyTokens
+chmod 000 "$USAGE"
+fresh
+t "a record that cannot be read asks no reviewer: exit 2" rc_is 2 review --task "$T/task"
+t "and says the cap cannot be checked"  says "$T/review.out" "so the daily cap on review tokens cannot be checked"
+chmod 600 "$USAGE"
+cp "$T/usage.keep" "$USAGE"
+
+fresh; echo 1 > "$STUB/codex.rc"
+printf '{"type":"turn.failed","error":{"message":"You\xe2\x80\x99ve hit your usage limit. Try again at 5:00 PM."}}\n' > "$STUB/codex.events"
+t "a reviewer whose quota is used up: exit 2" rc_is 2 review --task "$T/task"
+t "is asked once, and not again in that call" test "$(cat "$STUB/codex.n")" = 1
+t "it is reported as a quota, with when it resets" has "$T/review.out" "its quota is used up. It says: You’ve hit your usage limit. Try again at 5:00 PM."
+t "once"                                test "$(grep -c 'hit your usage limit' "$T/review.out")" = 1
+t "and it goes to the owner"            has "$T/review.out" "The quota of codex is used up: that goes to the owner"
+fresh; echo 1 > "$STUB/agy.rc"
+echo '{"status":"ERROR","error":"Individual quota reached. Resets in 42 minutes."}' > "$STUB/agy.envelope"
+t "so is Gemini's: exit 2"              rc_is 2 review --task "$T/task"
+t "reported as a quota"                 has "$T/review.out" "its quota is used up. It says: Individual quota reached. Resets in 42 minutes."
+t "and asked once"                      test "$(cat "$STUB/agy.n")" = 1
+fresh; echo 1 > "$STUB/agy.rc"
+echo '{"status":"ERROR","error":"the model is overloaded"}' > "$STUB/agy.envelope"
+BASELINE_REVIEW_ATTEMPTS=2 t "a failure that is not a quota is still tried again: exit 2" rc_is 2 review --task "$T/task"
+t "as before"                           test "$(cat "$STUB/agy.n")" = 2
 
 # --- review: files nobody writes by hand -------------------------------------------------------
 

@@ -37,6 +37,12 @@
 #       and only a pass or a stop does. A round a reviewer could not answer does not count. Only
 #       the owner sets another number, for the machine:
 #       `git config --global baseline.maxRounds 7`.
+#       Once the reviews on this machine have used the day's cap on tokens (2,000,000 a local day,
+#       counted from the record above), a round asks no reviewer, says what the day used and by
+#       which projects, and exits 2. Only the owner sets another cap, for every day or for one:
+#       `git config --global baseline.dailyTokens 3000000`, `git config --global
+#       baseline.2026-12-16.dailyTokens 3000000`. A reviewer whose CLI answers that its quota is
+#       used up is not asked again in that call.
 #       Every reviewer asked in a round adds one line to this machine's record of what reviews used,
 #       .git/baseline-usage.jsonl in the install: the time, the project, the branch, the round, the
 #       prompt's size, the tokens its CLI reported, how long it took, its verdict, the number of
@@ -313,7 +319,8 @@ reply_problem() {
 # Ask reviewer $1 until its reply can be used, three attempts at most (BASELINE_REVIEW_ATTEMPTS).
 # $2 is the prompt, $3 a directory of its own that no other reviewer is shown, $4 the ids it must
 # rule on. It is pointed at the directory $VIEW. The reply lands in $3/reply.json. When every
-# attempt fails, the reason lands in $3/failed. What it took lands in $3/usage after every attempt:
+# attempt fails, the reason lands in $3/failed. An adapter that writes <reply-file>.quota says its
+# CLI's quota is used up: that ends the attempts, and $3/quota marks it. What it took lands in $3/usage after every attempt:
 # "<attempts> <seconds> <tokens>", the tokens summed over the attempts whose CLI reported them,
 # and left out where none did.
 ask() {
@@ -324,7 +331,7 @@ ask() {
   cp "$2" "$prompt" || return 1
   t0=$(date +%s)
   while :; do
-    : > "$reply"; rm -f "$reply.tokens"
+    : > "$reply"; rm -f "$reply.tokens" "$reply.quota"
     rc=0
     bounded "$log" "$ROOT/reviewers/$name" "$prompt" "$SCHEMA" "$reply" "$VIEW" || rc=$?
     n=$(cat "$reply.tokens" 2>/dev/null) || n=""
@@ -332,6 +339,12 @@ ask() {
     printf '%s %s %s\n' "$try" "$(( $(date +%s) - t0 ))" "$tokens" > "$dir/usage"
     if [ "$rc" -eq 143 ] || [ "$rc" -eq 137 ]; then why="it did not answer within ${TIMEOUT}s"
     elif [ "$rc" -eq 127 ]; then why="its CLI is not installed (run: $SELF doctor)"
+    elif [ -s "$reply.quota" ]; then
+      # A used-up quota does not come back on a retry: it is said once, as the CLI said it.
+      why="its quota is used up. It says: $(tr -s '[:space:]' ' ' < "$reply.quota" | cut -c 1-300)"
+      printf 'attempt %s: %s\n' "$try" "$why" >> "$log"
+      printf '%s\n' "$why" > "$dir/failed"; : > "$dir/quota"
+      return 1
     elif [ "$rc" -ne 0 ]; then why="its command exited $rc (its own output is in the log)"
     else why=$(reply_problem "$reply" "$must"); fi
     [ -n "$why" ] || { rm -f "$dir/failed"; return 0; }
@@ -753,6 +766,57 @@ review_totals() {
       end' "$f" 2>/dev/null
 }
 
+# The tokens the reviews on this machine may use in local day $1: 2,000,000, or the number the owner
+# set for every day (baseline.dailyTokens) or for that day (baseline.<day>.dailyTokens). Only the
+# global git configuration is read, so nothing in a project can change it.
+daily_cap() {
+  local n m
+  n=$(git config --global --get "baseline.$1.dailyTokens" 2>/dev/null) ||
+    n=$(git config --global --get baseline.dailyTokens 2>/dev/null) || n=2000000
+  m=${n#"${n%%[!0]*}"}
+  case "$m" in ''|*[!0-9]*) die "the daily cap on review tokens in your global git configuration must be a whole number above 0, not '$n'" ;; esac
+  [ "${#m}" -le 15 ] || m=999999999999999
+  printf '%s\n' "$m"
+}
+
+# The tokens recorded in local day $1: the day's total, then "<tokens><TAB><project>" for each
+# project, most first. Fails when the record cannot be read.
+day_use() {
+  local f
+  f=$(usage_file) || return 1
+  [ -e "$f" ] || { echo 0; return 0; }
+  jq -R -n -r --arg day "$1" '
+    [inputs | fromjson? | select(type == "object" and (.at | type) == "string" and (.project | type) == "string")
+     | select((.at | try (fromdateiso8601 | strflocaltime("%Y-%m-%d")) catch null) == $day)] as $l
+    | ($l | map(.tokens | numbers) | add // 0),
+      ($l | group_by(.project) | map({p: .[0].project, t: (map(.tokens | numbers) | add // 0)}) | sort_by(-.t)[]
+          | "\(.t)\t\(.p)")' "$f"
+}
+
+# Is there room under today's cap for round $round? When there is none, says why and returns 1.
+cap_room() {
+  local day cap use total t p
+  day=$(date +%Y-%m-%d)
+  cap=$(daily_cap "$day") || exit 3
+  if ! use=$(day_use "$day"); then
+    printf 'baseline review: round %s was not started. The record of what reviews used, %s, cannot be read,\n' "$round" "$(usage_file)"
+    printf 'so the daily cap on review tokens cannot be checked. Make it readable by you, then run the same command again.\n'
+    printf '\n== result: FAIL. The daily cap could not be checked, so no reviewer was asked.\n'
+    return 1
+  fi
+  total=$(printf '%s\n' "$use" | head -n 1)
+  [ "$total" -ge "$cap" ] || return 0
+  printf 'baseline review: round %s was not started. The reviews on this machine have used %s tokens today\n' "$round" "$total"
+  printf '(%s, local time), and the daily cap is %s. By project:\n' "$day" "$cap"
+  printf '%s\n' "$use" | sed 1d | while IFS="$(printf '\t')" read -r t p; do printf '  %12s tokens  %s\n' "$t" "$p"; done
+  printf 'No reviewer was asked, and nothing was recorded. The cap lifts at midnight, local time, when %s begins.\n' \
+    "$(jq -nr 'now | localtime | .[2] += 1 | mktime | gmtime | strftime("%Y-%m-%d")')"
+  printf 'Only the owner raises it: for today alone, git config --global baseline.%s.dailyTokens <tokens>;\n' "$day"
+  printf 'for every day, git config --global baseline.dailyTokens <tokens>.\n'
+  printf '\n== result: FAIL. The daily cap on review tokens is reached. That goes to the owner, with the lines above.\n'
+  return 1
+}
+
 # The branch's generation ($A.gen): an id written anew at every pass and every stop of the branch,
 # in whichever worktree. A session keeps the one it was made in, and carries on only while it holds.
 new_gen() { printf '%s-%s-%s\n' "$(date +%s)" "$$" "$RANDOM" > "$A.gen"; }
@@ -1161,6 +1225,9 @@ cmd_review() {
     mark=""
   fi
 
+  # Nothing is asked of a reviewer once the day's cap on review tokens is reached, its probe included.
+  cap_room || return 2
+
   # The reviewers of this session are the ones that must be proven, whatever `ready` looked at.
   # shellcheck disable=SC2086  # one word per reviewer
   if ! ensure_proven $names > "$R/proof.out" 2>&1; then
@@ -1204,6 +1271,9 @@ cmd_review() {
   if [ -n "$bad" ]; then
     for r in $bad; do printf '\n== %s could not answer, after every attempt: %s\n   log: %s\n' "$r" "$(cat "$R/$r.why")" "$R/$r/log"; done
     printf '\n== result: FAIL. A reviewer could not answer, so the round does not count and none of its findings was recorded.\n'
+    for r in $bad; do
+      [ ! -e "$R/$r/quota" ] || printf '   The quota of %s is used up: that goes to the owner, with what it says above about when it resets.\n' "$r"
+    done
     # The diagnosis is of this review's reviewers, wherever they came from and whatever the
     # project's setting says by now.
     printf "   Fix the cause (%s doctor --probe --reviewers '%s' names it), then run the same command again, without --restart if it had it.\n" "$SELF" "$(printf '%s' "$names" | tr ' ' ',')"
