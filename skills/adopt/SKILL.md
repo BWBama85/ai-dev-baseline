@@ -36,7 +36,7 @@ review's patch. Do this without asking; it lands as a pull request like any chan
   `.claude/scripts/precommit-gate.sh`, `.claude/scripts/implement-issue-gate.sh`,
   `.claude/state/`, and hooks in `.claude/settings.json` that call baseline scripts, those two
   gates among them. `baseline ready` refuses to start work while the checkout tracks
-  `agents.toml`, `.ai-dev-baseline/` or either gate, or a hook that runs either gate.
+  `agents.toml`, `.ai-dev-baseline/` or either gate script.
 
 ## 2. Choose the check
 

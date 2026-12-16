@@ -1624,19 +1624,8 @@ t "v3's two gate scripts stop it: exit 1" rc_is 1 ready
 t "both named"                          has "$T/ready.out" "baseline v3 is still in it: .claude/scripts/implement-issue-gate.sh, .claude/scripts/precommit-gate.sh."
 git -C "$V3P" rm -q -r -f .claude/scripts; mkdir -p "$V3P/.claude"
 printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":".claude/scripts/precommit-gate.sh"}]}]}}\n' > "$V3P/.claude/settings.json"
-t "a hook nobody tracks that runs one does not: exit 0" ready
 git -C "$V3P" add .claude/settings.json
-t "a tracked hook that runs one does: exit 1" rc_is 1 ready
-t "named as a hook"                     has "$T/ready.out" "baseline v3 is still in it: a hook in .claude/settings.json that runs v3's precommit-gate.sh or implement-issue-gate.sh."
-printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"pnpm lint"}]}]}}\n' > "$V3P/.claude/settings.json"
-t "what counts is the hook the index holds, not an unstaged edit that drops it: exit 1" rc_is 1 ready
-git -C "$V3P" add .claude/settings.json
-t "a project's own hooks do not: exit 0" ready
-printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"bash .claude/scripts/implement-issue-gate.sh"}]}]}}\n' > "$V3P/.claude/settings.json"
-t "nor does an unstaged hook the index does not hold: exit 0" ready
-printf '{"statusLine":{"type":"command","command":".claude/scripts/precommit-gate.sh"},"hooks":{"Stop":[{"hooks":[{"type":"command","command":"./tools/custom-precommit-gate.sh"},{"type":"command","command":"./tools/precommit-gate.sh"},{"type":"command","command":"echo $HOME/.claude/scripts/precommit-gate.sh"}]}]}}\n' > "$V3P/.claude/settings.json"
-git -C "$V3P" add .claude/settings.json
-t "nor a project's own script of the same name, a hook that only prints the path, or a command outside the hooks: exit 0" ready
+t "a hook left behind with no gate to run does not stop work: exit 0" ready
 mkdir -p "$V3P/.ai-dev-baseline"; printf 'mode = "pinned"\n' > "$V3P/.ai-dev-baseline/upstream.toml"; git -C "$V3P" add .ai-dev-baseline
 t "a pinned v3 install stops it: exit 1" rc_is 1 ready
 t "with one instruction, the owner's uninstaller first" says "$T/ready.out" "FIX project $V3P: baseline v3 is still in it, as a pinned install: .ai-dev-baseline/. First the owner runs its own uninstaller (.claude/adb/lib/pinned-install.sh, as its usage says). Then do the /adopt steps, which remove the rest, as their own change landed on the default branch, and bring this branch up to date with the default branch."
