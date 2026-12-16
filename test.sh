@@ -2353,12 +2353,14 @@ git -C "$NX" branch 16-squashed work
 nx '[(i(16) | .closedByPullRequestsReferences.nodes = [{number: 40, state: "MERGED"}])]'
 nxt
 t "nor is one left behind by a squash merge of its pull request" says_next "why:       It is the oldest work ready, and in no release goal."
-nx '[(i(10) | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), i(11), (i(12) | .subIssues.nodes = [sub(17; "OPEN"), sub(18; "OPEN")]), i(17), i(18)]'
+nx '[i(20), (i(10) | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), i(11), (i(12) | .subIssues.nodes = [sub(17; "OPEN"), sub(18; "OPEN")]), i(17), i(18)]'
 nxt
-t "a layer split again stands for its own layers" sh -c 'grep "^layer:" "$1" | tr -s " " | paste -s -d "|" - | grep -qx "layer: #11 not started|layer: #17 not started|layer: #18 not started"' _ "$T/next.out"
-nx '[i(2), (i(10) | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), i(11), (i(12) | .subIssues.nodes = [sub(17; "OPEN"), sub(18; "OPEN")]), i(17), (i(18) | by(2))]'
+t "a stack with a layer split again is not offered to build" says_next "next:      /implement 20"
+t "it waits, naming that layer"         says_next "blocked:   #10 issue 10  (by #12, split into layers of its own)"
+t "and the split layer's own layers are not offered alone" not grep -qE '/implement 1[278]' "$T/next.out"
+nx '[i(1), (i(10) | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), (i(11) | .closedByPullRequestsReferences.nodes = [{number: 40, state: "MERGED"}]), i(12)]'
 nxt
-t "whose blockers hold the stack"       says_next "blocked:   #10 issue 10  (by #2)"
+t "a reopened layer whose pull request merged is not work in progress" says_next "next:      /implement 1"
 
 nx '[i(1), i(2), (i(10) | goal("v1.1.0") | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), (i(11) | by(2)), (i(12) | by(11))]' "v1.1.0"
 nxt
@@ -2417,6 +2419,7 @@ t "it says the order the command follows" says "$NEXT_SKILL" 'The order it follo
 t "a parent is one piece of work"       says "$NEXT_SKILL" 'A parent whose open sub-issues are its layers is one piece of work, offered as the parent.'
 t "an unmarked one is offered to plan"  says "$NEXT_SKILL" 'An issue without `/plan`'"'"'s mark is offered to plan, not to build, and so is a stack with a layer without it, as `/plan <that layer>`.'
 t "and blocked work waits"              says "$NEXT_SKILL" 'Work that waits on an open issue outside it is not offered until that issue is closed.'
+t "and so does a stack with a split layer" says "$NEXT_SKILL" 'So is a stack with a layer that `/plan` split again into layers of its own, since a stack is built one level down.'
 t "and when a release is due"           says "$NEXT_SKILL" 'A release is due where the project'"'"'s `Release` line is not `none`, the current goal has no open issue, changes have merged since the last release, and no started stack still has a layer to merge.'
 t "with no tracker, the plan file"      says "$NEXT_SKILL" '- `next: unknown`: there is no tracker to read here. Where `/plan` wrote a plan file, its first layer not yet merged is next; where there is none, say that nothing is recorded.'
 t "and it starts nothing"               says "$NEXT_SKILL" 'Do not start the work: the owner runs the command.'

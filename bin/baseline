@@ -1696,18 +1696,15 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
   # A branch counts only while no pull request for the issue has merged: one left behind by a
   # squash merge is not an ancestor of the default branch.
   def progress: ([.closedByPullRequestsReferences.nodes[]? | select(.state == "OPEN") | "pull request #\(.number)"]
-      + [.closedByPullRequestsReferences.nodes[]? | select(.state == "MERGED") | "merged in #\(.number)"]
-      + (.number as $n | [$br[] | select(startswith("\($n)-")) | "branch \(.)"]) | .[0]) // "not started";
+      + (if any(.closedByPullRequestsReferences.nodes[]?; .state == "MERGED") then []
+         else .number as $n | [$br[] | select(startswith("\($n)-")) | "branch \(.)"] end) | .[0]) // "not started";
   def done: ([.closedByPullRequestsReferences.nodes[]? | select(.state == "MERGED") | "merged in #\(.number)"] | .[0]) // "closed";
   def waits_on($members): [.blockedBy.nodes[]? | select(.state == "OPEN")
       | select(.repository.nameWithOwner != $me or (.number as $b | $members | index($b) | not))
       | {n: .number, ref: ref, here: (.repository.nameWithOwner == $me)}];
   ([$open[].subIssues.nodes[] | select(.repository.nameWithOwner == $me) | .number]) as $layers
 | [$open[] | select(.number as $n | $layers | index($n) | not)
-   # A layer that /plan split again stands for its own layers, in their order.
-   | def flat: if .state == "OPEN" and any($by["\(.number)"].subIssues.nodes[]?; .repository.nameWithOwner == $me)
-       then $by["\(.number)"].subIssues.nodes[] | select(.repository.nameWithOwner == $me) | flat else . end;
-     [.subIssues.nodes[] | select(.repository.nameWithOwner == $me) | flat] as $subs
+   | [.subIssues.nodes[] | select(.repository.nameWithOwner == $me)] as $subs
    | {n: .number, title, created: .createdAt, ms: .milestone.title,
       elsewhere: [.subIssues.nodes[] | select(.repository.nameWithOwner != $me) | ref]}
      + if (.subIssues.nodes | length) == 0 then
@@ -1717,13 +1714,16 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
          | [$members[1:][] | $by["\(.)"] // {number: .}] as $openl
          | {members: $members, close: all(.subIssues.nodes[]; .state != "OPEN"), nothing: (($members | length) == 1),
             unmarked: [$openl[] | select(marked | not) | .number],
-            blockers: ([., $openl[] | waits_on($members)[]] | unique_by(.ref)),
+            # A layer that /plan split again holds the stack: a stack is built one level down.
+            blockers: ([., $openl[] | waits_on($members)[]]
+              + [$openl[] | select(any(.subIssues.nodes[]?; .state == "OPEN" and .repository.nameWithOwner == $me))
+                 | {n: .number, ref: "#\(.number), split into layers of its own", here: false}] | unique_by(.ref)),
             layers: [$subs[] | if .state == "OPEN" then {n: .number, status: (($by["\(.number)"] // {number: .number}) | progress)}
                              else {n: .number, status: done} end]}
          | .marked = (.unmarked == [])
          | .status = (if any(.layers[]; .status != "not started") then "partly built" else "not started" end)
        end
-   | .started = (.status != "not started" and (.layers != null or (.status | startswith("merged") | not)))
+   | .started = (.status != "not started")
    | .key = [(if .started then 0 else 1 end), ((.ms as $m | $goals | index($m)) // ($goals | length)), .created, .n]]
 | map(select((.close or .nothing) | not)) as $work
 | ($work | map(. as $u | [$work[] | select(.n != $u.n) | select(any(.blockers[]; .here and (.n as $b | $u.members | index($b))))] as $w

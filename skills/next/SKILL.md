@@ -40,9 +40,10 @@ each. A parent whose open sub-issues are its layers is one piece of work, offere
 An issue that blocks another is offered no later than the one it blocks. An issue without
 `/plan`'s mark is offered to plan, not to build, and so is a stack with a layer without it, as
 `/plan <that layer>`. Work that waits on an open issue outside it is not offered until that
-issue is closed. A release is due where the project's `Release` line is not `none`, the current
-goal has no open issue, changes have merged since the last release, and no started stack still
-has a layer to merge.
+issue is closed. So is a stack with a layer that `/plan` split again into layers of its own,
+since a stack is built one level down. A release is due where the project's `Release` line is
+not `none`, the current goal has no open issue, changes have merged since the last release, and
+no started stack still has a layer to merge.
 
 - Exit 1: the tracker could not be read. Say so, with what it printed.
 - `next: unknown`: there is no tracker to read here. Where `/plan` wrote a plan file, its first
