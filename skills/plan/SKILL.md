@@ -38,7 +38,9 @@ Every issue this skill files or sizes, a parent included, gets two things:
   `gh issue list --state open --search "<key words>"`.
 - An issue that carries the mark has been sized already: report it, with its layers where it is a
   parent, and the command that builds it as step 4 writes it, and stop. The one exception is an
-  issue you were asked to split because its review refused it.
+  issue you were asked to split because its review refused it, or because its branch already
+  exists and is larger than step 2 allows a layer: that goes on at step 2, and step 3 says how
+  such a branch is split.
 - Asked for the project's existing issues, or for an issue that does not carry the mark, go on at
   step 5.
 
@@ -93,14 +95,29 @@ Do not describe the solution. The reviewers judge the change against this text.
   parent issue and name the parent in each layer's issue.
 - **An issue you were asked to split** becomes the parent: leave its text as it is and file the
   layers under it.
-- **A branch that already exists and is too large** (the review refused it): first commit
-  everything the review covered, uncommitted edits included, so that the old branch holds all of
-  it; where those edits sit on the default branch, create a branch for them before committing. File the layers the same way, then build them as a stack on what the refused change was
-  reviewed against (the default branch, or the layer below it in an existing stack), bottom
-  first, taking each layer's part of the work from the old branch: the files that belong wholly to
-  one layer with `git restore --source=<old branch> --staged --worktree -- <paths>` (which also
-  carries over a deletion), and a file several layers change by applying its hunks one layer at a
-  time. Leave the old branch as it is until the stack has merged.
+- **A branch that already exists and is too large** (its review was refused, or it is larger
+  than step 2 allows a layer): the branch's issue becomes the parent, and its layers are
+  filed under it as for an issue you were asked to split. Where the branch has no issue, first
+  file one that says what the branch is for, and that is the parent. Then:
+  1. Commit everything the review covered, uncommitted edits included, so that the old branch
+     holds all of it; where those edits sit on the default branch, create a branch for them
+     before committing.
+  2. Build the layers as a stack on what the old branch was reviewed against (the default
+     branch, or the layer below it in an existing stack), bottom first, each passing the
+     project's check by itself. Carry the work over from the old branch one layer at a time; its
+     commits are not replayed, since they mix the layers. Take the files that belong wholly to
+     one layer with `git restore --source=<old branch> --staged --worktree -- <paths>` (which
+     also carries over a deletion), and a file several layers change by applying its hunks one
+     layer at a time.
+  3. Nothing is rebased or force-pushed except by `gh stack`, on the new stack's own branches.
+     The old branch is never rewritten.
+  4. Work on the old branch that belongs to no layer, something it grew that no issue asked
+     for, is filed as an issue of its own, written as this step writes one, or dropped. The
+     report says which, piece by piece.
+  5. Once the stack's pull requests are open, close the old pull request, where there is one,
+     with a comment naming them:
+     `gh pr close <old number> --comment "Split into the stack #<bottom>, ..., #<top>."`
+     Leave the old branch in place: deleting a branch is the owner's to ask for.
 - **No tracker** (no remote, or a host without issues): write the same plan into a file, one
   section per layer in order. That file is what `/implement` works from.
 
@@ -110,7 +127,9 @@ The issues in order, bottom layer first, one line each, and the command that bui
 `/implement <parent issue>` where the layers are its sub-issues, `/implement <issue> <issue> ...`
 with every layer in order where the tracker has no sub-issues, or `/implement <issue>` for a
 single layer. An issue you filed apart from the stack, because it does not depend on it, gets
-its own `/implement <issue>` line.
+its own `/implement <issue>` line. Where you split a branch that already exists, it also names
+that branch, and each piece of its work that went to no layer, with the issue it was filed as or
+the word dropped.
 
 ## 5. Existing issues
 

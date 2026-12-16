@@ -1058,7 +1058,7 @@ fresh; lines "$PROJ/big.txt" 1001 hand; git -C "$PROJ" add big.txt
 t "a change over 1,000 changed lines is refused: exit 3" rc_is 3 review --task "$T/task"
 t "it says how large it is"             has "$T/review.out" "changed lines, and a review takes 1,000 at most"
 t "names the file that holds most of it" has "$T/review.out" "  1001  big.txt"
-t "and says to split it with /plan"     has "$T/review.out" "Split the work with /plan"
+t "and says to split it with /plan"     has "$T/review.out" "Split the work with /plan, which also says how to split a branch that already exists, and review each part."
 t "before any reviewer is asked"        not test -e "$STUB/codex.prompt"
 t "and leaves no review in progress"    not test -e "$PROJ/.git/baseline-review"
 t "unless the owner lets it through: exit 0" review --task "$T/task" --large
@@ -1786,7 +1786,7 @@ t "a stack shares one goal"             says "$PLAN_SKILL" 'A stack'"'"'s parent
 t "and a project without releases has none" says "$PLAN_SKILL" 'Where the project'"'"'s block says `Release: none`, or the tracker has no milestones, leave this out.'
 t "an issue filed from a request carries both" says "$PLAN_SKILL" '`gh issue create --label planned --milestone <goal> --title "<outcome>" --body-file <file>`'
 t "a planned issue is not sized again" says "$PLAN_SKILL" '- An issue that carries the mark has been sized already: report it, with its layers where it is a parent, and the command that builds it as step 4 writes it, and stop.'
-t "unless its review refused it"        says "$PLAN_SKILL" 'The one exception is an issue you were asked to split because its review refused it.'
+t "unless its review refused it, or its branch is too large" says "$PLAN_SKILL" 'The one exception is an issue you were asked to split because its review refused it, or because its branch already exists and is larger than step 2 allows a layer: that goes on at step 2, and step 3 says how such a branch is split.'
 t "existing issues go on at step 5, after the search" says "$PLAN_SKILL" '- Asked for the project'"'"'s existing issues, or for an issue that does not carry the mark, go on at step 5.'
 t "existing issues are gone through, every open one" says "$PLAN_SKILL" 'Asked for the project'"'"'s existing issues, go through every open issue in its tracker, whoever opened it (`gh api --paginate "repos/{owner}/{repo}/issues?state=open" --jq '"'"'.[] | select(.pull_request | not) | .number'"'"'`); asked for one issue, go through that one.'
 t "a marked issue is left alone"        says "$PLAN_SKILL" 'An issue that carries the mark is left as it is.'
@@ -1798,6 +1798,17 @@ t "work already landed is closed with its commit" says "$PLAN_SKILL" '- **Its wo
 t "what is not work to build is listed, unmarked" says "$PLAN_SKILL" '- **It is not work to build** (a question, an idea the owner is keeping): leave it unmarked, and list it in the report.'
 t "an issue with a branch is planned and the branch named" says "$PLAN_SKILL" 'An issue that already has a branch or an open pull request is planned like any other, and the report names the branch.'
 t "a branch too large points to how one is split" says "$PLAN_SKILL" 'Where that branch is too large for one review, the report says so and points to how step 3 splits a branch that already exists.'
+t "a branch too large has its issue as the parent" says "$PLAN_SKILL" '- **A branch that already exists and is too large** (its review was refused, or it is larger than step 2 allows a layer): the branch'"'"'s issue becomes the parent, and its layers are filed under it as for an issue you were asked to split.'
+t "and one is filed where it has none"  says "$PLAN_SKILL" 'Where the branch has no issue, first file one that says what the branch is for, and that is the parent.'
+t "its stack is built bottom first, each layer passing the check" says "$PLAN_SKILL" '2. Build the layers as a stack on what the old branch was reviewed against (the default branch, or the layer below it in an existing stack), bottom first, each passing the project'"'"'s check by itself.'
+t "from the old branch's content, its commits not replayed" says "$PLAN_SKILL" 'Carry the work over from the old branch one layer at a time; its commits are not replayed, since they mix the layers.'
+t "only gh stack rebases or force-pushes, on its own branches" says "$PLAN_SKILL" '3. Nothing is rebased or force-pushed except by `gh stack`, on the new stack'"'"'s own branches. The old branch is never rewritten.'
+t "work that belongs to no layer is filed or dropped" says "$PLAN_SKILL" '4. Work on the old branch that belongs to no layer, something it grew that no issue asked for, is filed as an issue of its own, written as this step writes one, or dropped. The report says which, piece by piece.'
+t "the old pull request is closed once the stack's are open" says "$PLAN_SKILL" '5. Once the stack'"'"'s pull requests are open, close the old pull request, where there is one, with a comment naming them:'
+t "with a comment naming the stack"     says "$PLAN_SKILL" '`gh pr close <old number> --comment "Split into the stack #<bottom>, ..., #<top>."`'
+t "and the old branch is left in place" says "$PLAN_SKILL" 'Leave the old branch in place: deleting a branch is the owner'"'"'s to ask for.'
+t "the report names what went to no layer" says "$PLAN_SKILL" 'Where you split a branch that already exists, it also names that branch, and each piece of its work that went to no layer, with the issue it was filed as or the word dropped.'
+t "/implement points to it for an issue whose branch is too large" says "$IMPL_SKILL" 'So is an issue whose branch already exists and is too large: `/plan` step 3 says how that branch becomes a stack, and when its old pull request is closed.'
 t "the report gives every outcome and the order to build in" says "$PLAN_SKILL" 'The report lists every issue with its outcome, then the order to build in: release goal by version, then issues in no release goal, the oldest first within each, and an issue blocked by another always after it, with the `/implement` command for each piece of work as step 4 writes it.'
 
 fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"; stubs
