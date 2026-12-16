@@ -3,6 +3,35 @@
 Installs follow the newest `v*` tag, so each entry here reaches every project the next time work
 starts there.
 
+## 4.7.0
+
+Every project can say what comes next: the issue to build, a release that is due, or nothing.
+
+### Added
+
+- **`/next` and `baseline next`.** On a GitHub repository with issues, one command reads the
+  tracker and prints one recommendation, its reason and the command to run
+  (`/implement <issue>`, `/plan <issue>` or `/release <version>`), then what else is ready, what
+  is blocked and on what, and parents ready to close. The order it follows and when it counts a
+  release as due are in the `/next` skill. Elsewhere it prints `next: unknown`, and `/next` reads
+  the plan file `/plan` wrote where there is one, or says that nothing is recorded. It changes nothing, and runs without a prompt.
+- **Release goals.** A release goal is an open milestone named for a version. `/plan` puts each
+  issue it files or sizes in one, and a stack's parent and layers in the same one. Where the
+  project's block says `Release: none`, or the tracker has no milestones, it leaves this out.
+
+### Changed
+
+- **`/plan` marks what it has sized**: the label `planned`, or on a host without labels the
+  issue body's last line `Planned by /plan.`. It can also go through a project's existing open
+  issues: one already marked is left as it is, and each of the others is marked as one layer,
+  made a parent with layers, split into separate issues, closed as done, or listed as not work to
+  build.
+- **`/implement` builds only a planned issue.** One without the mark is planned first, and what
+  comes out of `/plan` is what is built. Its report says which issues it planned on the way.
+- **`/implement` and `/release` end their reports with what `/next` recommends**, and never start
+  that work. Where the work still waits to merge, the report gives the commands that finish it,
+  then `/next`.
+
 ## 4.6.1
 
 ### Fixed
