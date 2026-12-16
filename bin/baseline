@@ -191,7 +191,7 @@ active_review() {
     # which the review's lock shows. A first round that failed holds nothing back, and nor does
     # a copy of a review that passed whose next round was never sent.
     if [ "$(cat "$session/round" 2>/dev/null)" = 0 ] || [ -e "$session/carried" ]; then
-      pid=$(readlink "$session.lock" 2>/dev/null) || continue
+      pid=$(lock_owner "$session.lock") || continue
       case "$pid" in ''|*[!0-9]*) continue ;; esac
       kill -0 "$pid" 2>/dev/null || continue
     fi
@@ -413,20 +413,33 @@ ensure_proven() {
 
 # --- review ---------------------------------------------------------------------------------
 
-# Take $LOCK for this process, or fail. The lock is a symlink whose target is the owner's process
-# id, so it exists already owned. A lock whose owner is gone is replaced, and only one contender
-# may do that at a time: whoever holds $LOCK.reclaim, having checked that the dead owner is still
-# the one named.
+# The process id that holds lock $1. The lock is an ordinary file holding it: Claude Code's sandbox
+# renames a symlink in a .git folder. Earlier releases made the lock a symlink to the id, and such
+# a lock is still read here, so one a dead process left is taken over too.
+lock_owner() {
+  if [ -L "$1" ]; then readlink "$1"; else cat "$1"; fi 2>/dev/null
+}
+
+# Create file $1 holding this process's id, only if nothing is there: noclobber opens it with
+# O_EXCL, so of two processes creating it at once exactly one succeeds. A reader can find it empty
+# for a moment, which counts as held.
+make_lock() {
+  ( set -C; printf '%s\n' "$$" > "$1" ) 2>/dev/null
+}
+
+# Take $LOCK for this process, or fail. A lock whose owner is gone is replaced, and only one
+# contender may do that at a time: whoever holds $LOCK.reclaim, having checked that the dead owner
+# is still the one named.
 take_lock() {
   local pid rc=1
-  ln -s $$ "$LOCK" 2>/dev/null && return 0
-  pid=$(readlink "$LOCK" 2>/dev/null) || return 1
+  make_lock "$LOCK" && return 0
+  pid=$(lock_owner "$LOCK") || return 1
   case "$pid" in ''|*[!0-9]*) return 1 ;; esac
   ! kill -0 "$pid" 2>/dev/null || return 1
-  ln -s $$ "$LOCK.reclaim" 2>/dev/null || return 1
-  if [ "$(readlink "$LOCK" 2>/dev/null)" = "$pid" ]; then
+  make_lock "$LOCK.reclaim" || return 1
+  if [ "$(lock_owner "$LOCK")" = "$pid" ]; then
     rm -f "${LOCK:?}"
-    ln -s $$ "$LOCK" 2>/dev/null && rc=0
+    make_lock "$LOCK" && rc=0
   fi
   rm -f "${LOCK:?}.reclaim"
   return "$rc"
@@ -773,9 +786,9 @@ cmd_review() {
 
   # One review at a time in a worktree. A lock left by a process that is gone is taken over.
   LOCK="$S.lock"
-  take_lock || die "a review is already running in this worktree (process $(readlink "$LOCK" 2>/dev/null)). If none is, remove $LOCK and $LOCK.reclaim."
+  take_lock || die "a review is already running in this worktree (process $(lock_owner "$LOCK")). If none is, remove $LOCK and $LOCK.reclaim."
   W=""
-  trap '[ "$(readlink "$LOCK" 2>/dev/null)" != "$$" ] || rm -f "${LOCK:?}"; [ -z "$W" ] || rm -rf "${W:?}"' EXIT
+  trap '[ "$(lock_owner "$LOCK")" != "$$" ] || rm -f "${LOCK:?}"; [ -z "$W" ] || rm -rf "${W:?}"' EXIT
 
   # The full name is read and trimmed, since the short form changes when a tag has the same name.
   branch=$(git symbolic-ref --quiet HEAD 2>/dev/null) && branch=${branch#refs/heads/} || branch="(detached)"
@@ -1157,7 +1170,7 @@ cmd_review() {
     die "the record of this round could not be read back; nothing was saved"
   # A note goes on the branch's record of notes as its round is recorded, under an id of its own
   # there, and stays until the branch ships: no later round, restart or new base takes it off.
-  mkdir -p "$(dirname "$A")" && notes_lock "$A.notes" || die "the record of notes $A.notes is locked by process $(readlink "$A.notes.lock" 2>/dev/null); nothing was saved"
+  mkdir -p "$(dirname "$A")" && notes_lock "$A.notes" || die "the record of notes $A.notes is locked by process $(lock_owner "$A.notes.lock"); nothing was saved"
   k=0
   [ ! -e "$A.notes" ] || k=$(jq -e '.notes | length' "$A.notes") || { rm -f "$A.notes.lock"; die "the record of notes $A.notes cannot be read; nothing was saved"; }
   jq --argjson k "$k" 'reduce .[] as $f ({out: [], n: $k};
@@ -1281,7 +1294,7 @@ cmd_approved() {
         die "$c is not a commit $branch holds"
       o=$(printf '%s' "$o" | jq --arg c "$c" --arg full "$full" 'map(if .kind == "fixed" and .what == $c then .what = $full else . end)')
     done
-    notes_lock "$A.notes" || die "the record of notes $A.notes is locked by process $(readlink "$A.notes.lock" 2>/dev/null)"
+    notes_lock "$A.notes" || die "the record of notes $A.notes is locked by process $(lock_owner "$A.notes.lock")"
     c=$(jq -r --argjson o "$o" '(([$o[].id] | unique) - [.notes[].id]) | join(" ")' "$A.notes") || { rm -f "$A.notes.lock"; die "cannot read $A.notes"; }
     [ -z "$c" ] || { rm -f "$A.notes.lock"; die "not a note on the record of $branch: $c"; }
     jq --argjson o "$o" '.notes |= map(. as $n | ([$o[] | select(.id == $n.id)] | last) as $x
