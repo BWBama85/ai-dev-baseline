@@ -333,8 +333,8 @@ this run did not open as they are (read their `SKILL.md` where they are not load
 release `/next` offers is cut when it comes up. With no tracker (`next: unknown`), the next piece
 is the plan file's first layer not yet merged, as `/next` says.
 
-The run ends with its report when one of these comes first, and only once no release cut short
-is left to take:
+The run ends with its report when one of these comes first. While a release cut short is left
+to take, only the last of them ends it:
 
 - The bound is reached: `n` pieces after the request's own issue, where it named one, or under
   `milestone`, that goal's release published. Where the goal has no open issue left to take
