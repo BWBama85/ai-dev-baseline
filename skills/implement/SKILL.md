@@ -108,11 +108,12 @@ exactly as it is and do this task in a separate git worktree. Name a branch afte
   `gh stack` must never be left to ask a question: always name the branch, and pass `--json` to
   `view`, `--auto` to `submit` and `--yes` to `merge`.
 
-  A stack is started where a branch of any of its layers exists here or on the remote (`git
-  fetch`, then `git branch -a --list '<layer number>-*'` for each layer). A started stack is
-  carried on, not started again: `gh stack checkout <a layer's branch>` brings it here, the
-  layers whose `baseline approved <branch>` exits 0 are kept as they are, work goes on at the
-  lowest layer that does not, and `gh stack add` adds only the layers that have no branch yet.
+  A stack is started where a branch of any of its layers exists here or on the remote
+  (`git fetch`, then `git branch -a --list '<layer number>-*' '*/<layer number>-*'` for each
+  layer). A started stack is carried on, not started again: `gh stack checkout <a layer's
+  branch>` brings it here, the layers whose `baseline approved <branch>` exits 0 are kept as they
+  are, work goes on at the lowest layer that does not, and `gh stack add` adds only the layers
+  that have no branch yet.
 - **More than one, on a host without stacked pull requests, or from a fork:** one layer at a time. Take each from
   here to a merged pull request before you start the next. With `Merge: manual`
   that means stopping once a layer's pull request is ready: report it and the issues still to
@@ -297,16 +298,18 @@ for it: from the up-to-date default branch, or, for a piece already started, on 
 stack as step 2 carries one on. The run never changes the checkout it was started in, so that
 work another session has there, a review in progress included, is left as it is.
 
-The request's own issue, where it named one, comes first, unless it is passed over below. Where
-`/plan` turns it into issues of their own, the first of them not passed over is that piece, and
-the rest come through `/next`. Then, and after each piece, the run takes the first of these
-commands that is not passed over:
+At the start, and after each piece, the run takes the first of these commands that is not
+passed over:
 
 - `/release <tag>` for a release cut short, where the project's `Release` line is `tag` and the
   host publishes releases: the newest version tag, found as `/release` step 2 finds the last
   release, that the host has not published (`gh release view <tag>` fails);
+- `/implement <the request's own issue>`, where it named one and it is not yet done;
 - what `/next` prints (`~/.claude/baseline/bin/baseline next`): its `next:` line, then its
   `ready:` lines in order.
+
+Where `/plan` turns the request's own issue into issues of their own, the first of them not
+passed over is that piece, and the rest come through `/next`.
 
 Passed over, and named in the report, are:
 
@@ -322,7 +325,7 @@ Passed over, and named in the report, are:
 
 Work that is started and that no one holds, a piece an earlier run stopped on among it, is
 taken up where it stands, not passed over. A piece is started where a branch of it exists here
-or on the remote (`git fetch`, then `git branch -a --list`).
+or on the remote (`git fetch`, then `git branch -a --list '<number>-*' '*/<number>-*'`).
 
 Then do it: `/plan <n>` as `/plan` says, `/implement <n>` from step 0 of this page, and
 `/release <version>` as `/release` says, leaving the waiting pull requests of its step 2 that
@@ -330,7 +333,8 @@ this run did not open as they are (read their `SKILL.md` where they are not load
 release `/next` offers is cut when it comes up. With no tracker (`next: unknown`), the next piece
 is the plan file's first layer not yet merged, as `/next` says.
 
-The run ends with its report when one of these comes first:
+The run ends with its report when one of these comes first, and only once no release cut short
+is left to take:
 
 - The bound is reached: `n` pieces after the request's own issue, where it named one, or under
   `milestone`, that goal's release published. Where the goal has no open issue left to take
