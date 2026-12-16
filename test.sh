@@ -119,6 +119,7 @@ t "excludes the review command from the sandbox, tilde spelling" jq -e '.sandbox
 t "and the full-path spelling" jq -e --arg c "$HOME/.claude/baseline/bin/baseline ready *" '.sandbox.excludedCommands | index($c)' "$S"
 t "allows it without a prompt"  jq -e '.permissions.allow | index("Bash(~/.claude/baseline/bin/baseline review *)")' "$S"
 t "and next, which reads the tracker, in both spellings" jq -e --arg c "$HOME/.claude/baseline/bin/baseline next *" '(.sandbox.excludedCommands | index($c)) and (.sandbox.excludedCommands | index("~/.claude/baseline/bin/baseline next *")) and (.permissions.allow | index("Bash(~/.claude/baseline/bin/baseline next *)"))' "$S"
+t "and usage, which reads the record of what reviews used" jq -e --arg c "$HOME/.claude/baseline/bin/baseline usage *" '(.sandbox.excludedCommands | index($c)) and (.permissions.allow | index("Bash(~/.claude/baseline/bin/baseline usage *)"))' "$S"
 t "leaves a backup of the settings" has "$S.baseline-backup" session-currency.sh
 cp "$S" "$T/settings.after-first"
 t "a second install exits 0"    "$CLONE/install.sh"
@@ -888,6 +889,40 @@ fresh; review --task "$T/task"
 t "a record that cannot be written does not stop the review" has "$T/review.out" "== result: PASS"
 t "it says so"                          has "$T/review.out" "could not be recorded in $USAGE"
 chmod 600 "$USAGE"
+
+# --- what reviews used, by day and by project ---------------------------------------------------
+
+cp "$USAGE" "$T/usage.keep"
+# Two projects on two days, one round with a reviewer that reported no tokens, a round from before
+# the period, and a line that is not JSON. Days are UTC here, so a day is exactly 86400 seconds.
+jq -nc --arg a "$T/proj A" --arg b "$T/proj B" '
+  def l(d; p; id; r; who; t): {at: (now - d * 86400 | todate), project: p, branch: "work", review: id, round: r,
+    reviewer: who, prompt_bytes: 10, tokens: t, seconds: 1, verdict: "PASS", findings: 0, attempts: 1};
+  l(0; $a; "ra"; 1; "codex"; 100), l(0; $a; "ra"; 1; "gemini"; 50), l(0; $a; "ra"; 2; "codex"; 10),
+  l(0; $b; "rb"; 1; "codex"; 7), l(1; $b; "rc"; 1; "codex"; null), l(1; $b; "rc"; 1; "gemini"; 20),
+  l(1; $a; "rd"; 1; "codex"; null), l(10; $a; "re"; 1; "codex"; 999)' > "$USAGE"
+echo 'not json {' >> "$USAGE"
+TODAY=$(TZ=UTC date +%Y-%m-%d)
+YESTERDAY=$(TZ=UTC jq -nr 'now - 86400 | strftime("%Y-%m-%d")')
+usage() { TZ=UTC "$BASELINE" usage "$@" > "$T/usage.out" 2>&1; }
+t "usage reads the record: exit 0"      usage
+t "it names the period, the last seven days" has "$T/usage.out" "from $(TZ=UTC jq -nr 'now - 6 * 86400 | strftime("%Y-%m-%d")') to $TODAY"
+t "by day, a round counted once whatever its reviewers" grep -qE "^ +3 rounds +167 tokens  $TODAY\$" "$T/usage.out"
+t "a round without tokens counts as a round and adds none" grep -qE "^ +2 rounds +20 tokens  $YESTERDAY\$" "$T/usage.out"
+t "by project, a path with a space in it" grep -qE "^ +3 rounds +160 tokens  $T/proj A\$" "$T/usage.out"
+t "and the other project"               grep -qE "^ +2 rounds +27 tokens  $T/proj B\$" "$T/usage.out"
+t "with the total"                      has "$T/usage.out" "Total: 5 rounds, 187 tokens."
+usage --days 1
+t "--days 1 is today alone"             has "$T/usage.out" "Total: 3 rounds, 167 tokens."
+t "--days must be a whole number above 0: exit 3" rc_is 3 "$BASELINE" usage --days 0
+t "an unknown argument is refused: exit 3" rc_is 3 "$BASELINE" usage --weeks 2
+: > "$USAGE"
+usage
+t "an empty record says no round was recorded" has "$T/usage.out" "No review round was recorded in that period."
+mv "$USAGE" "$T/usage.gone"
+usage
+t "a record not yet written says so"    has "$T/usage.out" "No review has been recorded on this machine yet."
+cp "$T/usage.keep" "$USAGE"
 
 # --- review: files nobody writes by hand -------------------------------------------------------
 

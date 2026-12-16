@@ -61,6 +61,11 @@
 #       never counts. After a push it asks for the new review itself; --again asks once more on
 #       the same commit, after a finding was answered without a change.
 #       Exit 0 PASS · 1 FAIL, findings to handle · 2 FAIL, the reviewer did not answer · 3 usage.
+#   baseline usage [--days <n>]
+#       What reviews on this machine used, read from the record each round adds to: rounds and
+#       tokens by day and by project, over the last <n> days (7 when not given), today included, in
+#       the machine's local time. A round counts once, however many reviewers it asked; a reviewer
+#       whose CLI reported no tokens adds none. Exit 0 · 1 the record could not be read · 3 usage.
 #   baseline answer <thread-id> <reply-file>
 #       Reply to a review thread on a pull request and mark it resolved.
 #   baseline next
@@ -1874,6 +1879,51 @@ cmd_next() {
     --arg release "$release" "$NEXT_JQ"
 }
 
+# What the reviews on this machine used over the last $days local days, from the record.
+cmd_usage() {
+  local days=7 f rows kind a b c last=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --days) [ $# -ge 2 ] || die "--days needs a number"; days=$2; shift 2 ;;
+      *) die "usage: unknown argument '$1'" ;;
+    esac
+  done
+  case "$days" in ''|0*|*[!0-9]*) die "--days must be a whole number above 0, not '$days'" ;; esac
+  [ "${#days}" -le 5 ] || die "--days must be 99999 or fewer"
+  command -v jq >/dev/null 2>&1 || die "usage needs jq"
+  f=$(usage_file) || die "cannot find the install's git directory"
+  [ -e "$f" ] || { printf 'No review has been recorded on this machine yet. The record will be %s\n' "$f"; return 0; }
+  # One row a line: the period, then each day, each project, and the total.
+  rows=$(jq -R -n -r --argjson days "$days" '
+    def rounds: map([.review, .round]) | unique | length;
+    def tokens: map(.tokens | numbers) | add // 0;
+    (now | localtime | .[2] -= ($days - 1) | mktime | gmtime | strftime("%Y-%m-%d")) as $from
+    | (now | strflocaltime("%Y-%m-%d")) as $to
+    | [inputs | fromjson? | select(type == "object" and (.at | type) == "string" and (.review | type) == "string"
+                                    and (.project | type) == "string")
+       | .day = (.at | try (fromdateiso8601 | strflocaltime("%Y-%m-%d")) catch null)
+       | select(.day != null and .day >= $from and .day <= $to)] as $l
+    | "period\t\($from)\t\($to)",
+      ($l | group_by(.day) | reverse[] | "day\t\(rounds)\t\(tokens)\t\(.[0].day)"),
+      ($l | group_by(.project) | map({k: .[0].project, r: rounds, t: tokens}) | sort_by(-.t)[] | "project\t\(.r)\t\(.t)\t\(.k)"),
+      "total\t\($l | rounds)\t\($l | tokens)"' "$f") ||
+    { printf 'baseline usage: the record %s could not be read\n' "$f" >&2; return 1; }
+  while IFS="$(printf '\t')" read -r kind a b c; do
+    case "$kind" in
+      period) printf 'Reviews recorded on this machine from %s to %s, by local day.\n' "$a" "$b" ;;
+      day|project)
+        [ "$kind" = "$last" ] || printf '\nBy %s:\n' "$kind"
+        printf '  %6s rounds  %12s tokens  %s\n' "$a" "$b" "$c" ;;
+      total)
+        if [ "$a" -eq 0 ]; then printf '\nNo review round was recorded in that period. The record: %s\n' "$f"
+        else printf '\nTotal: %s rounds, %s tokens. The record: %s\n' "$a" "$b" "$f"; fi ;;
+    esac
+    last=$kind
+  done <<ROWS
+$rows
+ROWS
+}
+
 main() {
   local cmd=${1:-help}
   [ $# -eq 0 ] || shift
@@ -1886,6 +1936,7 @@ main() {
     update)  cmd_update ;;
     doctor)  cmd_doctor "$@" ;;
     next)    cmd_next "$@" ;;
+    usage)   cmd_usage "$@" ;;
     version|--version) version ;;
     help|-h|--help) sed -n '2,45p' "$ROOT/bin/baseline" | sed 's/^# \{0,1\}//' ;;
     *) die "unknown command '$cmd' (try: $SELF help)" ;;
