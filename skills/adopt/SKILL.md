@@ -112,8 +112,10 @@ taking out only the hook entries that call a baseline v3 script, and keep every 
 permission and setting.
 
 One exception: if `.ai-dev-baseline/upstream.toml` says `mode = "pinned"`, the project carries a
-vendored v3 install with its own uninstaller (`.claude/adb/lib/pinned-install.sh`). Leave it,
-finish the rest, and tell the owner; that uninstaller is theirs to run.
+vendored v3 install with its own uninstaller (`.claude/adb/lib/pinned-install.sh`). That
+uninstaller is the owner's to run, and `baseline ready` refuses work until it has. So look for it
+in step 1, and if it is there, stop before changing anything: tell the owner to run it, and do
+this adoption once they have.
 
 ## 5. Verify and land
 

@@ -1616,8 +1616,8 @@ t "naming it, and the way out"          says "$T/ready.out" "FIX project $V3P: b
 mkdir "$V3P/.ai-dev-baseline"; echo d > "$V3P/.ai-dev-baseline/décisions.md"; echo p > "$V3P/.ai-dev-baseline/patterns.md"
 git -C "$V3P" add .ai-dev-baseline; ready
 t "its directory is named once"         has "$T/ready.out" "baseline v3 is still in it: .ai-dev-baseline/, agents.toml."
-git -C "$V3P" rm -q -r -f agents.toml .ai-dev-baseline
-t "once /adopt has removed them, work starts: exit 0" ready
+git -C "$V3P" commit -q -m "v3 files"; git -C "$V3P" rm -q -r agents.toml .ai-dev-baseline
+t "once /adopt has staged their removal, work starts, before the commit: exit 0" ready
 mkdir -p "$V3P/.claude/scripts"; echo gate > "$V3P/.claude/scripts/precommit-gate.sh"; echo gate > "$V3P/.claude/scripts/implement-issue-gate.sh"
 git -C "$V3P" add .claude/scripts
 t "v3's two gate scripts stop it: exit 1" rc_is 1 ready
