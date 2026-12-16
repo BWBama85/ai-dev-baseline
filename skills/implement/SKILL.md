@@ -107,6 +107,12 @@ exactly as it is and do this task in a separate git worktree. Name a branch afte
 
   `gh stack` must never be left to ask a question: always name the branch, and pass `--json` to
   `view`, `--auto` to `submit` and `--yes` to `merge`.
+
+  A stack is started where a branch of any of its layers exists here or on the remote (`git
+  fetch`, then `git branch -a --list '<layer number>-*'` for each layer). A started stack is
+  carried on, not started again: `gh stack checkout <a layer's branch>` brings it here, the
+  layers whose `baseline approved <branch>` exits 0 are kept as they are, work goes on at the
+  lowest layer that does not, and `gh stack add` adds only the layers that have no branch yet.
 - **More than one, on a host without stacked pull requests, or from a fork:** one layer at a time. Take each from
   here to a merged pull request before you start the next. With `Merge: manual`
   that means stopping once a layer's pull request is ready: report it and the issues still to
@@ -287,25 +293,36 @@ which is built as one stack, merges whole and counts once. Planning an issue and
 release count towards no bound. Every piece goes through this page from step 0, with the
 request's `--reviewers` where it gave them, and is merged, or stops the run, before the next
 starts: a run never has two pieces in flight. Each piece is built in a git worktree the run adds
-for it from the up-to-date default branch. The run never changes the checkout it was started in,
-so that work another session has there, a review in progress included, is left as it is.
+for it: from the up-to-date default branch, or, for a piece already started, on its branch, a
+stack as step 2 carries one on. The run never changes the checkout it was started in, so that
+work another session has there, a review in progress included, is left as it is.
 
 The request's own issue, where it named one, comes first, unless it is passed over below. Where
 `/plan` turns it into issues of their own, the first of them not passed over is that piece, and
-the rest come through `/next`. Then,
-and after each piece, ask `/next` (`~/.claude/baseline/bin/baseline next`) and take the first
-command it prints, its `next:` line and then its `ready:` lines in order, that is not passed
-over. Passed over, and named in the report, are:
+the rest come through `/next`. Then, and after each piece, the run takes the first of these
+commands that is not passed over:
+
+- `/release <tag>` for a release cut short, where the project's `Release` line is `tag` and the
+  host publishes releases: the newest version tag, found as `/release` step 2 finds the last
+  release, that the host has not published (`gh release view <tag>` fails);
+- what `/next` prints (`~/.claude/baseline/bin/baseline next`): its `next:` line, then its
+  `ready:` lines in order.
+
+Passed over, and named in the report, are:
 
 - an issue passed over in this run: one that `/plan` left unmarked as not work to build;
-- work this run did not start: a branch of it (`<number>-...`, for the issue or any of its
-  layers) exists here or on the remote (`git fetch`, then `git branch -a --list`) that this run
-  did not make. It is left to whoever started it, another session or an earlier run, and
-  finished there by `/implement <its issue>`;
-- a release already started: a `Release <version>` pull request is open or merged for it, or
-  its tag exists;
+- work another session holds: a branch of it (`<number>-...`, for the issue or any of its
+  layers) is checked out in a worktree this run did not add for it (`git worktree list`), the
+  checkout the run was started in included, since a review in progress runs where its branch
+  is checked out;
+- a release another session has started: a `Release <version>` pull request is open for it, or
+  merged with no tag yet, and this run did not open it;
 - under `milestone`, an issue outside that goal (`gh issue view <n> --json milestone`), and
   any release but `/release <name>`.
+
+Work that is started and that no one holds, a piece an earlier run stopped on among it, is
+taken up where it stands, not passed over. A piece is started where a branch of it exists here
+or on the remote (`git fetch`, then `git branch -a --list`).
 
 Then do it: `/plan <n>` as `/plan` says, `/implement <n>` from step 0 of this page, and
 `/release <version>` as `/release` says, leaving the waiting pull requests of its step 2 that
@@ -316,9 +333,9 @@ is the plan file's first layer not yet merged, as `/next` says.
 The run ends with its report when one of these comes first:
 
 - The bound is reached: `n` pieces after the request's own issue, where it named one, or under
-  `milestone`, that goal's release published. Where the goal has no open issue left to take and `/next` does not
-  offer `/release <name>` (the project cuts no releases, or an earlier goal still has work),
-  the run ends there and says what `/next` offered instead.
+  `milestone`, that goal's release published. Where the goal has no open issue left to take
+  and `/next` does not offer `/release <name>` (the project cuts no releases, or an earlier goal
+  still has work), the run ends there and says what `/next` offered instead.
 - Nothing is left: `/next` says `nothing`, or every command it prints is passed over.
 - The command it would take is the one the run has just carried out.
 - A piece stops for the owner: a review stopped at its round limit and the smaller change that
@@ -328,8 +345,14 @@ The run ends with its report when one of these comes first:
 
 Within a run, step 7's report is given once, at the end, for every piece in order: its command,
 what came of it (merged and in which pull request, released, planned, passed over and why, or
-the stop and why), and what each review cost, from the last line of its
-review (`used by this review so far`). Where it stopped, say what to run to carry on.
+the stop and why), and what each review cost, from the last line of its review (`used by this
+review so far`). Where it stopped, say what to run to carry on.
+
+When a run stops on a piece, it commits what the piece has and detaches that piece's worktree
+from its branch (`git switch --detach`), so that no worktree holds it. The same request, run
+again, then carries on from the tracker and the repository, not from what the earlier run took:
+an issue the request names that is already closed is done, `n` counts from the new request, and
+the stopped piece is taken up where it stands.
 
 ### A fresh thread for each piece
 
