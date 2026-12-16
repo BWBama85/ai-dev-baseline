@@ -17,10 +17,9 @@ Run this, exactly as written:
 ~/.claude/baseline/bin/baseline next
 ```
 
-It reads the project's open issues with their parents, sub-issues and blocking links, `/plan`'s
-mark and the release goals (open milestones named for a version), the open pull requests and
-branches that belong to them, the `Release` line of the project's block, and what has merged
-since the last release. Every line it prints starts with its kind:
+It reads the open issues with their sub-issues, blocking links, `/plan`'s mark, release goals
+(open milestones named for a version), pull requests and branches, the block's `Release` line,
+and what has merged since the last release. Every line it prints starts with its kind:
 
 - `next:` the recommendation, as the command to run: `/implement <issue>`, `/plan <issue>`,
   `/release <version>`, or `nothing`.
@@ -29,8 +28,7 @@ since the last release. Every line it prints starts with its kind:
   merged, has an open pull request, has a branch, or is not started.
 - `ready:` what else can be taken up, in order, one line each.
 - `blocked:` what waits, and on which issues.
-- `elsewhere:` a sub-issue in another repository, which is left out here as `/implement` leaves
-  it out.
+- `elsewhere:` a sub-issue in another repository, left out as `/implement` leaves it out.
 - `close:` a parent whose sub-issues are all closed, ready to close.
 
 The order it follows: work that is started and unfinished comes first, then a release that is
@@ -40,10 +38,10 @@ each. A parent whose open sub-issues are its layers is one piece of work, offere
 An issue that blocks another is offered no later than the one it blocks. An issue without
 `/plan`'s mark is offered to plan, not to build, and so is a stack with a layer without it, as
 `/plan <that layer>`. Work that waits on an open issue outside it is not offered until that
-issue is closed. So is a stack with a layer that `/plan` split again into layers of its own,
-since a stack is built one level down. A release is due where the project's `Release` line is
-not `none`, the current goal has no open issue, changes have merged since the last release, and
-no started stack still has a layer to merge.
+issue is closed. So is a stack with a layer that has sub-issues of its own, since a stack is
+built one level down. A release is due where the project's `Release` line is not `none`, the
+current goal has no open issue, changes have merged since the last release, and no started stack
+still has a layer to merge.
 
 - Exit 1: the tracker could not be read. Say so, with what it printed.
 - `next: unknown`: there is no tracker to read here. Where `/plan` wrote a plan file, its first

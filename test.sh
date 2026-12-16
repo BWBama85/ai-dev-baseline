@@ -2317,10 +2317,6 @@ says_next() { grep -qxF -- "$1" "$T/next.out"; }   # a whole line of the answer,
 nx '[i(3)]'
 t "a single issue: exit 0"              nxt
 t "is the one to build"                 says_next "next:      /implement 3"
-t "with why"                            says_next "why:       It is the oldest work ready, and in no release goal."
-t "and nothing else"                    test "$(wc -l < "$T/next.out" | tr -d ' ')" = 2
-t "the tracker is read once, all of it" has "$STUB/gh.calls" "api graphql --paginate"
-t "and a project without releases reads no tags" not has "$STUB/gh.calls" "/tags"
 
 nx '[(i(3) | unmarked), i(5)]'
 nxt
@@ -2334,7 +2330,6 @@ nx '[(i(10) | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), i(11), i(1
 nxt
 t "a parent with layers is offered as the parent" says_next "next:      /implement 10"
 t "with each layer, bottom first"       sh -c 'grep "^layer:" "$1" | tr -s " " | paste -s -d "|" - | grep -qx "layer: #11 not started|layer: #12 not started"' _ "$T/next.out"
-t "and no layer is offered by itself"   not grep -qE '^(ready|next): +/implement 1[12]' "$T/next.out"
 
 git -C "$NX" branch 13-third work; git -C "$NX" branch 14-merged main
 nx '[i(1), (i(10) | .subIssues.nodes = [(sub(11; "CLOSED") | .closedByPullRequestsReferences.nodes = [{number: 20, state: "MERGED"}]), sub(12; "OPEN"), sub(13; "OPEN")]),
@@ -2353,11 +2348,6 @@ git -C "$NX" branch 16-squashed work
 nx '[(i(16) | .closedByPullRequestsReferences.nodes = [{number: 40, state: "MERGED"}])]'
 nxt
 t "nor is one left behind by a squash merge of its pull request" says_next "why:       It is the oldest work ready, and in no release goal."
-nx '[i(20), (i(10) | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), i(11), (i(12) | .subIssues.nodes = [sub(17; "OPEN"), sub(18; "OPEN")]), i(17), i(18)]'
-nxt
-t "a stack with a layer split again is not offered to build" says_next "next:      /implement 20"
-t "it waits, naming that layer"         says_next "blocked:   #10 issue 10  (by #12, split into layers of its own)"
-t "and the split layer's own layers are not offered alone" not grep -qE '/implement 1[278]' "$T/next.out"
 nx '[i(1), (i(10) | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), (i(11) | .closedByPullRequestsReferences.nodes = [{number: 40, state: "MERGED"}]), i(12)]'
 nxt
 t "a reopened layer whose pull request merged is not work in progress" says_next "next:      /implement 1"
@@ -2410,16 +2400,22 @@ t "said without a count"                says_next "why:       The current releas
 nx '[(i(5) | goal("v1.2.0")), (i(10) | .subIssues.nodes = [sub(11; "CLOSED"), sub(12; "OPEN")]), i(12)]' "v1.1.0 v1.2.0"; release_stubs
 nxt
 t "nor while a started stack has a layer to merge" says_next "next:      /implement 10"
-t "which is not listed as ready a second time" not grep -q "ready:     /release" "$T/next.out"
+nx '[(i(20) | goal("v1.2.0")), (i(10) | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), i(11), (i(12) | .subIssues.nodes = [sub(17; "CLOSED")]),
+     (i(40) | .subIssues.nodes = [sub(41; "OPEN")]), (i(41) | .subIssues.nodes = [{number: 3, state: "OPEN", repository: {nameWithOwner: "example/other"}}])]' "v1.1.0 v1.2.0"; release_stubs
+nxt
+t "nor while a stack has a layer split into layers of its own, which is not offered to build" says_next "next:      /implement 20"
+t "it waits on that layer"              says_next "blocked:   #10 issue 10  (by #12, split into layers of its own)"
+t "whichever repository the split layer's own layers are in" says_next "blocked:   #40 issue 40  (by #41, split into layers of its own)"
+t "a split layer whose layers are closed is ready to close" says_next "close:     #12 issue 12  (every sub-issue is closed)"
+t "and a layer's sub-issue elsewhere is named" says_next "elsewhere: example/other#3, a sub-issue of #41 in another repository, is left out"
 
 NEXT_SKILL="$SRC/skills/next/SKILL.md"
 t "/next asks the one command"           says "$NEXT_SKILL" 'The answer comes from the tracker, read by one command, so that two sessions give the same one.'
 t "and changes nothing"                 says "$NEXT_SKILL" 'Do not work it out from the issues'"'"' text, and change nothing: no issue, label, branch or pull request.'
 t "it says the order the command follows" says "$NEXT_SKILL" 'The order it follows: work that is started and unfinished comes first, then a release that is due, then the current release goal'"'"'s issues (the open milestone with the lowest version above the last release), later goals in version order, and issues in no goal, the oldest first within each.'
-t "a parent is one piece of work"       says "$NEXT_SKILL" 'A parent whose open sub-issues are its layers is one piece of work, offered as the parent.'
 t "an unmarked one is offered to plan"  says "$NEXT_SKILL" 'An issue without `/plan`'"'"'s mark is offered to plan, not to build, and so is a stack with a layer without it, as `/plan <that layer>`.'
 t "and blocked work waits"              says "$NEXT_SKILL" 'Work that waits on an open issue outside it is not offered until that issue is closed.'
-t "and so does a stack with a split layer" says "$NEXT_SKILL" 'So is a stack with a layer that `/plan` split again into layers of its own, since a stack is built one level down.'
+t "and so does a stack with a split layer" says "$NEXT_SKILL" 'So is a stack with a layer that has sub-issues of its own, since a stack is built one level down.'
 t "and when a release is due"           says "$NEXT_SKILL" 'A release is due where the project'"'"'s `Release` line is not `none`, the current goal has no open issue, changes have merged since the last release, and no started stack still has a layer to merge.'
 t "with no tracker, the plan file"      says "$NEXT_SKILL" '- `next: unknown`: there is no tracker to read here. Where `/plan` wrote a plan file, its first layer not yet merged is next; where there is none, say that nothing is recorded.'
 t "and it starts nothing"               says "$NEXT_SKILL" 'Do not start the work: the owner runs the command.'

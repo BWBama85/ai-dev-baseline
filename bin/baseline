@@ -1705,8 +1705,7 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
   ([$open[].subIssues.nodes[] | select(.repository.nameWithOwner == $me) | .number]) as $layers
 | [$open[] | select(.number as $n | $layers | index($n) | not)
    | [.subIssues.nodes[] | select(.repository.nameWithOwner == $me)] as $subs
-   | {n: .number, title, created: .createdAt, ms: .milestone.title,
-      elsewhere: [.subIssues.nodes[] | select(.repository.nameWithOwner != $me) | ref]}
+   | {n: .number, title, created: .createdAt, ms: .milestone.title}
      + if (.subIssues.nodes | length) == 0 then
          {members: [.number], marked: marked, blockers: waits_on([.number]), status: progress, layers: null}
        else
@@ -1714,14 +1713,15 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
          | [$members[1:][] | $by["\(.)"] // {number: .}] as $openl
          | {members: $members, close: all(.subIssues.nodes[]; .state != "OPEN"), nothing: (($members | length) == 1),
             unmarked: [$openl[] | select(marked | not) | .number],
-            # A layer that /plan split again holds the stack: a stack is built one level down.
+            # A stack is built one level down, so a layer with sub-issues of its own holds it.
             blockers: ([., $openl[] | waits_on($members)[]]
-              + [$openl[] | select(any(.subIssues.nodes[]?; .state == "OPEN" and .repository.nameWithOwner == $me))
+              + [$openl[] | select((.subIssues.nodes // []) != [])
                  | {n: .number, ref: "#\(.number), split into layers of its own", here: false}] | unique_by(.ref)),
             layers: [$subs[] | if .state == "OPEN" then {n: .number, status: (($by["\(.number)"] // {number: .number}) | progress)}
                              else {n: .number, status: done} end]}
          | .marked = (.unmarked == [])
-         | .status = (if any(.layers[]; .status != "not started") then "partly built" else "not started" end)
+         | .status = (if any(.layers[]; .status != "not started") or any($openl[]; (.subIssues.nodes // []) != [])
+                      then "partly built" else "not started" end)
        end
    | .started = (.status != "not started")
    | .key = [(if .started then 0 else 1 end), ((.ms as $m | $goals | index($m)) // ($goals | length)), .created, .n]]
@@ -1749,16 +1749,17 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
     elif .for != null then "It blocks #\(.for), which would come first."
     elif .started and .layers != null then "Its stack is partly built, and started work comes before new work."
     elif .started then "It is started (\(.status)), and started work comes before new work."
-    elif .ms != null and .ms == $g then "It is the oldest work ready in the current release goal, \($g)."
-    elif .ms != null and ($goals | index($rec.ms)) != null then "It is the oldest work ready in release goal \(.ms); the goals before it have none."
+    elif (.ms as $m | $goals | index($m)) != null then "It is the oldest work ready in release goal \(.ms)."
     else "It is the oldest work ready, and in no release goal." end;
   ("next:      " + (if $rec.action == "release" then "/release \($g)" elif $rec.action == "nothing" then "nothing" else ($rec | cmd) end)),
   ("why:       " + ($rec | why)),
   ($rec.layers // [] | .[] | "layer:     #\(.n) \(.status)"),
   ($ready[] | select(.n != $rec.n) | "ready:     \(cmd)  \(if .action == "plan" and .layers != null then $by["\(.unmarked[0])"].title else .title end)"),
   ($work[] | select(.action == "blocked") | "blocked:   #\(.n) \(.title)  (by \([.blockers[].ref] | join(", ")))"),
-  ([.[] | select(.elsewhere != [])][] | "elsewhere: \(.elsewhere | join(", ")), a sub-issue of #\(.n) in another repository, is left out"),
-  ([.[] | select(.close and .layers != null)][] | "close:     #\(.n) \(.title)  (every sub-issue is closed)")'
+  ($open[] | select(any(.subIssues.nodes[]; .repository.nameWithOwner != $me)) | "elsewhere: \([.subIssues.nodes[]
+    | select(.repository.nameWithOwner != $me) | ref] | join(", ")), a sub-issue of #\(.number) in another repository, is left out"),
+  ($open[] | select(.subIssues.nodes != [] and all(.subIssues.nodes[]; .state != "OPEN"))
+    | "close:     #\(.number) \(.title)  (every sub-issue is closed)")'
 
 # What to work on next here, read from the tracker and changed nowhere.
 cmd_next() {
