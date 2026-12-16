@@ -73,7 +73,8 @@ Work is tracked as issues, and one issue is one layer: one branch, one pull requ
   first. One that `/plan` closed, or left unmarked as not work to build, is not built: say so.
 - An issue that turns out to be too large for one review (`/plan` step 2: about 300 changed lines
   to aim for, 1,000 at most, which `baseline review` refuses to go past) is split with `/plan`
-  before you build it.
+  before you build it. So is an issue whose branch already exists and is too large: `/plan`
+  step 3 says how that branch becomes a stack, and when its old pull request is closed.
 - Read the project's instructions, including the lessons in its baseline block, and the code or
   system you are about to change.
 - Write one task file per layer (`mktemp`): the issue's text; what "done" means, as the issue
