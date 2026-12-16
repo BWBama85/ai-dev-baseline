@@ -1,7 +1,7 @@
 ---
 name: plan
-description: Turn a request into issues sized for stacked pull requests, one issue per reviewable layer, in order. Use for work larger than one small change, to split an issue that is too big, or to file work for later. /implement runs it for you when given plain text.
-argument-hint: <what is wanted | issue number to split>
+description: Turn a request into issues sized for stacked pull requests, one issue per reviewable layer, in order. Use for work larger than one small change, to split an issue that is too big, to file work for later, or to go through a project's existing open issues and size each one. /implement runs it for you when given plain text.
+argument-hint: <what is wanted | issue number to split | existing issues>
 ---
 
 # /plan
@@ -13,6 +13,21 @@ every time and the review never settles. So the plan decides how well everything
 Do this without asking. Where the request leaves a choice open, settle it and write it in the
 issue under `Assumptions`.
 
+Every issue this skill files or sizes, a parent included, gets two things:
+
+- **The mark:** the label `planned`, which says the issue has been sized and can be built. A
+  tool can read it without judging the issue's text. Where the tracker has no such label yet,
+  create it first: `gh label create planned --description "Sized as layers by /plan"`. On a host
+  without labels, the mark is the issue body's last line, `Planned by /plan.`
+- **A release goal:** an open milestone named for a version, such as `v4.7.0`, in the scheme of
+  the project's version tags. Work for the next release goes in the open milestone with the
+  lowest version above the last release. Where there is none, create it, named for the version
+  that the work it will hold calls for after the last release, by the rule of `/release` step 3
+  (`v0.1.0` where there is no release yet):
+  `gh api "repos/{owner}/{repo}/milestones" -f title=<version>`. Work for later goes in a later
+  one. A stack's parent and its layers go in the same milestone. Where the project's block says
+  `Release: none`, or the tracker has no milestones, leave this out.
+
 ## 1. Understand
 
 - Read the request, or the issue you were asked to split, and confirm it describes this
@@ -21,6 +36,11 @@ issue under `Assumptions`.
 - Read the code or system it changes. A plan made without reading it is a guess.
 - Search the tracker before filing anything, so that nothing is filed twice:
   `gh issue list --state open --search "<key words>"`.
+- An issue that carries the mark has been sized already: report it, with its layers where it is a
+  parent, and the command that builds it as step 4 writes it, and stop. The one exception is an
+  issue you were asked to split because its review refused it.
+- Asked for the project's existing issues, or for an issue that does not carry the mark, go on at
+  step 5.
 
 ## 2. Split it into layers
 
@@ -64,11 +84,11 @@ Each choice the request left open, and how it was settled. Leave the heading out
 Do not describe the solution. The reviewers judge the change against this text.
 
 - **One layer:** file the issue.
-  `gh issue create --title "<outcome>" --body-file <file>`
+  `gh issue create --label planned --milestone <goal> --title "<outcome>" --body-file <file>`
 - **More than one:** first a parent issue that holds the whole request in the owner's words and
   the order of the layers. Then each layer as its sub-issue, bottom layer first, each from the
   second on blocked by the one before it:
-  `gh issue create --parent <parent> --blocked-by <previous layer> --title "<outcome>" --body-file <file>`
+  `gh issue create --parent <parent> --blocked-by <previous layer> --label planned --milestone <goal> --title "<outcome>" --body-file <file>`
   Where the host's tracker has no sub-issues or blocking links, list the layers in order in the
   parent issue and name the parent in each layer's issue.
 - **An issue you were asked to split** becomes the parent: leave its text as it is and file the
@@ -91,3 +111,34 @@ The issues in order, bottom layer first, one line each, and the command that bui
 with every layer in order where the tracker has no sub-issues, or `/implement <issue>` for a
 single layer. An issue you filed apart from the stack, because it does not depend on it, gets
 its own `/implement <issue>` line.
+
+## 5. Existing issues
+
+Issues written before the project was adopted, or by hand since, were written for another way of
+working: several concerns in one, no "done means", no size. Asked for the project's existing
+issues, go through every open issue in its tracker, whoever opened it
+(`gh api --paginate "repos/{owner}/{repo}/issues?state=open" --jq '.[] | select(.pull_request | not) | .number'`);
+asked for one issue, go through that one. An issue that carries the mark is left as it is. Pull
+requests are not issues and are left alone. Read each issue with the code it would change, then
+give it one outcome:
+
+- **It is one layer already**, by the rules of step 2: add the mark and its release goal, and add
+  the sections of step 3 that it lacks under its own text, which stays as it is.
+- **It is too large, or holds several concerns** that depend on each other: it becomes a parent,
+  and its layers are filed under it as for an issue you were asked to split.
+- **It holds parts that do not depend on each other:** file each part as its own issue, naming
+  the original, and close the original with a comment that lists them. A part that an open issue
+  covers already (step 1's search) is not filed again: that issue is named in the comment.
+- **Its work is already on the default branch:** close it with a comment naming the commit
+  (`gh issue close <n> --comment "Done in <commit>"`).
+- **It is not work to build** (a question, an idea the owner is keeping): leave it unmarked, and
+  list it in the report.
+
+An issue that already has a branch or an open pull request is planned like any other, and the
+report names the branch. Where that branch is too large for one review, the report says so and
+points to how step 3 splits a branch that already exists.
+
+The report lists every issue with its outcome, then the order to build in: release goal by
+version, then issues in no release goal, the oldest first within each, and an issue blocked by
+another always after it, with the `/implement` command for each piece of work as step 4 writes
+it.
