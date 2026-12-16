@@ -2,6 +2,8 @@
 # Codex as a reviewer.
 #   codex <prompt-file> <schema-file> <reply-file> <view-dir>    exit 0 with the reply JSON in <reply-file>
 #   codex --version                                              its CLI's version, or how to install it
+# Where its CLI reports the tokens a run used, an adapter writes them, a whole number, to
+# <reply-file>.tokens, read from the CLI's structured output. Writing nothing there means none.
 # It cannot change anything. Its filesystem sandbox is read-only, and it is started without the
 # owner's config, apps or plugins: with those, a review session carries connector tools (GitHub,
 # mail, drive, a code REPL) that write outside any sandbox. It is also started without the owner's
@@ -23,6 +25,16 @@ for key in model model_reasoning_effort; do
 done
 prompt=$1 schema=$2 reply=$3 view=$4
 shift 5
-exec codex exec --sandbox read-only --ephemeral --skip-git-repo-check --ignore-user-config \
-  --ignore-rules --disable apps --disable plugins "$@" --cd "$view" \
-  --output-schema "$schema" --output-last-message "$reply" - < "$prompt"
+# --json prints the run's events on standard output, and each finished turn carries its tokens.
+# Counted the way Codex counts them in its "tokens used" line: input not read from its cache, and
+# output.
+{
+  codex exec --sandbox read-only --ephemeral --skip-git-repo-check --ignore-user-config \
+    --ignore-rules --disable apps --disable plugins "$@" --json --cd "$view" \
+    --output-schema "$schema" --output-last-message "$reply" - < "$prompt" > "$reply.events"
+  rc=$?
+  jq -R -n '[inputs | fromjson? | select(type == "object" and .type == "turn.completed") | .usage
+             | (.input_tokens // 0) - (.cached_input_tokens // 0) + (.output_tokens // 0)]
+            | if length == 0 then empty else add end' "$reply.events" > "$reply.tokens" 2>/dev/null
+  exit "$rc"
+}

@@ -361,6 +361,11 @@ echo "$dir" > "$STUB/codex.viewpath"
 [ ! -f "$STUB/codex.updates" ] || cat "$STUB/codex.updates" > "$STUB/codex.version"
 if [ -f "$STUB/codex.reply.$n" ]; then probe "$STUB/codex.prompt" < "$STUB/codex.reply.$n" > "$out"
 elif [ -f "$STUB/codex.reply" ]; then probe "$STUB/codex.prompt" < "$STUB/codex.reply" > "$out"; fi
+# With --json, its events on standard output: one turn, with the tokens in $STUB/codex.usage.
+case " $(cat "$STUB/codex.args") " in *" --json "*)
+  echo '{"type":"thread.started","thread_id":"t"}'
+  [ ! -f "$STUB/codex.usage" ] || printf '{"type":"turn.completed","usage":%s}\n' "$(cat "$STUB/codex.usage")" ;;
+esac
 exit "$(cat "$STUB/codex.rc" 2>/dev/null || echo 0)"
 EOF
 cat > "$BIN/agy" <<'EOF'
@@ -378,7 +383,7 @@ done
 n=$(( $(cat "$STUB/agy.n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$STUB/agy.n"
 r="$STUB/agy.reply"; [ ! -f "$r.$n" ] || r="$r.$n"
 [ ! -f "$STUB/agy.updates-codex" ] || cat "$STUB/agy.updates-codex" > "$STUB/codex.version"
-[ ! -f "$r" ] || printf '{"status":"SUCCESS","error":null,"structured_output":%s}\n' "$(probe "$STUB/agy.prompt" < "$r")"
+[ ! -f "$r" ] || printf '{"status":"SUCCESS","error":null,"structured_output":%s,"usage":%s}\n' "$(probe "$STUB/agy.prompt" < "$r")" "$(cat "$STUB/agy.usage" 2>/dev/null || echo '{}')"
 exit "$(cat "$STUB/agy.rc" 2>/dev/null || echo 0)"
 EOF
 # pi takes its prompt on stdin, prints its reply, and is asked first whether it is signed in.
@@ -839,6 +844,47 @@ BASELINE_REVIEW_TIMEOUT=1 t "a reviewer that stops on TERM and leaves a process 
 t "and that process is killed"          not kill -0 "$(cat "$STUB/codex.childpid")"
 unset BASELINE_REVIEW_ATTEMPTS
 
+# --- review: what reviews use ----------------------------------------------------------------
+
+USAGE="$CLONE/.git/baseline-usage.jsonl"
+CODEX_USE='{"input_tokens":1500,"cached_input_tokens":1000,"output_tokens":200}'
+AGY_USE='{"input_tokens":300,"output_tokens":40,"cache_read_tokens":9000,"total_tokens":340}'
+used() { echo "$CODEX_USE" > "$STUB/codex.usage"; echo "$AGY_USE" > "$STUB/agy.usage"; }
+last_of() { local r=$1; shift; jq -c --arg r "$r" 'select(.reviewer == $r)' "$USAGE" | tail -n 1 | jq -e "$@"; }
+lastline() { test "$(grep -v '^$' "$T/review.out" | tail -n 1)" = "$1"; }
+rm -f "$USAGE"
+fresh; used; finding "counts-wrong-marker" > "$STUB/codex.reply"; review --task "$T/task"
+t "a round adds one line for each reviewer to the machine's record" test "$(wc -l < "$USAGE" | tr -d ' ')" = 2
+t "codex's tokens are its input not read from its cache, and its output" last_of codex '.tokens == 700'
+t "codex is asked for its events as JSON"  has "$STUB/codex.args" "--json"
+t "gemini's tokens are the total its envelope gives" last_of gemini '.tokens == 340'
+t "a line names the project, the branch, the round and the review" last_of codex --arg p "$PROJ" '.project == $p and .branch == "work" and .round == 1 and (.review | length) > 0'
+t "and holds the verdict, the findings, the attempts, the time and the prompt's size" \
+  last_of codex '.verdict == "FINDINGS" and .findings == 1 and .attempts == 1 and (.seconds | type) == "number" and .prompt_bytes > 1000 and (.at | test("^[0-9-]+T[0-9:]+Z$"))'
+t "and nothing else"                    last_of gemini 'keys == (["at","attempts","branch","findings","project","prompt_bytes","review","reviewer","round","seconds","tokens","verdict"] | sort)'
+t "it holds no finding text"            not has "$USAGE" "counts-wrong-marker"
+t "and no code"                         not has "$USAGE" "brand-new-file"
+t "only the owner can read it"          test "$(ls -l "$USAGE" | cut -c 1-10)" = "-rw-------"
+t "the round ends with the review's totals" lastline "== used by this review so far: 1 round, 1040 tokens"
+stubs; used; review
+t "the next round adds to them"         lastline "== used by this review so far: 2 rounds, 2080 tokens"
+t "and passed"                          has "$T/review.out" "== result: PASS"
+echo four >> "$PROJ/app.txt"; stubs; used; review
+t "a review that carries on a pass carries on its totals" lastline "== used by this review so far: 3 rounds, 3120 tokens"
+stubs; used; rm -f "$STUB/agy.usage"; review --restart --task "$T/task"
+t "a review started over has totals of its own, and names a reviewer that reported no tokens" \
+  lastline "== used by this review so far: 1 round, 700 tokens (no count reported by: gemini)"
+t "whose line has no tokens"            last_of gemini '.tokens == null'
+fresh; used; echo "this is not json" > "$STUB/codex.reply"
+BASELINE_REVIEW_ATTEMPTS=2 t "a reviewer that cannot answer: exit 2" rc_is 2 review --task "$T/task"
+t "is recorded too, with no verdict and the tokens of every attempt" last_of codex '.verdict == null and .findings == null and .attempts == 2 and .tokens == 1400'
+t "and the round still ends with the totals" lastline "== used by this review so far: 1 round, 1740 tokens"
+chmod 000 "$USAGE"
+fresh; review --task "$T/task"
+t "a record that cannot be written does not stop the review" has "$T/review.out" "== result: PASS"
+t "it says so"                          has "$T/review.out" "could not be recorded in $USAGE"
+chmod 600 "$USAGE"
+
 # --- review: files nobody writes by hand -------------------------------------------------------
 
 # These tests commit to the work branch; it is put back as it was at the end.
@@ -1182,7 +1228,7 @@ rm -f "$STUB/codex.prompt"
 t "the next call asks no reviewer: exit 4" rc_is 4 review
 t "nobody was asked"                    not test -e "$STUB/codex.prompt"
 t "it says the review stopped"          has "$T/review.out" "== result: STOPPED"
-t "what the review cost"                grep -qx "What it cost: 5 rounds, on a change of [0-9]* changed lines. Tokens are not recorded." "$T/review.out"
+t "what the review cost"                grep -qx "What it cost: 5 rounds and 0 tokens, as the reviewers' CLIs reported them, on a change of [0-9]* changed lines." "$T/review.out"
 t "where the findings kept landing"     has "$T/review.out" "  5  app.txt"
 t "the blocking findings still open"    has "$T/review.out" "  R5-codex-1  app.txt:2  still counts wrong"
 t "and what to do next"                 has "$T/review.out" "Next: split the change with /plan, or remove the part the findings keep landing on."
