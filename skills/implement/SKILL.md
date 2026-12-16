@@ -261,3 +261,10 @@ again.
 What changed, layer by layer, how it was verified, the review results, which issues you planned
 on the way and what came of each, what was merged, which issues were closed, anything the
 project has fallen behind on, and anything left for a person, with the exact command.
+
+End it with what comes next: run `~/.claude/baseline/bin/baseline next` once the work has merged
+and its issues are closed, and give its recommendation, its reason and its command, as `/next`
+reports them. Where the work did not merge (`Merge: manual`, or a cause that went to the owner),
+`/next` cannot yet say what follows it: say what is waiting, on what, and the commands that
+finish it, and end with `/next`, to be run once they have. Do not start that next piece of work:
+the owner runs the command.
