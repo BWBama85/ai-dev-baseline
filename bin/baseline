@@ -1531,12 +1531,15 @@ project_line() {
     echo "note     project $top: the Reviewers line of its block is no longer read. Who reviews is set with git config baseline.reviewers, and is Codex without it. /adopt removes the line at its next refresh."
   # Baseline v3 is retired: no work starts in a checkout that still tracks what it put in a project.
   # Only what the index holds counts, so a leftover that /adopt leaves in place never blocks work.
-  # A hook that ran v3's gates needs these scripts: v3's own copies are gone with its install, and
-  # a project's copies are among the files below. /adopt removes such hooks with them.
+  # A hook counts when its command names a v3 gate's path at all: how it runs it is not parsed.
   v3=$(cd "$top" && {
     for want in .ai-dev-baseline agents.toml .claude/scripts/implement-issue-gate.sh .claude/scripts/precommit-gate.sh; do
       [ -z "$(git ls-files -z -- "$want" | head -c 1)" ] || printf '%s\n' "$want"
     done | sed 's|^\.ai-dev-baseline$|.ai-dev-baseline/|'
+    git show :.claude/settings.json 2>/dev/null |
+      jq -r '[.hooks? // {} | .. | .command? // empty | strings
+              | select(contains(".claude/scripts/precommit-gate.sh") or contains(".claude/scripts/implement-issue-gate.sh"))]
+        | if length > 0 then "a hook in .claude/settings.json that names v3'"'"'s precommit-gate.sh or implement-issue-gate.sh" else empty end' 2>/dev/null
   } | paste -s -d '|' - | sed 's/|/, /g')
   [ -n "$v3" ] || return 0
   # A pinned v3 install is removed by its own uninstaller, which /adopt leaves to the owner.
