@@ -2349,6 +2349,16 @@ t "the older issue is ready after it"   says_next "ready:     /implement 1  issu
 nx '[i(14)]'
 nxt
 t "a branch merged into the default branch is no sign of work" says_next "why:       It is the oldest work ready, and in no release goal."
+git -C "$NX" branch 16-squashed work
+nx '[(i(16) | .closedByPullRequestsReferences.nodes = [{number: 40, state: "MERGED"}])]'
+nxt
+t "nor is one left behind by a squash merge of its pull request" says_next "why:       It is the oldest work ready, and in no release goal."
+nx '[(i(10) | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), i(11), (i(12) | .subIssues.nodes = [sub(17; "OPEN"), sub(18; "OPEN")]), i(17), i(18)]'
+nxt
+t "a layer split again stands for its own layers" sh -c 'grep "^layer:" "$1" | tr -s " " | paste -s -d "|" - | grep -qx "layer: #11 not started|layer: #17 not started|layer: #18 not started"' _ "$T/next.out"
+nx '[i(2), (i(10) | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), i(11), (i(12) | .subIssues.nodes = [sub(17; "OPEN"), sub(18; "OPEN")]), i(17), (i(18) | by(2))]'
+nxt
+t "whose blockers hold the stack"       says_next "blocked:   #10 issue 10  (by #2)"
 
 nx '[i(1), i(2), (i(10) | goal("v1.1.0") | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), (i(11) | by(2)), (i(12) | by(11))]' "v1.1.0"
 nxt

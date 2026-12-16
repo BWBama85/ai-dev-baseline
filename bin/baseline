@@ -1672,7 +1672,7 @@ NEXT_QUERY='query($owner: String!, $name: String!, $endCursor: String) {
         labels(first: 50) { nodes { name } }
         milestone { title }
         blockedBy(first: 50) { nodes { number state repository { nameWithOwner } } }
-        closedByPullRequestsReferences(first: 10) { nodes { number state } }
+        closedByPullRequestsReferences(first: 10, includeClosedPrs: true) { nodes { number state } }
         subIssues(first: 100) { nodes { number state repository { nameWithOwner }
           closedByPullRequestsReferences(first: 10, includeClosedPrs: true) { nodes { number state } } } }
       }
@@ -1693,7 +1693,10 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
     | select($last == "" or ver > ($last | ver))] | sort_by(ver)) as $goals
 | def ref: if .repository.nameWithOwner == $me then "#\(.number)" else "\(.repository.nameWithOwner)#\(.number)" end;
   def marked: any(.labels.nodes[]?; .name == "planned");
+  # A branch counts only while no pull request for the issue has merged: one left behind by a
+  # squash merge is not an ancestor of the default branch.
   def progress: ([.closedByPullRequestsReferences.nodes[]? | select(.state == "OPEN") | "pull request #\(.number)"]
+      + [.closedByPullRequestsReferences.nodes[]? | select(.state == "MERGED") | "merged in #\(.number)"]
       + (.number as $n | [$br[] | select(startswith("\($n)-")) | "branch \(.)"]) | .[0]) // "not started";
   def done: ([.closedByPullRequestsReferences.nodes[]? | select(.state == "MERGED") | "merged in #\(.number)"] | .[0]) // "closed";
   def waits_on($members): [.blockedBy.nodes[]? | select(.state == "OPEN")
@@ -1701,7 +1704,10 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
       | {n: .number, ref: ref, here: (.repository.nameWithOwner == $me)}];
   ([$open[].subIssues.nodes[] | select(.repository.nameWithOwner == $me) | .number]) as $layers
 | [$open[] | select(.number as $n | $layers | index($n) | not)
-   | [.subIssues.nodes[] | select(.repository.nameWithOwner == $me)] as $subs
+   # A layer that /plan split again stands for its own layers, in their order.
+   | def flat: if .state == "OPEN" and any($by["\(.number)"].subIssues.nodes[]?; .repository.nameWithOwner == $me)
+       then $by["\(.number)"].subIssues.nodes[] | select(.repository.nameWithOwner == $me) | flat else . end;
+     [.subIssues.nodes[] | select(.repository.nameWithOwner == $me) | flat] as $subs
    | {n: .number, title, created: .createdAt, ms: .milestone.title,
       elsewhere: [.subIssues.nodes[] | select(.repository.nameWithOwner != $me) | ref]}
      + if (.subIssues.nodes | length) == 0 then
@@ -1717,7 +1723,7 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
          | .marked = (.unmarked == [])
          | .status = (if any(.layers[]; .status != "not started") then "partly built" else "not started" end)
        end
-   | .started = (.status != "not started")
+   | .started = (.status != "not started" and (.layers != null or (.status | startswith("merged") | not)))
    | .key = [(if .started then 0 else 1 end), ((.ms as $m | $goals | index($m)) // ($goals | length)), .created, .n]]
 | map(select((.close or .nothing) | not)) as $work
 | ($work | map(. as $u | [$work[] | select(.n != $u.n) | select(any(.blockers[]; .here and (.n as $b | $u.members | index($b))))] as $w
