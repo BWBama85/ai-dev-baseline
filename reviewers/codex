@@ -4,6 +4,7 @@
 #   codex --version                                              its CLI's version, or how to install it
 # Where its CLI reports the tokens a run used, an adapter writes them, a whole number, to
 # <reply-file>.tokens, read from the CLI's structured output. Writing nothing there means none.
+# Where its CLI says its own quota is used up, the adapter writes what it said to <reply-file>.quota.
 # It cannot change anything. Its filesystem sandbox is read-only, and it is started without the
 # owner's config, apps or plugins: with those, a review session carries connector tools (GitHub,
 # mail, drive, a code REPL) that write outside any sandbox. It is also started without the owner's
@@ -38,5 +39,10 @@ shift 5
   jq -R -n '[inputs | fromjson? | select(type == "object" and .type == "turn.completed") | .usage
              | (.input_tokens // 0) - (.cached_input_tokens // 0) + (.output_tokens // 0)]
             | if length == 0 then empty else add end' "$reply.events" > "$reply.tokens" 2>/dev/null
+  # A used-up limit ends the run with a failed turn or an error event, whose message is the one
+  # Codex writes for that error ("You've hit your usage limit ... Try again at ...").
+  jq -R -n -r '[inputs | fromjson? | select(type == "object" and (.type == "turn.failed" or .type == "error"))
+                | (.error.message // .message) | strings | select(test("^You[\u2019'"'"']ve hit your usage limit"))] | first // empty' \
+    "$reply.events" > "$reply.quota" 2>/dev/null
   exit "$rc"
 }

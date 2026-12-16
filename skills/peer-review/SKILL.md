@@ -81,12 +81,14 @@ round.
 - **Exit 0, `PASS`**: every reviewer passed this exact tree, notes or not. Go to step 4.
 - **Exit 1, `FAIL`**: blocking findings, each with an id such as `R1-codex-2`, listed under
   "to fix". Go to step 3. A note in the same round waits for step 4.
-- **Exit 2, `FAIL`**: a reviewer could not be asked, or could not answer, and nothing was
-  recorded. This is a fault to fix, not a result. The command's own output is the procedure: it
+- **Exit 2, `FAIL`**: a reviewer could not be asked, or could not answer, and the round does not
+  count. This is a fault to fix, not a result. The command's own output is the procedure: it
   names the reviewer and the cause, the log to read where there is one, and what to run next.
   Find the cause from that, fix it, and run the review again the way the output says. Do not
   change who reviews to get past it: only the owner does that. Only a cause you cannot act on
   (signing in to an account, an exhausted quota) goes to the owner, with the exact command.
+  Reaching the machine's daily cap on review tokens is such a cause: give the owner what the
+  output says, and never raise the cap yourself. Only the owner raises it.
 - **Exit 3, `refused`**: the change is larger than a review takes (over 1,000 changed lines; over
   300 a round goes ahead and says it is larger than a layer should be). Nothing was sent. Do what
   the command's output says. Only the owner can let one review through, by asking for it in their
