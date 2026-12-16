@@ -714,11 +714,11 @@ t "under the whole commit id, with its line" has "$T/approved.out" "(N1): fixed 
 git -C "$PROJ" reset -q --hard HEAD~1
 t "a fix the branch no longer holds is not approved: exit 1" rc_is 1 approved
 t "and it names the note"               has "$T/approved.out" "note N1 on the record of work is fixed in"
-ln -s $$ "$NOTES.lock"; ( sleep 1; rm -f "$NOTES.lock" ) & echo "N1: left later" > "$T/outcomes"
+echo $$ > "$NOTES.lock"; ( sleep 1; rm -f "$NOTES.lock" ) & echo "N1: left later" > "$T/outcomes"
 t "outcomes wait for whoever is rewriting the record of notes" approved --notes "$T/outcomes"
 wait
 t "and then go on it"                   has "$T/approved.out" "(N1): left: later"
-ln -s $$ "$NOTES.lock"; echo "N1: left much later" > "$T/outcomes"
+echo $$ > "$NOTES.lock"; echo "N1: left much later" > "$T/outcomes"
 t "but not for ever: exit 3"            rc_is 3 approved --notes "$T/outcomes"
 rm -f "$NOTES.lock"
 rm "$NOTES"
@@ -1347,10 +1347,24 @@ sleep 1
 t "a second review in the same worktree is refused: exit 3" rc_is 3 sh -c 'cd "$1" && PATH="$2" "$3" review' _ "$PROJ" "$BIN:$SYS" "$BASELINE"
 wait
 t "and the first one finishes"          has "$T/review.out" "== result: PASS"
-fresh; ln -s 999999 "$PROJ/.git/baseline-review.lock"
+fresh; echo 3 > "$STUB/codex.slow"
+review --task "$T/task" &
+sleep 1
+t "the lock a review holds is an ordinary file, which the sandbox leaves alone" sh -c 'test -f "$1" && ! test -L "$1"' _ "$PROJ/.git/baseline-review.lock"
+t "and it names the process that holds it" sh -c 'kill -0 "$(cat "$1")"' _ "$PROJ/.git/baseline-review.lock"
+wait
+fresh; echo 999999 > "$PROJ/.git/baseline-review.lock"
 t "a lock left by a process that is gone is taken over" review --task "$T/task"
-t "and released at the end"             not test -L "$PROJ/.git/baseline-review.lock"
-fresh; ln -s 999999 "$PROJ/.git/baseline-review.lock"; echo 2 > "$STUB/codex.slow"
+t "and released at the end"             not test -e "$PROJ/.git/baseline-review.lock"
+fresh; ln -s 999999 "$PROJ/.git/baseline-review.lock"
+t "so is one an earlier release left as a symlink" review --task "$T/task"
+t "and it is gone at the end too"       not test -L "$PROJ/.git/baseline-review.lock"
+fresh; echo $$ > "$PROJ/.git/baseline-review.lock"
+t "a lock a live process holds refuses the review: exit 3" rc_is 3 review --task "$T/task"
+t "and names that process"              has "$T/review.out" "(process $$)"
+t "and leaves its lock alone"           test "$(cat "$PROJ/.git/baseline-review.lock")" = "$$"
+rm -f "$PROJ/.git/baseline-review.lock"
+fresh; echo 999999 > "$PROJ/.git/baseline-review.lock"; echo 2 > "$STUB/codex.slow"
 ( cd "$PROJ" && PATH="$BIN:$SYS" "$BASELINE" review --task "$T/task" > "$T/race1.out" 2>&1; echo $? > "$T/race1.rc" ) &
 ( cd "$PROJ" && PATH="$BIN:$SYS" "$BASELINE" review --task "$T/task" > "$T/race2.out" 2>&1; echo $? > "$T/race2.rc" ) &
 wait
