@@ -1606,6 +1606,29 @@ t "/adopt is told to remove one on a refresh" sh -c 'grep -q "may hold a .Review
 t "/implement takes --reviewers, in a header that is one quoted string" grep -qxF 'argument-hint: "<issue number(s) | what to do> [--reviewers <names>]"' "$SRC/skills/implement/SKILL.md"
 t "and so does /peer-review"            grep -qxF 'argument-hint: "[what the change is for] [--reviewers <names>]"' "$SRC/skills/peer-review/SKILL.md"
 
+# Baseline v3 is retired: ready refuses a checkout that still tracks what v3 put in a project.
+V3P="$T/v3proj"; project "$V3P"; PROJ=$V3P
+echo '[gates]' > "$V3P/agents.toml"
+t "a v3 file nobody tracks does not stop work: exit 0" ready
+git -C "$V3P" add agents.toml
+t "a tracked v3 agents.toml does: exit 1" rc_is 1 ready
+t "naming it, and the way out"          says "$T/ready.out" "FIX project $V3P: baseline v3 is still in it: agents.toml. Do the /adopt steps, which remove it, as their own change landed on the default branch. Then bring this branch up to date with the default branch."
+mkdir "$V3P/.ai-dev-baseline"; echo d > "$V3P/.ai-dev-baseline/décisions.md"; echo p > "$V3P/.ai-dev-baseline/patterns.md"
+git -C "$V3P" add .ai-dev-baseline; ready
+t "its directory is named once"         has "$T/ready.out" "baseline v3 is still in it: .ai-dev-baseline/, agents.toml."
+git -C "$V3P" commit -q -m "v3 files"; git -C "$V3P" rm -q -r agents.toml .ai-dev-baseline
+t "once /adopt has staged their removal, work starts, before the commit: exit 0" ready
+mkdir -p "$V3P/.claude/scripts"; echo gate > "$V3P/.claude/scripts/precommit-gate.sh"; echo gate > "$V3P/.claude/scripts/implement-issue-gate.sh"
+git -C "$V3P" add .claude/scripts
+t "v3's two gate scripts stop it: exit 1" rc_is 1 ready
+t "both named"                          has "$T/ready.out" "baseline v3 is still in it: .claude/scripts/implement-issue-gate.sh, .claude/scripts/precommit-gate.sh."
+git -C "$V3P" rm -q -r -f .claude/scripts
+mkdir -p "$V3P/.ai-dev-baseline"; printf 'mode = "pinned"\n' > "$V3P/.ai-dev-baseline/upstream.toml"; git -C "$V3P" add .ai-dev-baseline
+t "a pinned v3 install stops it: exit 1" rc_is 1 ready
+t "with one instruction, the owner's uninstaller first" says "$T/ready.out" "FIX project $V3P: baseline v3 is still in it, as a pinned install: .ai-dev-baseline/. First the owner runs its own uninstaller (.claude/adb/lib/pinned-install.sh, as its usage says). Then do the /adopt steps, which remove the rest, as their own change landed on the default branch, and bring this branch up to date with the default branch."
+t "and no other"                        test "$(grep -c '^FIX' "$T/ready.out")" = 1
+git -C "$V3P" rm -q -r -f .ai-dev-baseline
+
 LINKED="$T/linked"; project "$LINKED" "codex"
 mkdir "$LINKED/docs"; git -C "$LINKED" mv AGENTS.md docs/instructions.md; rm "$LINKED/CLAUDE.md"
 ln -s docs/instructions.md "$LINKED/AGENTS.md"; ln -s docs/instructions.md "$LINKED/CLAUDE.md"

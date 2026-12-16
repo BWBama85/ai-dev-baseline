@@ -33,8 +33,10 @@ review's patch. Do this without asking; it lands as a pull request like any chan
   `pnpm-lock.yaml`, `yarn.lock`, `composer.lock`, `Cargo.lock`, `Gemfile.lock`, `poetry.lock`,
   `uv.lock`, `go.sum`. Any other lockfile is a generated file like the rest.
 - Leftovers from baseline v3: `agents.toml`, `.ai-dev-baseline/`,
-  `.claude/scripts/precommit-gate.sh`, `.claude/state/`, and hooks in `.claude/settings.json`
-  that call baseline scripts.
+  `.claude/scripts/precommit-gate.sh`, `.claude/scripts/implement-issue-gate.sh`,
+  `.claude/state/`, and hooks in `.claude/settings.json` that call baseline scripts, those two
+  gates among them. `baseline ready` refuses to start work while the checkout tracks
+  `agents.toml`, `.ai-dev-baseline/` or either gate script.
 
 ## 2. Choose the check
 
@@ -109,9 +111,12 @@ the project's, not a leftover: keep it. `.claude/settings.json` is the project's
 taking out only the hook entries that call a baseline v3 script, and keep every other hook,
 permission and setting.
 
-One exception: if `.ai-dev-baseline/upstream.toml` says `mode = "pinned"`, the project carries a
-vendored v3 install with its own uninstaller (`.claude/adb/lib/pinned-install.sh`). Leave it,
-finish the rest, and tell the owner; that uninstaller is theirs to run.
+One exception: if a tracked `.ai-dev-baseline/upstream.toml` says `mode = "pinned"` (as the
+index holds it: `git show :.ai-dev-baseline/upstream.toml`), the project carries a
+vendored v3 install with its own uninstaller (`.claude/adb/lib/pinned-install.sh`). That
+uninstaller is the owner's to run, and `baseline ready` refuses work until it has. So look for it
+in step 1, and if it is there, stop before changing anything: tell the owner to run it, and do
+this adoption once they have.
 
 ## 5. Verify and land
 

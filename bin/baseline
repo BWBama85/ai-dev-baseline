@@ -1510,7 +1510,7 @@ cmd_answer() {
 # --- ready and doctor -------------------------------------------------------------------------
 
 project_line() {
-  local top want missing=""
+  local top want missing="" v3
   top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "note     this directory is not a git repository: NOT SET UP. Do the /adopt steps before any other work here."; return 0; }
   # Claude reads the block when CLAUDE.md imports AGENTS.md, or when the two are one file.
   if grep -q 'baseline:start' "$top/AGENTS.md" 2>/dev/null &&
@@ -1529,9 +1529,21 @@ project_line() {
   # Wherever the block is: an earlier release wrote this line into every project.
   ! ( cd "$top" && project_block 2>/dev/null ) | grep -q '^- Reviewers:' ||
     echo "note     project $top: the Reviewers line of its block is no longer read. Who reviews is set with git config baseline.reviewers, and is Codex without it. /adopt removes the line at its next refresh."
-  if [ -e "$top/agents.toml" ] || [ -d "$top/.ai-dev-baseline" ]; then
-    echo "note     project $top: baseline v3 files are present. /adopt removes them."
+  # Baseline v3 is retired: no work starts in a checkout that still tracks what it put in a project.
+  # Only what the index holds counts, so a leftover that /adopt leaves in place never blocks work.
+  v3=$(cd "$top" && {
+    for want in .ai-dev-baseline agents.toml .claude/scripts/implement-issue-gate.sh .claude/scripts/precommit-gate.sh; do
+      [ -z "$(git ls-files -z -- "$want" | head -c 1)" ] || printf '%s\n' "$want"
+    done | sed 's|^\.ai-dev-baseline$|.ai-dev-baseline/|'
+  } | paste -s -d '|' - | sed 's/|/, /g')
+  [ -n "$v3" ] || return 0
+  # A pinned v3 install is removed by its own uninstaller, which /adopt leaves to the owner.
+  if git -C "$top" show :.ai-dev-baseline/upstream.toml 2>/dev/null | grep -qE '^[[:space:]]*mode[[:space:]]*=[[:space:]]*"pinned"'; then
+    echo "FIX      project $top: baseline v3 is still in it, as a pinned install: $v3. First the owner runs its own uninstaller (.claude/adb/lib/pinned-install.sh, as its usage says). Then do the /adopt steps, which remove the rest, as their own change landed on the default branch, and bring this branch up to date with the default branch."
+  else
+    echo "FIX      project $top: baseline v3 is still in it: $v3. Do the /adopt steps, which remove it, as their own change landed on the default branch. Then bring this branch up to date with the default branch."
   fi
+  return 1
 }
 
 # The permission mode Claude Code is configured to start in. A command cannot see the mode of the
@@ -1584,7 +1596,7 @@ cmd_ready() {
   esac
 
   mode_line || bad=1
-  project_line
+  project_line || bad=1
   if [ "$bad" -eq 0 ]; then echo "READY"; else echo "NOT READY: fix each FIX line above, then run $SELF ready$(naming "$reviewers" "the command") again"; fi
   return "$bad"
 }
