@@ -289,21 +289,26 @@ starts: a run never has two pieces in flight. Each piece is built in a git workt
 for it from the up-to-date default branch. The run never changes the checkout it was started in,
 so that work another session has there, a review in progress included, is left as it is.
 
-The request's own issue, where it named one, comes first, unless it is passed over below. Then,
+The request's own issue, where it named one, comes first, unless it is passed over below. Where
+`/plan` turns it into issues of their own, the first of them not passed over is that piece, and
+the rest come through `/next`. Then,
 and after each piece, ask `/next` (`~/.claude/baseline/bin/baseline next`) and take the first
 command it prints, its `next:` line and then its `ready:` lines in order, that is not passed
 over. Passed over, and named in the report, are:
 
 - an issue passed over in this run: one that `/plan` left unmarked as not work to build;
 - work this run did not start: a branch of it (`<number>-...`, for the issue or any of its
-  layers) exists here or on the remote (`git branch -a --list`) that this run did not make. It
-  is left to whoever started it, another session or an earlier run, and finished there by
-  `/implement <its issue>`;
+  layers) exists here or on the remote (`git fetch`, then `git branch -a --list`) that this run
+  did not make. It is left to whoever started it, another session or an earlier run, and
+  finished there by `/implement <its issue>`;
+- a release already started: a `Release <version>` pull request is open for it, or its tag
+  exists;
 - under `milestone`, an issue outside that goal (`gh issue view <n> --json milestone`), and
   any release but `/release <name>`.
 
 Then do it: `/plan <n>` as `/plan` says, `/implement <n>` from step 0 of this page, and
-`/release <version>` as `/release` says (read their `SKILL.md` where they are not loaded). A
+`/release <version>` as `/release` says, leaving the waiting pull requests of its step 2 that
+this run did not open as they are (read their `SKILL.md` where they are not loaded). A
 release `/next` offers is cut when it comes up. With no tracker (`next: unknown`), the next piece
 is the plan file's first layer not yet merged, as `/next` says.
 
