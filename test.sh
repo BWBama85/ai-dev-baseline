@@ -1977,6 +1977,9 @@ for a in "$@"; do
   prev=$a
 done
 case "$*" in
+  "api graphql"*subIssues*) src=$(cat "$STUB/gh.graphql") ;;   # what next reads
+  *"/tags"*) src=$(cat "$STUB/gh.tags") ;;
+  *"/compare/"*) src=$(cat "$STUB/gh.compare") ;;
   "auth status"*) exit "$(cat "$STUB/gh.auth" 2>/dev/null || echo 0)" ;;
   stack*--help*) [ ! -f "$STUB/gh.nostack" ] || exit 1; cat "$STUB/gh.stackhelp" 2>/dev/null || echo "--json --auto --open --yes --upstack"; exit 0 ;;
   "stack view --json"*) [ ! -f "$STUB/gh.stackrc" ] || exit "$(cat "$STUB/gh.stackrc")"; [ -f "$STUB/gh.stack" ] || exit 2; src=$(cat "$STUB/gh.stack") ;;
@@ -2284,6 +2287,110 @@ t "and an outdated one, with the upgrade command" has "$T/ready.out" "gh extensi
 stubs
 ( cd "$STK" && PATH="$BIN:$SYS" "$BASELINE" ready ) > "$T/ready.out" 2>&1
 t "and is content when it is there"      not has "$T/ready.out" "gh extension install"
+
+# --- what comes next ----------------------------------------------------------------------------
+
+NX="$T/nextproj"
+project "$NX"
+git -C "$NX" remote add origin https://github.com/example/nextproj.git
+# The tracker's answer, one page: nx '<jq for the open issues>' [<open milestones>]. i(n) is an open
+# issue that carries the mark, opened on day n; sub(n; state) is a sub-issue of this repository.
+nx() {
+  stubs
+  jq -n --arg ms "${2:-}" '
+    def i($n): {number: $n, title: "issue \($n)", createdAt: ("2026-01-" + ($n | tostring | if length == 1 then "0" + . else . end) + "T00:00:00Z"),
+      labels: {nodes: [{name: "planned"}]}, milestone: null, blockedBy: {nodes: []},
+      closedByPullRequestsReferences: {nodes: []}, subIssues: {nodes: []}};
+    def sub($n; $st): {number: $n, state: $st, repository: {nameWithOwner: "example/nextproj"}, closedByPullRequestsReferences: {nodes: []}};
+    def by($n): .blockedBy.nodes += [{number: $n, state: "OPEN", repository: {nameWithOwner: "example/nextproj"}}];
+    def unmarked: .labels.nodes = [];
+    def goal($g): .milestone = {title: $g};
+    {data: {repository: {nameWithOwner: "example/nextproj", defaultBranchRef: {name: "main"},
+      milestones: {nodes: [$ms | split(" ")[] | select(. != "") | {title: .}]},
+      issues: {pageInfo: {hasNextPage: false, endCursor: null}, nodes: ('"$1"')}}}}' > "$STUB/gh.graphql"
+}
+nxt() { ( cd "$NX" && PATH="$BIN:$SYS" "$BASELINE" next ) > "$T/next.out" 2>&1; }
+says_next() { grep -qxF -- "$1" "$T/next.out"; }   # a whole line of the answer, spaces as printed
+
+nx '[i(3)]'
+t "a single issue: exit 0"              nxt
+t "is the one to build"                 says_next "next:      /implement 3"
+t "with why"                            says_next "why:       It is the oldest work ready, and in no release goal."
+t "and nothing else"                    test "$(wc -l < "$T/next.out" | tr -d ' ')" = 2
+t "the tracker is read once, all of it" has "$STUB/gh.calls" "api graphql --paginate"
+t "and a project without releases reads no tags" not has "$STUB/gh.calls" "/tags"
+
+nx '[(i(3) | unmarked), i(5)]'
+nxt
+t "an issue without the mark is offered to plan, not to build" says_next "next:      /plan 3"
+t "and the one that has it is ready after it" says_next "ready:     /implement 5  issue 5"
+
+nx '[(i(10) | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), i(11), i(12), i(14)]'
+nxt
+t "a parent with layers is offered as the parent" says_next "next:      /implement 10"
+t "with each layer, bottom first"       sh -c 'grep "^layer:" "$1" | tr -s " " | paste -s -d "|" - | grep -qx "layer: #11 not started|layer: #12 not started"' _ "$T/next.out"
+t "and no layer is offered by itself"   not grep -qE '^(ready|next): +/implement 1[12]' "$T/next.out"
+
+git -C "$NX" branch 13-third main
+nx '[i(1), (i(10) | .subIssues.nodes = [(sub(11; "CLOSED") | .closedByPullRequestsReferences.nodes = [{number: 20, state: "MERGED"}]), sub(12; "OPEN"), sub(13; "OPEN")]),
+     (i(12) | .closedByPullRequestsReferences.nodes = [{number: 21, state: "OPEN"}]), i(13)]'
+nxt
+t "a partly merged stack comes before older new work" says_next "next:      /implement 10"
+t "since it is started"                 says_next "why:       Its stack is partly built, and started work comes before new work."
+t "a merged layer says so"              says_next "layer:     #11 merged in #20"
+t "a layer with a pull request names it" says_next "layer:     #12 pull request #21"
+t "a layer with a branch names it"      says_next "layer:     #13 branch 13-third"
+t "the older issue is ready after it"   says_next "ready:     /implement 1  issue 1"
+
+nx '[i(1), i(2), (i(10) | goal("v1.1.0") | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), (i(11) | by(2)), (i(12) | by(11))]' "v1.1.0"
+nxt
+t "a stack blocked from outside waits, and its blocker comes first" says_next "next:      /implement 2"
+t "saying why"                          says_next "why:       It blocks #10, which would come first."
+t "the stack is listed as blocked by that issue alone" says_next "blocked:   #10 issue 10  (by #2)"
+
+nx '[(i(10) | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), i(11), (i(12) | unmarked)]'
+nxt
+t "a stack with a layer without the mark is offered to plan as the parent" says_next "next:      /plan 10"
+t "naming the layer"                    says_next "why:       Its layers #12 have not been planned, and nothing is built before /plan has sized it."
+
+nx '[(i(30) | .subIssues.nodes = [{number: 3, state: "OPEN", repository: {nameWithOwner: "example/other"}}]), (i(31) | .subIssues.nodes = [sub(32; "CLOSED")])]'
+nxt
+t "a sub-issue in another repository is named and left out" says_next "elsewhere: example/other#3, a sub-issue of #30 in another repository, is left out"
+t "a parent whose sub-issues are all closed is ready to close" says_next "close:     #31 issue 31  (every sub-issue is closed)"
+
+sed -i.bak 's/^- Release: none/- Release: tag/' "$NX/AGENTS.md"; rm -f "$NX/AGENTS.md.bak"
+release_stubs() { echo '[{"name": "v1.0.0"}, {"name": "v1.1.0-rc.1"}, {"name": "nightly"}]' > "$STUB/gh.tags"; echo "{\"ahead_by\": ${1:-3}}" > "$STUB/gh.compare"; }
+nx '[(i(5) | goal("v1.2.0"))]' "v1.0.0 v1.1.0 v1.2.0"; release_stubs
+nxt
+t "a goal with no open issue, and changes since the last release, is a release" says_next "next:      /release v1.1.0"
+t "naming the goal, which is not the released one" says_next "why:       The current release goal, v1.1.0, has no open issue, and 3 commit(s) have merged since v1.0.0."
+t "what merged is counted from the last full release" has "$STUB/gh.calls" "compare/v1.0.0...main"
+t "the next goal's work is ready after it" says_next "ready:     /implement 5  issue 5"
+nx '[(i(5) | goal("v1.2.0"))]' "v1.1.0 v1.2.0"; release_stubs 0
+nxt
+t "with nothing merged since the last release, no release" says_next "next:      /implement 5"
+nx '[(i(5) | goal("v1.2.0")), (i(10) | .subIssues.nodes = [sub(11; "CLOSED"), sub(12; "OPEN")]), i(12)]' "v1.1.0 v1.2.0"; release_stubs
+nxt
+t "nor while a started stack has a layer to merge" says_next "next:      /implement 10"
+t "which is not listed as ready a second time" not grep -q "ready:     /release" "$T/next.out"
+
+NEXT_SKILL="$SRC/skills/next/SKILL.md"
+t "/next asks the one command"           says "$NEXT_SKILL" 'The answer comes from the tracker, read by one command, so that two sessions give the same one.'
+t "and changes nothing"                 says "$NEXT_SKILL" 'Do not work it out from the issues'"'"' text, and change nothing: no issue, label, branch or pull request.'
+t "it says the order the command follows" says "$NEXT_SKILL" 'The order it follows: work that is started and unfinished comes first, then a release that is due, then the current release goal'"'"'s issues (the open milestone with the lowest version above the last release), later goals in version order, and issues in no goal, the oldest first within each.'
+t "a parent is one piece of work"       says "$NEXT_SKILL" 'A parent whose open sub-issues are its layers is one piece of work, offered as the parent.'
+t "an unmarked one is offered to plan"  says "$NEXT_SKILL" 'An issue or a layer without `/plan`'"'"'s mark is offered to plan, not to build.'
+t "and when a release is due"           says "$NEXT_SKILL" 'A release is due where the project'"'"'s `Release` line is not `none`, the current goal has no open issue, changes have merged since the last release, and no started stack still has a layer to merge.'
+t "with no tracker, the plan file"      says "$NEXT_SKILL" '- `next: unknown`: there is no tracker to read here. Where `/plan` wrote a plan file, its first layer not yet merged is next; where there is none, say that nothing is recorded.'
+t "and it starts nothing"               says "$NEXT_SKILL" 'Do not start the work: the owner runs the command.'
+
+nx '[i(3)]'; echo 1 > "$STUB/gh.rc"
+t "a tracker that cannot be read: exit 1" rc_is 1 nxt
+t "with no answer guessed"              not grep -q '^next:' "$T/next.out"
+git -C "$NX" remote remove origin; stubs
+t "a project with no tracker: exit 0"   nxt
+t "says there is nothing to read"       says_next "next:      unknown"
+t "without asking any host"             not test -e "$STUB/gh.calls"
 
 # --- the daily watch for CLI releases ---------------------------------------------------------
 

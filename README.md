@@ -64,7 +64,8 @@ like any other failure. It is never counted as a pass.
 | `/peer-review` | `~/.claude/skills/peer-review` | The review loop and the learning step, usable alone |
 | `/adopt` | `~/.claude/skills/adopt` | Sets a project up |
 | `/release` | `~/.claude/skills/release` | Cuts a release of a project that has them |
-| `baseline` | `~/.claude/baseline/bin/baseline` | `ready`, `review`, `approved`, `pr`, `answer`, `update`, `doctor` |
+| `/next` | `~/.claude/skills/next` | Says what to do next: the issue to build, a release, or nothing |
+| `baseline` | `~/.claude/baseline/bin/baseline` | `ready`, `review`, `approved`, `pr`, `answer`, `next`, `update`, `doctor` |
 | Settings | `~/.claude/settings.json` | One update hook, and the entries that let `baseline` run with no prompt |
 
 The files are symlinks into one clone of this repository. Nothing is installed for Codex or

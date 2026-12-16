@@ -58,6 +58,10 @@
 #       Exit 0 PASS · 1 FAIL, findings to handle · 2 FAIL, the reviewer did not answer · 3 usage.
 #   baseline answer <thread-id> <reply-file>
 #       Reply to a review thread on a pull request and mark it resolved.
+#   baseline next
+#       What to work on next here, read from the tracker (GitHub's) and changing nothing: one
+#       recommendation, the command and why, then what else is ready, what is blocked and by what.
+#       Exit 0 answered (`next: unknown` where there is no tracker) · 1 the tracker could not be read.
 #   baseline update     Move this install to the newest release tag. Fast-forward only.
 #                       Exit 0 current or updated · 3 skipped or deferred (reason given) · 4 failed.
 #   baseline doctor [--probe] [--reviewers <names>]
@@ -1652,6 +1656,133 @@ cmd_doctor() {
   return "$bad"
 }
 
+# --- next -------------------------------------------------------------------------------------
+
+# Every open issue, with what next needs of it: its mark and goal, what blocks it, its pull
+# requests, and its sub-issues. One page of the host's answer per JSON object.
+NEXT_QUERY='query($owner: String!, $name: String!, $endCursor: String) {
+  repository(owner: $owner, name: $name) {
+    nameWithOwner
+    defaultBranchRef { name }
+    milestones(states: OPEN, first: 100) { nodes { title } }
+    issues(states: OPEN, first: 50, after: $endCursor, orderBy: {field: CREATED_AT, direction: ASC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        number title createdAt
+        labels(first: 50) { nodes { name } }
+        milestone { title }
+        blockedBy(first: 50) { nodes { number state repository { nameWithOwner } } }
+        closedByPullRequestsReferences(first: 10) { nodes { number state } }
+        subIssues(first: 100) { nodes { number state repository { nameWithOwner }
+          closedByPullRequestsReferences(first: 10, includeClosedPrs: true) { nodes { number state } } } }
+      }
+    }
+  }
+}'
+
+# From the pages of NEXT_QUERY, the answer: one line per fact, each starting with its kind.
+# shellcheck disable=SC2016  # jq's own variables
+NEXT_JQ='
+def isver: test("^v?[0-9]+(\\.[0-9]+)*$");
+def ver: ltrimstr("v") | split(".") | map(tonumber);
+.[0].data.repository.nameWithOwner as $me
+| [.[].data.repository.issues.nodes[]] as $open
+| ($open | map({key: "\(.number)", value: .}) | from_entries) as $by
+| ($branches | split("\n") | map(select(test("^[0-9]+-")))) as $br
+| ([.[0].data.repository.milestones.nodes[].title | select(isver)
+    | select($last == "" or ver > ($last | ver))] | sort_by(ver)) as $goals
+| def ref: if .repository.nameWithOwner == $me then "#\(.number)" else "\(.repository.nameWithOwner)#\(.number)" end;
+  def marked: any(.labels.nodes[]?; .name == "planned");
+  def progress: ([.closedByPullRequestsReferences.nodes[]? | select(.state == "OPEN") | "pull request #\(.number)"]
+      + (.number as $n | [$br[] | select(startswith("\($n)-")) | "branch \(.)"]) | .[0]) // "not started";
+  def done: ([.closedByPullRequestsReferences.nodes[]? | select(.state == "MERGED") | "merged in #\(.number)"] | .[0]) // "closed";
+  def waits_on($members): [.blockedBy.nodes[]? | select(.state == "OPEN")
+      | select(.repository.nameWithOwner != $me or (.number as $b | $members | index($b) | not))
+      | {n: .number, ref: ref, here: (.repository.nameWithOwner == $me)}];
+  ([$open[].subIssues.nodes[] | select(.repository.nameWithOwner == $me) | .number]) as $layers
+| [$open[] | select(.number as $n | $layers | index($n) | not)
+   | [.subIssues.nodes[] | select(.repository.nameWithOwner == $me)] as $subs
+   | {n: .number, title, created: .createdAt, ms: .milestone.title,
+      elsewhere: [.subIssues.nodes[] | select(.repository.nameWithOwner != $me) | ref]}
+     + if ($subs | length) == 0 then
+         {members: [.number], marked: marked, blockers: waits_on([.number]), status: progress, layers: null}
+       else
+         ([.number] + [$subs[] | select(.state == "OPEN") | .number]) as $members
+         | [$members[1:][] | $by["\(.)"] // {number: .}] as $openl
+         | {members: $members, close: (($members | length) == 1),
+            unmarked: [$openl[] | select(marked | not) | "#\(.number)"],
+            blockers: ([$openl[] | waits_on($members)[]] | unique_by(.ref)),
+            layers: [$subs[] | if .state == "OPEN" then {n: .number, status: (($by["\(.number)"] // {number: .number}) | progress)}
+                             else {n: .number, status: done} end]}
+         | .marked = (.unmarked == [])
+         | .status = (if any(.layers[]; .status != "not started") then "partly built" else "not started" end)
+       end
+   | .started = (.status != "not started")
+   | .key = [(if .started then 0 else 1 end), ((.ms as $m | $goals | index($m)) // ($goals | length)), .created]]
+| map(select(.close | not)) as $work
+| ($work | map(. as $u | [$work[] | select(.n != $u.n) | select(any(.blockers[]; .here and (.n as $b | $u.members | index($b))))] as $w
+    | ([$u.key] + [$w[].key] | min) as $k
+    | . + {key: $k, for: (if $k == $u.key then null else [$w[] | select(.key == $k) | .n][0] end),
+           action: (if (.marked | not) then "plan" elif .blockers != [] then "blocked" else "implement" end)})) as $work
+| ($work | map(select(.action != "blocked")) | sort_by(.key)) as $ready
+| ($goals[0]) as $g
+| ($release != "none" and $release != "" and $g != null and $ahead > 0
+   and ([$open[] | select(.milestone.title == $g)] | length) == 0
+   and ([$work[] | select(.layers != null and .started)] | length) == 0) as $due
+| (if ($ready | length) > 0 and $ready[0].key[0] == 0 then $ready[0]
+   elif $due then {action: "release"}
+   elif ($ready | length) > 0 then $ready[0]
+   else {action: "nothing"} end) as $rec
+| def cmd: if .action == "plan" then "/plan \(.n)" else "/implement \(.n)" end;
+  def why:
+    if .action == "release" then "The current release goal, \($g), has no open issue, and \($ahead) commit(s) have merged since \(if $last == "" then "the project began" else $last end)."
+    elif .action == "nothing" then "Nothing is ready to build or plan, and no release is due."
+    elif .action == "plan" and .layers != null then "Its layers \(.unmarked | join(", ")) have not been planned, and nothing is built before /plan has sized it."
+    elif .action == "plan" then "It has not been planned, and nothing is built before /plan has sized it."
+    elif .for != null then "It blocks #\(.for), which would come first."
+    elif .started and .layers != null then "Its stack is partly built, and started work comes before new work."
+    elif .started then "It is started (\(.status)), and started work comes before new work."
+    elif .ms != null and .ms == $g then "It is the oldest work ready in the current release goal, \($g)."
+    elif .ms != null and ($goals | index($rec.ms)) != null then "It is the oldest work ready in release goal \(.ms); the goals before it have none."
+    else "It is the oldest work ready, and in no release goal." end;
+  ("next:      " + (if $rec.action == "release" then "/release \($g)" elif $rec.action == "nothing" then "nothing" else ($rec | cmd) end)),
+  ("why:       " + ($rec | why)),
+  ($rec.layers // [] | .[] | "layer:     #\(.n) \(.status)"),
+  ($ready[] | select(.n != $rec.n) | "ready:     \(cmd)  \(.title)"),
+  ($work[] | select(.action == "blocked") | "blocked:   #\(.n) \(.title)  (by \([.blockers[].ref] | join(", ")))"),
+  ([.[] | select(.elsewhere != [])][] | "elsewhere: \(.elsewhere | join(", ")), a sub-issue of #\(.n) in another repository, is left out"),
+  ([.[] | select(.close)][] | "close:     #\(.n) \(.title)  (every sub-issue is closed)")'
+
+# What to work on next here, read from the tracker and changed nowhere.
+cmd_next() {
+  local pages release last="" ahead=0 branches default
+  [ $# -eq 0 ] || die "next: unknown argument '$1'"
+  git rev-parse --git-dir > /dev/null 2>&1 || die "next: this directory is not a git repository"
+  case "$(git config --get remote.origin.url 2>/dev/null)" in
+    *github.com*) ;;
+    *) printf 'next:      unknown\nwhy:       There is no tracker here to read: the project has no GitHub remote. The plan file /plan wrote is the list of work.\n'
+       return 0 ;;
+  esac
+  pages=$(gh api graphql --paginate -F owner='{owner}' -F name='{repo}' -f query="$NEXT_QUERY" 2>&1) ||
+    { printf 'baseline next: the tracker could not be read: %s\n' "$pages" >&2; return 1; }
+  release=$(project_block 2>/dev/null | sed -n 's/^- Release:[[:space:]]*//p' | head -n 1 | tr 'A-Z' 'a-z')
+  if [ -n "$release" ] && [ "$release" != none ]; then
+    default=$(printf '%s\n' "$pages" | jq -rs '.[0].data.repository.defaultBranchRef.name // empty')
+    last=$(gh api --paginate "repos/{owner}/{repo}/tags" --jq '.[].name' 2>&1) ||
+      { printf 'baseline next: the tags could not be read: %s\n' "$last" >&2; return 1; }
+    last=$(printf '%s\n' "$last" | jq -Rrs '[split("\n")[] | select(test("^v?[0-9]+(\\.[0-9]+)*$"))]
+      | sort_by(ltrimstr("v") | split(".") | map(tonumber)) | last // empty')
+    if [ -z "$last" ]; then ahead=1
+    else
+      ahead=$(gh api "repos/{owner}/{repo}/compare/$last...$default" --jq '.ahead_by' 2>&1) ||
+        { printf 'baseline next: what merged since %s could not be read: %s\n' "$last" "$ahead" >&2; return 1; }
+    fi
+  fi
+  branches=$(git for-each-ref --format='%(refname)' refs/heads refs/remotes/origin | sed -e 's|^refs/heads/||' -e 's|^refs/remotes/origin/||')
+  printf '%s\n' "$pages" | jq -rs --arg branches "$branches" --arg last "$last" --argjson ahead "$ahead" \
+    --arg release "$release" "$NEXT_JQ"
+}
+
 main() {
   local cmd=${1:-help}
   [ $# -eq 0 ] || shift
@@ -1663,6 +1794,7 @@ main() {
     answer)  cmd_answer "$@" ;;
     update)  cmd_update ;;
     doctor)  cmd_doctor "$@" ;;
+    next)    cmd_next "$@" ;;
     version|--version) version ;;
     help|-h|--help) sed -n '2,45p' "$ROOT/bin/baseline" | sed 's/^# \{0,1\}//' ;;
     *) die "unknown command '$cmd' (try: $SELF help)" ;;

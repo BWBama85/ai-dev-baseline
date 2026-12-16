@@ -30,10 +30,10 @@ machine and every project uses. README.md says what it does for a user.
 |---|---|
 | `rules/baseline.md` | The rules loaded in every session of every project |
 | `rules/lessons.md` | Lessons that hold in every project; loaded by Claude and shown to reviewers |
-| `skills/<name>/SKILL.md` | `/plan`, `/implement`, `/peer-review`, `/adopt`, `/release` |
+| `skills/<name>/SKILL.md` | `/plan`, `/implement`, `/peer-review`, `/adopt`, `/release`, `/next` |
 | `prompts/review.md`, `prompts/reply.schema.json` | What a reviewer is told, and the shape of its reply |
 | `reviewers/<name>` | One adapter per reviewer: `codex`, which reviews unless others are named, and `gemini` and `pi`, which review where they are named |
-| `bin/baseline` | `ready`, `review`, `approved`, `pr`, `answer`, `update`, `doctor` |
+| `bin/baseline` | `ready`, `review`, `approved`, `pr`, `answer`, `next`, `update`, `doctor` |
 | `hooks/session-start.sh` | Calls `baseline update`, throttled |
 | `bin/watch-releases`, `.github/workflows/watch.yml` | Once a day, lists new releases of the four CLIs in one issue |
 | `install.sh`, `uninstall.sh` | Links into `~/.claude`, and into Pi's agent directory where Pi is installed, settings entries, and their removal |
