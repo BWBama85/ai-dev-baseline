@@ -2308,7 +2308,9 @@ nx() {
     def goal($g): .milestone = {title: $g};
     {data: {repository: {nameWithOwner: "example/nextproj", defaultBranchRef: {name: "main"},
       milestones: {nodes: [$ms | split(" ")[] | select(. != "") | {title: .}]},
-      issues: {pageInfo: {hasNextPage: false, endCursor: null}, nodes: ('"$1"')}}}}' > "$STUB/gh.graphql"
+      issues: {pageInfo: {hasNextPage: false, endCursor: null}, nodes: (('"$1"') | . as $all   # each sub-issue names its parent
+        | map(.number as $n | .parent //= ([$all[] | select(any(.subIssues.nodes[]; .number == $n and .repository.nameWithOwner == "example/nextproj"))
+            | {number, state: "OPEN", repository: {nameWithOwner: "example/nextproj"}}] | .[0])))}}}}' > "$STUB/gh.graphql"
   echo '[]' > "$STUB/gh.tags"
 }
 t "no skill's unquoted description holds a colon and a space, which ends a YAML value" not grep -E '^description: [^"'"'"'].*: ' "$SRC"/skills/*/SKILL.md
@@ -2422,10 +2424,12 @@ t "it waits on that layer"              says_next "blocked:   #10 issue 10  (by 
 t "whichever repository the split layer's own layers are in" says_next "blocked:   #40 issue 40  (by #41, split into layers of its own)"
 t "a split layer whose layers are closed is ready to close" says_next "close:     #12 issue 12  (every sub-issue is closed)"
 t "and a layer's sub-issue elsewhere is named" says_next "elsewhere: example/other#3, a sub-issue of #41 in another repository, is left out"
-nx '[(i(6) | .parent = {number: 2, state: "OPEN", repository: {nameWithOwner: "example/other"}}), i(7)]'
+nx '[(i(6) | .parent = {number: 2, state: "OPEN", repository: {nameWithOwner: "example/other"}}), i(7),
+     (i(8) | .parent = {number: 1, state: "CLOSED", repository: {nameWithOwner: "example/nextproj"}})]'
 nxt
 t "an issue that is a layer of a stack elsewhere is not offered here" says_next "next:      /implement 7"
 t "and is named"                        says_next "elsewhere: #6, a layer of example/other#2 in another repository, is left out"
+t "nor is a layer of a closed parent"   says_next "elsewhere: #8, a layer of #1, which is closed, is left out"
 
 NEXT_SKILL="$SRC/skills/next/SKILL.md"
 t "/next asks the one command"           says "$NEXT_SKILL" 'The answer comes from the tracker, read by one command, so that two sessions give the same one.'

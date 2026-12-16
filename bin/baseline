@@ -1702,9 +1702,8 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
   def waits_on($members): [.blockedBy.nodes[]? | select(.state == "OPEN")
       | select(.repository.nameWithOwner != $me or (.number as $b | $members | index($b) | not))
       | {n: .number, ref: ref, here: (.repository.nameWithOwner == $me)}];
-  # A layer is built with its stack: one of a stack in another repository is left to that one.
-  ([$open[].subIssues.nodes[] | select(.repository.nameWithOwner == $me) | .number]
-   + [$open[] | select(.parent.state == "OPEN" and .parent.repository.nameWithOwner != $me) | .number]) as $layers
+  # An issue with a parent is a layer, built with its stack and never alone.
+  ([$open[] | select(.parent != null) | .number]) as $layers
 | [$open[] | select(.number as $n | $layers | index($n) | not)
    | [.subIssues.nodes[] | select(.repository.nameWithOwner == $me)] as $subs
    | {n: .number, title, created: .createdAt, ms: .milestone.title}
@@ -1764,8 +1763,9 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
   ($work[] | select(.action == "blocked") | "blocked:   #\(.n) \(.title)  (by \([.blockers[].ref] | join(", ")))"),
   ($open[] | select(any(.subIssues.nodes[]; .repository.nameWithOwner != $me)) | "elsewhere: \([.subIssues.nodes[]
     | select(.repository.nameWithOwner != $me) | ref] | join(", ")), a sub-issue of #\(.number) in another repository, is left out"),
-  ($open[] | select(.parent.state == "OPEN" and .parent.repository.nameWithOwner != $me)
-    | "elsewhere: #\(.number), a layer of \(.parent | ref) in another repository, is left out"),
+  ($open[] | select(.parent != null and (.parent.repository.nameWithOwner != $me or .parent.state != "OPEN"))
+    | "elsewhere: #\(.number), a layer of \(.parent | ref)\(if .parent.state == "OPEN" then " in another repository"
+      else ", which is closed" end), is left out"),
   ($open[] | select(.subIssues.nodes != [] and all(.subIssues.nodes[]; .state != "OPEN"))
     | "close:     #\(.number) \(.title)  (every sub-issue is closed)")'
 
