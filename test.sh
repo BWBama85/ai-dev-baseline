@@ -1752,6 +1752,12 @@ t "/implement builds only a planned issue" says "$IMPL_SKILL" "Every issue whose
 t "an unmarked one is planned first, and what comes out is built" says "$IMPL_SKILL" "One that does not is planned first: follow \`/plan\` for that issue, which sizes it as its step 5 says, and build what comes out of it in its place: the issue itself once it carries the mark, the layers it was split into, or the issues it names for its parts, one that was open already included, each of which carries the mark or is planned first."
 t "one /plan closed or left unmarked is not built" says "$IMPL_SKILL" "One that \`/plan\` closed, or left unmarked as not work to build, is not built: say so."
 t "the report says which issues were planned on the way" says "$IMPL_SKILL" "What changed, layer by layer, how it was verified, the review results, which issues you planned on the way and what came of each, what was merged, which issues were closed, anything the project has fallen behind on, and anything left for a person, with the exact command."
+t "/implement ends its report with what comes next" says "$IMPL_SKILL" 'End it with what comes next: run `~/.claude/baseline/bin/baseline next` once the work has merged and its issues are closed, and give its recommendation, its reason and its command, as `/next` reports them.'
+t "after what is waiting, where the work did not merge" says "$IMPL_SKILL" 'Where the work did not merge (`Merge: manual`, or a cause that went to the owner), say first what is waiting and on what, and then what `/next` says comes after it.'
+t "and starts none of it"               says "$IMPL_SKILL" 'Do not start that next piece of work: the owner runs the command.'
+t "/release ends its report the same way" says "$SRC/skills/release/SKILL.md" 'End it with what comes next, the way `/implement` step 7 ends its report: what `/next` recommends, once the release is published, or, where it is not (its pull request waits under `Merge: manual`, or a cause went to the owner), after what is waiting and on what.'
+t "and starts none of it either"        says "$SRC/skills/release/SKILL.md" 'Do not start that next piece of work.'
+
 # /plan marks what it sizes and puts it in a release goal, and goes through existing issues.
 PLAN_SKILL="$SRC/skills/plan/SKILL.md"
 t "/plan marks every issue it files or sizes" says "$PLAN_SKILL" 'Every issue this skill files or sizes, a parent included, gets two things:'

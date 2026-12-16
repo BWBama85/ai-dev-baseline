@@ -143,6 +143,11 @@ the package is published, the site is serving the new version. Report the versio
 one, what is in it, the commit it is cut from, what was left out, and anything left for a
 person, with the exact command.
 
+End it with what comes next, the way `/implement` step 7 ends its report: what `/next`
+recommends, once the release is published, or, where it is not (its pull request waits under
+`Merge: manual`, or a cause went to the owner), after what is waiting and on what. Do not start
+that next piece of work.
+
 A run that was cut short part-way is not picked up by guesswork. Say which of these already
 exist for the version (its pull request, its tag here, its tag on the host, its published
 release) and finish the steps that are left, in order.
