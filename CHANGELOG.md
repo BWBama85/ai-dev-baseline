@@ -3,6 +3,19 @@
 Installs follow the newest `v*` tag, so each entry here reaches every project the next time work
 starts there.
 
+## 4.6.1
+
+### Fixed
+
+- **The review lock is an ordinary file, which Claude Code's sandbox leaves alone.** The lock that
+  keeps one `baseline review` at a time in a worktree, and the one on a branch's record of notes,
+  were symlinks in the git directory. The sandbox renames a symlink in a `.git` folder when a
+  sandboxed command ends, so under it a lock could vanish while a review still held it, and
+  renamed `.claude-sandbox-quarantine-` links piled up in `.git`. The lock is now a file holding
+  the process id, created only when nothing is there. A dead holder's lock is still taken over,
+  a symlink lock left by an earlier release included. The renamed links an earlier release left
+  are not removed: they hold nothing and can be deleted by hand.
+
 ## 4.6.0
 
 Baseline v3 is retired from every project: no new work starts in one that still carries it.
