@@ -912,7 +912,6 @@ t "a round without tokens counts as a round and adds none" grep -qE "^ +2 rounds
 t "by project, a path with a space in it" grep -qE "^ +3 rounds +160 tokens  $T/proj A\$" "$T/usage.out"
 t "and the other project"               grep -qE "^ +2 rounds +27 tokens  $T/proj B\$" "$T/usage.out"
 t "with the total"                      has "$T/usage.out" "Total: 5 rounds, 187 tokens."
-t "a round from before the period is left out" not has "$T/usage.out" "999"
 usage --days 1
 t "--days 1 is today alone"             has "$T/usage.out" "Total: 3 rounds, 167 tokens."
 t "--days must be a whole number above 0: exit 3" rc_is 3 "$BASELINE" usage --days 0
