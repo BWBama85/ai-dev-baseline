@@ -334,7 +334,7 @@ release `/next` offers is cut when it comes up. With no tracker (`next: unknown`
 is the plan file's first layer not yet merged, as `/next` says.
 
 The run ends with its report when one of these comes first. While a release cut short is left
-to take, only the last of them ends it:
+to take, only a piece that stops for the owner ends it:
 
 - The bound is reached: `n` pieces after the request's own issue, where it named one, or under
   `milestone`, that goal's release published. Where the goal has no open issue left to take
