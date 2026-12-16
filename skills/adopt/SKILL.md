@@ -87,6 +87,10 @@ hand. Do not invent a test suite as part of adoption. Say in your report that it
   documented release script): name that file and leave it exactly as it is. Write `tag` when
   it has version tags (`git tag --list 'v[0-9]*' '[0-9]*.[0-9]*'`) and no procedure of its own. Write `none`
   when a merge is how it ships.
+- The `Issues` line says whether the project's issues have been planned, and step 6 sets it.
+  A project with no tracker (no remote, or a host without issues) has none to plan: write
+  `- Issues: none` after the `Release` line here, in place of any other value, and leave step 6
+  out. With a tracker, leave the line as it is here, or absent on a first adoption.
 - Append the block to `AGENTS.md`, creating the file if needed. On a refresh, edit the existing
   block in place and never add a second one. A block that sits in `CLAUDE.md` moves to
   `AGENTS.md` with its lessons.
@@ -123,6 +127,8 @@ this adoption once they have.
 - Run the check once. If it fails before you changed any code, report that; it is not yours to
   fix here.
 - Commit on a branch and take it through `/peer-review`, which starts with `baseline ready`.
+  Where `ready` says the block has no line for `Issues`, that is step 6's to write, after this
+  change has landed: go on with the review.
 - Land it before any other work starts from the default branch. With a remote: open a pull
   request, and with `Merge: auto` merge it exactly as `/implement` step 6 does: only the commit
   `baseline approved` named, at once and conditional on that commit. With `Merge: manual`, stop
@@ -130,4 +136,18 @@ this adoption once they have.
   remote: fast-forward the default branch to the reviewed adoption commit, unless the default
   branch is checked out with work in progress, in which case leave it and say which branch holds
   the adoption.
-- Report what was added, what was removed, and anything left for a person.
+
+## 6. Plan the existing issues
+
+Once the adoption has landed on the default branch, or at once on a refresh that changed nothing,
+follow `/plan` step 5 for the project's existing issues (read `~/.claude/skills/plan/SKILL.md` if
+it is not loaded). Then set the block's `Issues` line to `- Issues: planned`, adding it after
+the `Release` line where it is missing, and where that changed the block, land it as a second
+change, as step 5 lands the first. Where the adoption waits for the owner to merge it
+(`Merge: manual`), stop before this step, and say in the report that `/adopt`, run again once
+the adoption has merged, plans the issues.
+
+## 7. Report
+
+What was added, what was removed, anything left for a person, and `/plan`'s report: every issue
+and its outcome.
