@@ -8,7 +8,8 @@ argument-hint: [version | major | minor | patch]
 
 A release is cut from what is already merged and reviewed, never from a working tree. Being
 asked to release is the owner's go-ahead for the tag and what the tag sets off; this runs to the
-end like `/implement`.
+end like `/implement`. A run the owner asked for (`/implement` step 8) is that
+request for the release it reaches.
 
 ## 0. Ready
 
