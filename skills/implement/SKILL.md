@@ -107,11 +107,6 @@ exactly as it is and do this task in a separate git worktree. Name a branch afte
 
   `gh stack` must never be left to ask a question: always name the branch, and pass `--json` to
   `view`, `--auto` to `submit` and `--yes` to `merge`.
-
-  A stack already started (`/next` shows its `layer:` lines) is carried on, not started again:
-  layers whose `baseline approved <branch>` exits 0 are kept as they are, work goes on with
-  `gh stack checkout <branch>` at the lowest layer that does not, and `gh stack add` adds only
-  the layers that have no branch yet.
 - **More than one, on a host without stacked pull requests, or from a fork:** one layer at a time. Take each from
   here to a merged pull request before you start the next. With `Merge: manual`
   that means stopping once a layer's pull request is ready: report it and the issues still to
@@ -291,25 +286,19 @@ which is built as one stack, merges whole and counts once. Planning an issue and
 release count towards no bound. Every piece goes through this page from step 0, with the
 request's `--reviewers` where it gave them, and is merged, or stops the run, before the next
 starts: a run never has two pieces in flight. Each piece is built in a git worktree the run adds
-for it, from the up-to-date default branch or, for a piece already started, on its branch. The
-run never changes the checkout it was started in, so that work another session has there, a
-review in progress included, is left as it is.
+for it from the up-to-date default branch. The run never changes the checkout it was started in,
+so that work another session has there, a review in progress included, is left as it is.
 
 The request's own issue, where it named one, comes first, unless it is passed over below. Then,
-and after each piece, the run takes the first of these commands that is not passed over:
-
-- `/release <tag>` for a release cut short, where the project's `Release` line is `tag` and the
-  host publishes releases: the newest version tag, found as `/release` step 2 finds the last
-  release, that the host has not published (`gh release view <tag>` fails);
-- what `/next` prints (`~/.claude/baseline/bin/baseline next`): its `next:` line, then its
-  `ready:` lines in order.
-
-Passed over, and named in the report, are:
+and after each piece, ask `/next` (`~/.claude/baseline/bin/baseline next`) and take the first
+command it prints, its `next:` line and then its `ready:` lines in order, that is not passed
+over. Passed over, and named in the report, are:
 
 - an issue passed over in this run: one that `/plan` left unmarked as not work to build;
-- work another session holds: a branch of it (`<number>-...`, for the issue or any of its
-  layers) is checked out in a worktree this run did not add for it (`git worktree list`), the
-  checkout the run was started in included;
+- work this run did not start: a branch of it (`<number>-...`, for the issue or any of its
+  layers) exists here or on the remote (`git branch -a --list`) that this run did not make. It
+  is left to whoever started it, another session or an earlier run, and finished there by
+  `/implement <its issue>`;
 - under `milestone`, an issue outside that goal (`gh issue view <n> --json milestone`), and
   any release but `/release <name>`.
 
@@ -324,20 +313,14 @@ The run ends with its report when one of these comes first:
   goal's release published. Where the goal has no open issue left to take and `/next` does not
   offer `/release <name>` (the project cuts no releases, or an earlier goal still has work),
   the run ends there and says what `/next` offered instead.
-- Nothing is left: `/next` says `nothing`, or every command it prints is passed over or held.
+- Nothing is left: `/next` says `nothing`, or every command it prints is passed over.
 - The command it would take is the one the run has just carried out.
 - A piece stops for the owner: a review stopped at its round limit and the smaller change that
   replaced it stopped as well, the day's review tokens reached the machine's cap, a reviewer's
   quota is used up, a pull request waits for the owner (`Merge: manual`), a release step needs a
   person, or any other cause the rules send to the owner.
 
-The same request, run again after a run ended, carries on from the tracker, not from what the
-earlier run took: an issue the request names that is already closed is done, and `n` counts
-from the new request. When a run stops on a piece, it commits what the piece has and detaches
-that piece's worktree from its branch (`git switch --detach`), so that no worktree holds it and
-the same request, run again, takes it up on its branch.
-
 Within a run, step 7's report is given once, at the end, for every piece in order: its command,
-what came of it (merged and in which pull request, released, planned, passed over, held by
-another session, or the stop and why), and what each review cost, from the last line of its
+what came of it (merged and in which pull request, released, planned, passed over and why, or
+the stop and why), and what each review cost, from the last line of its
 review (`used by this review so far`). Where it stopped, say what to run to carry on.
