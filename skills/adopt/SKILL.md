@@ -48,6 +48,13 @@ names it under `[gates]`.
 If the project has no automated check, write `Check: none` followed by how a change is verified by
 hand. Do not invent a test suite as part of adoption. Say in your report that it has none.
 
+A project can also have a `Check changed` line, after the `Check` line:
+`- Check changed: <command>`. It is optional, and is written only where the project already has a
+command that runs the tests of what changed since a commit, given that commit as its last
+argument. A fix made during a review then runs it, rather than tests Claude picks
+(`/peer-review` step 3). Keep the line as it is on a refresh, and do not write such a command as
+part of adoption.
+
 ## 3. Write the block
 
 ```markdown

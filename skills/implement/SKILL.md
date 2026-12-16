@@ -138,9 +138,17 @@ review, before it ships. Reviewing the outcome does not repeat the operation.
 
 ## 4. Check
 
-Run the project's check once: the `Check:` line in its baseline block, or its evident test or lint
-command. If the project has no automated check, verify by hand what you changed and record how.
-A failure is diagnosed to its cause and fixed. Do not re-run hoping for green.
+Run the project's check once, before the first round of review: the `Check:` line in its baseline
+block, or its evident test or lint command. If the project has no automated check, verify by hand
+what you changed and record how. A failure is diagnosed to its cause and fixed. Do not re-run
+hoping for green.
+
+The full check does not run between review rounds: a fix made during the review runs the tests
+of what it touched (`/peer-review` step 3). It gates the merge instead, on the commit that ships.
+Where the project's CI runs the check on the pull request, that is the run: step 6 waits for it,
+and red goes back through step 5. Otherwise run the check once more after `baseline approved`
+exits 0 and before anything is pushed or merged. A failure there is fixed and goes back through
+step 5.
 
 ## 5. Review
 
