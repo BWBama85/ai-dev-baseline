@@ -301,8 +301,8 @@ over. Passed over, and named in the report, are:
   layers) exists here or on the remote (`git fetch`, then `git branch -a --list`) that this run
   did not make. It is left to whoever started it, another session or an earlier run, and
   finished there by `/implement <its issue>`;
-- a release already started: a `Release <version>` pull request is open for it, or its tag
-  exists;
+- a release already started: a `Release <version>` pull request is open or merged for it, or
+  its tag exists;
 - under `milestone`, an issue outside that goal (`gh issue view <n> --json milestone`), and
   any release but `/release <name>`.
 
