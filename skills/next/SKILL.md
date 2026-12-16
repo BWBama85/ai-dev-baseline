@@ -21,13 +21,10 @@ It reads the open issues with their sub-issues, blocking links, `/plan`'s mark, 
 (open milestones named for a version), pull requests and branches, the block's `Release` line,
 and what has merged since the last release. Every line it prints starts with its kind:
 
-- `next:` the recommendation, as the command to run: `/implement <issue>`, `/plan <issue>`,
-  `/release <version>`, or `nothing`.
-- `why:` the reason, in a sentence.
-- `layer:` where the recommendation is a stack, each layer bottom first, and whether it has
-  merged, has an open pull request, has a branch, or is not started.
-- `ready:` what else can be taken up, in order, one line each.
-- `blocked:` what waits, and on which issues.
+- `next:` the command to run (`/implement <issue>`, `/plan <issue>`, `/release <version>`), or
+  `nothing`; `why:` the reason, in a sentence.
+- `layer:` for a stack, each layer bottom first: merged, a pull request, a branch, or not started.
+- `ready:` what else can be taken up, in order; `blocked:` what waits, and on which issues.
 - `elsewhere:` a sub-issue in another repository, left out as `/implement` leaves it out.
 - `close:` a parent whose sub-issues are all closed, ready to close.
 

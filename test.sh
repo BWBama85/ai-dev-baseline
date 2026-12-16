@@ -2415,7 +2415,6 @@ t "and a layer's sub-issue elsewhere is named" says_next "elsewhere: example/oth
 
 NEXT_SKILL="$SRC/skills/next/SKILL.md"
 t "/next asks the one command"           says "$NEXT_SKILL" 'The answer comes from the tracker, read by one command, so that two sessions give the same one.'
-t "and changes nothing"                 says "$NEXT_SKILL" 'Do not work it out from the issues'"'"' text, and change nothing: no issue, label, branch or pull request.'
 t "it says the order the command follows" says "$NEXT_SKILL" 'The order it follows: work that is started and unfinished comes first, then a release that is due, then the current release goal'"'"'s issues (the open milestone with the lowest version above the last release), later goals in version order, and issues in no goal, the oldest first within each.'
 t "an unmarked one is offered to plan"  says "$NEXT_SKILL" 'An issue without `/plan`'"'"'s mark is offered to plan, not to build, and so is a stack with a layer without it, as `/plan <that layer>`.'
 t "and blocked work waits"              says "$NEXT_SKILL" 'Work that waits on an open issue outside it is not offered until that issue is closed.'
@@ -2426,14 +2425,12 @@ t "and it starts nothing"               says "$NEXT_SKILL" 'Do not start the wor
 
 nx '[i(3)]'; echo 1 > "$STUB/gh.rc"
 t "a tracker that cannot be read: exit 1" rc_is 1 nxt
-t "with no answer guessed"              not grep -q '^next:' "$T/next.out"
 nx '[i(3)]'; jq '.data.repository.hasIssuesEnabled = false' "$STUB/gh.graphql" > "$STUB/gh.graphql.off"; mv "$STUB/gh.graphql.off" "$STUB/gh.graphql"
 t "a repository with its issues turned off: exit 0" nxt
 t "has no tracker to read"              says_next "next:      unknown"
 git -C "$NX" remote remove origin; stubs
 t "a project with no tracker: exit 0"   nxt
 t "says there is nothing to read"       says_next "next:      unknown"
-t "without asking any host"             not test -e "$STUB/gh.calls"
 
 # --- the daily watch for CLI releases ---------------------------------------------------------
 

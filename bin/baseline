@@ -59,9 +59,8 @@
 #   baseline answer <thread-id> <reply-file>
 #       Reply to a review thread on a pull request and mark it resolved.
 #   baseline next
-#       What to work on next here, read from the tracker (GitHub's) and changing nothing: one
-#       recommendation, the command and why, then what else is ready, what is blocked and by what.
-#       Exit 0 answered (`next: unknown` where there is no tracker) · 1 the tracker could not be read.
+#       What to do next here, read from GitHub's tracker, changing nothing: the command and why,
+#       then what else is ready and what is blocked. Exit 0 answered · 1 the tracker was unreadable.
 #   baseline update     Move this install to the newest release tag. Fast-forward only.
 #                       Exit 0 current or updated · 3 skipped or deferred (reason given) · 4 failed.
 #   baseline doctor [--probe] [--reviewers <names>]
@@ -1779,7 +1778,6 @@ cmd_next() {
   fi
   default=$(printf '%s\n' "$pages" | jq -rs '.[0].data.repository.defaultBranchRef.name // empty')
   release=$(project_block 2>/dev/null | sed -n 's/^- Release:[[:space:]]*//p' | head -n 1 | tr 'A-Z' 'a-z')
-  # The last release tells a goal from a milestone already released, whether or not releases are cut.
   last=$(gh api --paginate "repos/{owner}/{repo}/tags" --jq '.[].name' 2>&1) ||
     { printf 'baseline next: the tags could not be read: %s\n' "$last" >&2; return 1; }
   last=$(printf '%s\n' "$last" | jq -Rrs '[split("\n")[] | select(test("^v?[0-9]+(\\.[0-9]+)*$"))]
