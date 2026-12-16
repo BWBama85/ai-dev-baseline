@@ -88,7 +88,8 @@ that pull request. Otherwise:
 - This is a change like any other. Run the check, take it through `/peer-review`, and open the
   pull request with the title `Release <version>`.
 - Merge it the way `/implement` step 6 does. With `Merge: manual`, stop with the pull request
-  ready and say that `/release <version>` is to be run once it is merged.
+  ready and say that `/release <version>` is to be run once it is merged, ending the report as
+  step 7 ends one whose release waits: the merge command, then `/release <version>`, then `/next`.
 
 ## 5. Tag the exact commit
 

@@ -1757,6 +1757,7 @@ t "after what is waiting, where the work did not merge" says "$IMPL_SKILL" 'Wher
 t "and starts none of it"               says "$IMPL_SKILL" 'Do not start that next piece of work: the owner runs the command.'
 t "/release ends its report the same way" says "$SRC/skills/release/SKILL.md" 'End it with what comes next, the way `/implement` step 7 ends its report: what `/next` recommends once the release is published, or, where it is not (its pull request waits under `Merge: manual`, or a cause went to the owner), what is waiting, on what, and the commands that finish it, then `/next`, to be run once they have.'
 t "and starts none of it either"        says "$SRC/skills/release/SKILL.md" 'Do not start that next piece of work.'
+t "a release that stops for a manual merge ends the same way" says "$SRC/skills/release/SKILL.md" 'With `Merge: manual`, stop with the pull request ready and say that `/release <version>` is to be run once it is merged, ending the report as step 7 ends one whose release waits: the merge command, then `/release <version>`, then `/next`.'
 t "a project's own release procedure ends the same way" says "$SRC/skills/release/SKILL.md" 'From this page keep only step 2'"'"'s first two points (waiting pull requests, a green default branch), the rule that whatever it changes in the repository goes through `/peer-review` before it merges, and the end of step 7'"'"'s report: what comes next.'
 
 # /plan marks what it sizes and puts it in a release goal, and goes through existing issues.
