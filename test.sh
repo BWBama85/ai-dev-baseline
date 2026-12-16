@@ -2310,7 +2310,7 @@ nx() {
       milestones: {nodes: [$ms | split(" ")[] | select(. != "") | {title: .}]},
       issues: {pageInfo: {hasNextPage: false, endCursor: null}, nodes: ('"$1"')}}}}' > "$STUB/gh.graphql"
 }
-t "no skill's description holds a colon and a space, which ends a YAML value" not grep -E '^description: .*: ' "$SRC"/skills/*/SKILL.md
+t "no skill's unquoted description holds a colon and a space, which ends a YAML value" not grep -E '^description: [^"'"'"'].*: ' "$SRC"/skills/*/SKILL.md
 nxt() { ( cd "$NX" && PATH="$BIN:$SYS" "$BASELINE" next ) > "$T/next.out" 2>&1; }
 says_next() { grep -qxF -- "$1" "$T/next.out"; }   # a whole line of the answer, spaces as printed
 
@@ -2336,7 +2336,7 @@ t "a parent with layers is offered as the parent" says_next "next:      /impleme
 t "with each layer, bottom first"       sh -c 'grep "^layer:" "$1" | tr -s " " | paste -s -d "|" - | grep -qx "layer: #11 not started|layer: #12 not started"' _ "$T/next.out"
 t "and no layer is offered by itself"   not grep -qE '^(ready|next): +/implement 1[12]' "$T/next.out"
 
-git -C "$NX" branch 13-third main
+git -C "$NX" branch 13-third work; git -C "$NX" branch 14-merged main
 nx '[i(1), (i(10) | .subIssues.nodes = [(sub(11; "CLOSED") | .closedByPullRequestsReferences.nodes = [{number: 20, state: "MERGED"}]), sub(12; "OPEN"), sub(13; "OPEN")]),
      (i(12) | .closedByPullRequestsReferences.nodes = [{number: 21, state: "OPEN"}]), i(13)]'
 nxt
@@ -2346,6 +2346,9 @@ t "a merged layer says so"              says_next "layer:     #11 merged in #20"
 t "a layer with a pull request names it" says_next "layer:     #12 pull request #21"
 t "a layer with a branch names it"      says_next "layer:     #13 branch 13-third"
 t "the older issue is ready after it"   says_next "ready:     /implement 1  issue 1"
+nx '[i(14)]'
+nxt
+t "a branch merged into the default branch is no sign of work" says_next "why:       It is the oldest work ready, and in no release goal."
 
 nx '[i(1), i(2), (i(10) | goal("v1.1.0") | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), (i(11) | by(2)), (i(12) | by(11))]' "v1.1.0"
 nxt

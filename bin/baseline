@@ -1749,14 +1749,14 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
   ("next:      " + (if $rec.action == "release" then "/release \($g)" elif $rec.action == "nothing" then "nothing" else ($rec | cmd) end)),
   ("why:       " + ($rec | why)),
   ($rec.layers // [] | .[] | "layer:     #\(.n) \(.status)"),
-  ($ready[] | select(.n != $rec.n) | "ready:     \(cmd)  \(.title)"),
+  ($ready[] | select(.n != $rec.n) | "ready:     \(cmd)  \(if .action == "plan" and .layers != null then $by["\(.unmarked[0])"].title else .title end)"),
   ($work[] | select(.action == "blocked") | "blocked:   #\(.n) \(.title)  (by \([.blockers[].ref] | join(", ")))"),
   ([.[] | select(.elsewhere != [])][] | "elsewhere: \(.elsewhere | join(", ")), a sub-issue of #\(.n) in another repository, is left out"),
   ([.[] | select(.close and .layers != null)][] | "close:     #\(.n) \(.title)  (every sub-issue is closed)")'
 
 # What to work on next here, read from the tracker and changed nowhere.
 cmd_next() {
-  local pages release last="" ahead=0 branches default
+  local pages release last="" ahead=0 branches default merged=""
   [ $# -eq 0 ] || die "next: unknown argument '$1'"
   git rev-parse --git-dir > /dev/null 2>&1 || die "next: this directory is not a git repository"
   case "$(git config --get remote.origin.url 2>/dev/null)" in
@@ -1770,9 +1770,9 @@ cmd_next() {
     printf 'next:      unknown\nwhy:       There is no tracker here to read: the repository has its issues turned off. The plan file /plan wrote is the list of work.\n'
     return 0
   fi
+  default=$(printf '%s\n' "$pages" | jq -rs '.[0].data.repository.defaultBranchRef.name // empty')
   release=$(project_block 2>/dev/null | sed -n 's/^- Release:[[:space:]]*//p' | head -n 1 | tr 'A-Z' 'a-z')
   if [ -n "$release" ] && [ "$release" != none ]; then
-    default=$(printf '%s\n' "$pages" | jq -rs '.[0].data.repository.defaultBranchRef.name // empty')
     last=$(gh api --paginate "repos/{owner}/{repo}/tags" --jq '.[].name' 2>&1) ||
       { printf 'baseline next: the tags could not be read: %s\n' "$last" >&2; return 1; }
     last=$(printf '%s\n' "$last" | jq -Rrs '[split("\n")[] | select(test("^v?[0-9]+(\\.[0-9]+)*$"))]
@@ -1783,7 +1783,10 @@ cmd_next() {
         { printf 'baseline next: what merged since %s could not be read: %s\n' "$last" "$ahead" >&2; return 1; }
     fi
   fi
-  branches=$(git for-each-ref --format='%(refname)' refs/heads refs/remotes/origin | sed -e 's|^refs/heads/||' -e 's|^refs/remotes/origin/||')
+  # A branch already merged into the default branch is no sign of work in progress.
+  [ -z "$default" ] || merged=$(git rev-parse --verify --quiet "refs/remotes/origin/$default" || git rev-parse --verify --quiet "refs/heads/$default")
+  branches=$(git for-each-ref ${merged:+--no-merged="$merged"} --format='%(refname)' refs/heads refs/remotes/origin |
+    sed -e 's|^refs/heads/||' -e 's|^refs/remotes/origin/||')
   printf '%s\n' "$pages" | jq -rs --arg branches "$branches" --arg last "$last" --argjson ahead "$ahead" \
     --arg release "$release" "$NEXT_JQ"
 }
