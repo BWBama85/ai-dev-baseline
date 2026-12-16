@@ -295,7 +295,12 @@ then its `ready:` lines in order, that is not one of these:
 - work another session holds: a branch of it (`<number>-...`, for the issue or any of its
   layers) is checked out in a worktree other than the one this run works in
   (`git worktree list`);
-- under `milestone`, an issue outside that goal (`gh issue view <n> --json milestone`).
+- under `milestone`, an issue outside that goal (`gh issue view <n> --json milestone`), and
+  any release but `/release <name>`.
+
+The request's own issue is checked for another session's hold the same way before it is
+started: where it is held, the run passes it over, names it and the worktree in its report, and
+goes on to `/next`.
 
 Then do it: `/plan <n>` as `/plan` says, `/implement <n>` from step 0 of this page, and
 `/release <version>` as `/release` says (read their `SKILL.md` where they are not loaded). A
@@ -318,7 +323,8 @@ The run ends with its report when one of these comes first:
 The same request, run again after a run ended, carries on from the tracker, not from what the
 earlier run took: an issue the request names that is already closed is done, and `n` counts
 from the new request. A piece it stopped on is carried on by running the request in the
-worktree that piece was built in.
+worktree that piece was built in, and a release it stopped on by finishing it first with
+`/release <version>`, as `/release` step 7 says for a run cut short.
 
 Within a run, step 7's report is given once, at the end, for every piece in order: its command,
 what came of it (merged and in which pull request, released, planned, passed over, held by
