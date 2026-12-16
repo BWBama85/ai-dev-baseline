@@ -342,11 +342,14 @@ as above. Where the run ends there, it gives the report. Otherwise:
    started in, with this thread's model and modes. Its message holds the owner's request with
    what is left of its bound (`/implement milestone <name>`, or `/implement --continue <m>`
    with the pieces still to take), and nothing else from the run but its threads so far, in
-   order: each one's link, the command it carried out and what came of it. A thread started this
+   order: each one's link, the command it carried out, what came of it and what its reviews
+   cost. A thread started this
    way is a run the owner's request began, and the bound it was given is that request's.
-2. Read it with `t3_thread_read` until it shows that it has started its work. Where it fails to
-   start, or does not show that, leave this thread as it is: the run stops here, and the report
-   says so.
+2. Read it with `t3_thread_read` until it shows that it has started its work. Where
+   `t3_thread_launch` fails, leave this thread as it is: the run stops here, and the report says
+   so. Where the new thread was started but does not show that it has, leave this thread as it is
+   too, and say in its report that the run goes on in that thread, with its link, once it
+   starts: do not report the run as stopped, and do not run the request again.
 3. Then settle this thread (`t3_thread_organize` with `settle`, and no `threadId`) and do
    nothing more in it, so that only one thread of the run works at a time. A run settles only
    its own threads, each the one that finished.
