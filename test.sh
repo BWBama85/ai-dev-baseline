@@ -1745,6 +1745,24 @@ t "the fix is read against the lessons and its tests run" says "$PR_SKILL" 'Befo
 t "a check or a lesson is in the tree before the round that passes" says "$PR_SKILL" 'A check or a lesson goes in the commit that fixes its finding, so that it is in the tree before the round that passes and the reviewers have seen it.'
 t "/implement keeps done to what the issue says" says "$SRC/skills/implement/SKILL.md" 'Write one task file per layer (`mktemp`): the issue'"'"'s text; what "done" means, as the issue says it and no wider, since the reviewers weigh findings against it; and, under a heading `Assumptions`, every choice the issue left open and how you settled it.'
 
+# /plan marks what it sizes and puts it in a release goal, and goes through existing issues.
+PLAN_SKILL="$SRC/skills/plan/SKILL.md"
+t "/plan marks every issue it files or sizes" says "$PLAN_SKILL" 'Every issue this skill files or sizes, a parent included, gets two things:'
+t "with the label planned"              says "$PLAN_SKILL" '- **The mark:** the label `planned`, which says the issue has been sized and can be built.'
+t "a release goal is a milestone named for a version" says "$PLAN_SKILL" '- **A release goal:** an open milestone named for a version, such as `v4.7.0`, in the scheme of the project'"'"'s version tags.'
+t "the next release is the lowest goal above the last release" says "$PLAN_SKILL" 'Work for the next release goes in the open milestone with the lowest version above the last release; where there is none, create it, named for the last release with its minor version raised (`v0.1.0` where there is no release yet):'
+t "a stack shares one goal"             says "$PLAN_SKILL" 'A stack'"'"'s parent and its layers go in the same milestone.'
+t "an issue filed from a request carries both" says "$PLAN_SKILL" '`gh issue create --label planned --milestone <goal> --title "<outcome>" --body-file <file>`'
+t "existing issues are gone through, every open one" says "$PLAN_SKILL" 'Asked for the project'"'"'s existing issues, go through every open issue in its tracker, whoever opened it (`gh issue list --state open --limit 1000 --json number,title,labels`); asked for one issue, go through that one.'
+t "a marked issue is left alone"        says "$PLAN_SKILL" 'An issue that carries the mark is left as it is.'
+t "one layer already is marked, its text kept" says "$PLAN_SKILL" '- **It is one layer already**, by the rules of step 2: add the mark and its release goal, and add the sections of step 3 that it lacks under its own text, which stays as it is.'
+t "too large becomes a parent"          says "$PLAN_SKILL" '- **It is too large, or holds several concerns** that depend on each other: it becomes a parent, and its layers are filed under it as for an issue you were asked to split.'
+t "independent parts become issues of their own" says "$PLAN_SKILL" '- **It holds parts that do not depend on each other:** file each part as its own issue, naming the original, and close the original with a comment that lists them.'
+t "work already landed is closed with its commit" says "$PLAN_SKILL" '- **Its work is already on the default branch:** close it with a comment naming the commit (`gh issue close <n> --comment "Done in <commit>"`).'
+t "what is not work to build is listed, unmarked" says "$PLAN_SKILL" '- **It is not work to build** (a question, an idea the owner is keeping): leave it unmarked, and list it in the report.'
+t "an issue with a branch is planned and the branch named" says "$PLAN_SKILL" 'An issue that already has a branch or an open pull request is planned like any other, and the report names the branch.'
+t "the report gives every outcome and the order to build in" says "$PLAN_SKILL" 'The report lists every issue with its outcome, then the order to build in: release goal by version, then issues in no release goal, the oldest first within each, with the `/implement` command for each piece of work as step 4 writes it.'
+
 fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"; stubs
 t "--restart starts the review over"    review --restart --task "$T/task2"
 t "as round 1"                          has "$T/review.out" "PASS (round 1, every reviewer)"

@@ -59,7 +59,7 @@ like any other failure. It is never counted as a pass.
 |---|---|---|
 | Rules | `~/.claude/rules/baseline.md` | The page Claude follows in every project |
 | Shared lessons | `~/.claude/rules/baseline-lessons.md` | Lessons that hold in every project |
-| `/plan` | `~/.claude/skills/plan` | Splits a request into issues, one per reviewable layer |
+| `/plan` | `~/.claude/skills/plan` | Splits a request into issues, one per reviewable layer, and sizes existing ones |
 | `/implement` | `~/.claude/skills/implement` | An issue, or a stack of them, from request to merged change |
 | `/peer-review` | `~/.claude/skills/peer-review` | The review loop and the learning step, usable alone |
 | `/adopt` | `~/.claude/skills/adopt` | Sets a project up |
@@ -196,7 +196,10 @@ something different every round and the review does not settle. So larger work i
 - **`/plan`** turns a request into issues sized for review: one concern each, under about 300
   changed lines, each leaving the project's check passing, ordered by what depends on what. More
   than one layer gets a parent issue with the layers as its sub-issues, each blocked by the one
-  before. `/implement` runs it for you when you give it plain text.
+  before. Every issue it files carries its mark, the label `planned`, and goes in a release goal:
+  an open milestone named for a version. Asked for the project's existing issues, it goes through
+  every open one and sizes it, splits it, closes it or lists it. `/implement` runs it for you when
+  you give it plain text.
 - **`/implement <issue>`** builds one layer per issue. Several layers become a stack of pull
   requests, GitHub's own (`gh stack`): each pull request is based on the one below it and shows
   only its own layer. Each layer is reviewed against the layer below, locally and by the pull
