@@ -152,6 +152,7 @@ That block, plus an `@AGENTS.md` line in `CLAUDE.md` and a `linguist-generated` 
 `.gitattributes` for each generated file it finds, is the whole footprint. `AGENTS.md` is the one instruction file Claude, Codex and Gemini all read. No config
 file, state directory, per-project hook or CI is added, so adopting cannot break a project, and
 removing the block, and any `linguist-generated` lines it added to `.gitattributes`, undoes it.
+What `/plan` then does in the project's tracker, below, stays there.
 
 Once the adoption has merged, `/adopt` runs `/plan` over the project's open issues, so that each is sized
 for a stacked pull request before anything builds it, and then adds the `Issues: planned` line
