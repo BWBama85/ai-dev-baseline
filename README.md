@@ -225,7 +225,8 @@ On a host without stacked pull requests the layers land one at a time.
 more pieces of work, each the one `/next` offers, and cuts a release when one comes up.
 `/implement milestone <name>` builds every open issue in that release goal, then cuts its
 release. Only your request starts a run. It stops at its bound, when nothing is left, or at
-anything that needs you, and says how to carry on.
+anything that needs you, and says how to carry on. In T3 Code each piece after the first starts
+in a thread of its own, and the finished thread is settled once the next one is running.
 
 ## Releases
 
