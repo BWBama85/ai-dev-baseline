@@ -118,6 +118,7 @@ t "keeps the other settings"    test "$(jq -c '[.model, .permissions.allow[0], .
 t "excludes the review command from the sandbox, tilde spelling" jq -e '.sandbox.excludedCommands | index("~/.claude/baseline/bin/baseline review *")' "$S"
 t "and the full-path spelling" jq -e --arg c "$HOME/.claude/baseline/bin/baseline ready *" '.sandbox.excludedCommands | index($c)' "$S"
 t "allows it without a prompt"  jq -e '.permissions.allow | index("Bash(~/.claude/baseline/bin/baseline review *)")' "$S"
+t "and next, which reads the tracker, in both spellings" jq -e --arg c "$HOME/.claude/baseline/bin/baseline next *" '(.sandbox.excludedCommands | index($c)) and (.sandbox.excludedCommands | index("~/.claude/baseline/bin/baseline next *")) and (.permissions.allow | index("Bash(~/.claude/baseline/bin/baseline next *)"))' "$S"
 t "leaves a backup of the settings" has "$S.baseline-backup" session-currency.sh
 cp "$S" "$T/settings.after-first"
 t "a second install exits 0"    "$CLONE/install.sh"
@@ -157,11 +158,11 @@ echo '{"theirs": true}' > "$PIDIR/settings.json"
 t "install links into Pi's agent directory once it exists" "$CLONE/install.sh"
 t "Pi gets the rules as its instructions file" test "$PIDIR/AGENTS.md" -ef "$CLONE/rules/baseline.md"
 t "and the shared lessons as an addition to its system prompt" test "$PIDIR/APPEND_SYSTEM.md" -ef "$CLONE/rules/lessons.md"
-t "and each of the five skills"  sh -c 'for n in plan implement peer-review adopt release; do test -L "$1/skills/$n" && test "$1/skills/$n" -ef "$2/skills/$n" || exit 1; done' _ "$PIDIR" "$CLONE"
+t "and each of the six skills"   sh -c 'for n in plan implement peer-review adopt release next; do test -L "$1/skills/$n" && test "$1/skills/$n" -ef "$2/skills/$n" || exit 1; done' _ "$PIDIR" "$CLONE"
 # What T3 shows is what Pi lists. Where Pi is installed, ask it, offline and with no session.
 if command -v pi > /dev/null 2>&1; then
   ( cd "$T/elsewhere" && printf '{"type":"get_commands"}\n' | PI_CODING_AGENT_DIR="$PIDIR" PI_OFFLINE=1 pi --mode rpc --no-session 2> /dev/null ) > "$T/pi-commands.json"
-  t "Pi lists the five skills, as the user's own" jq -e '[.data.commands[] | select(.source == "skill" and .sourceInfo.scope == "user") | .name] | sort == ["skill:adopt","skill:implement","skill:peer-review","skill:plan","skill:release"]' "$T/pi-commands.json"
+  t "Pi lists the six skills, as the user's own" jq -e '[.data.commands[] | select(.source == "skill" and .sourceInfo.scope == "user") | .name] | sort == ["skill:adopt","skill:implement","skill:next","skill:peer-review","skill:plan","skill:release"]' "$T/pi-commands.json"
 else
   echo "skip  Pi is not installed here, so what it lists is not asked"
 fi
@@ -1977,6 +1978,9 @@ for a in "$@"; do
   prev=$a
 done
 case "$*" in
+  "api graphql"*subIssues*) src=$(cat "$STUB/gh.graphql") ;;   # what next reads
+  *"/tags"*) src=$(cat "$STUB/gh.tags") ;;
+  *"/compare/"*) src=$(cat "$STUB/gh.compare") ;;
   "auth status"*) exit "$(cat "$STUB/gh.auth" 2>/dev/null || echo 0)" ;;
   stack*--help*) [ ! -f "$STUB/gh.nostack" ] || exit 1; cat "$STUB/gh.stackhelp" 2>/dev/null || echo "--json --auto --open --yes --upstack"; exit 0 ;;
   "stack view --json"*) [ ! -f "$STUB/gh.stackrc" ] || exit "$(cat "$STUB/gh.stackrc")"; [ -f "$STUB/gh.stack" ] || exit 2; src=$(cat "$STUB/gh.stack") ;;
@@ -2284,6 +2288,167 @@ t "and an outdated one, with the upgrade command" has "$T/ready.out" "gh extensi
 stubs
 ( cd "$STK" && PATH="$BIN:$SYS" "$BASELINE" ready ) > "$T/ready.out" 2>&1
 t "and is content when it is there"      not has "$T/ready.out" "gh extension install"
+
+# --- what comes next ----------------------------------------------------------------------------
+
+NX="$T/nextproj"
+project "$NX"
+git -C "$NX" remote add origin https://github.com/example/nextproj.git
+# The tracker's answer, one page: nx '<jq for the open issues>' [<open milestones>]. i(n) is an open
+# issue that carries the mark, opened on day n; sub(n; state) is a sub-issue of this repository.
+nx() {
+  stubs
+  jq -n --arg ms "${2:-}" '
+    def i($n): {number: $n, title: "issue \($n)", createdAt: ("2026-01-" + ($n | tostring | if length == 1 then "0" + . else . end) + "T00:00:00Z"),
+      labels: {nodes: [{name: "planned"}]}, milestone: null, blockedBy: {nodes: []},
+      closedByPullRequestsReferences: {nodes: []}, subIssues: {nodes: []}};
+    def sub($n; $st): {number: $n, state: $st, repository: {nameWithOwner: "example/nextproj"}, closedByPullRequestsReferences: {nodes: []}};
+    def by($n): .blockedBy.nodes += [{number: $n, state: "OPEN", repository: {nameWithOwner: "example/nextproj"}}];
+    def unmarked: .labels.nodes = [];
+    def goal($g): .milestone = {title: $g};
+    {data: {repository: {nameWithOwner: "example/nextproj", defaultBranchRef: {name: "main"},
+      milestones: {nodes: [$ms | split(" ")[] | select(. != "") | {title: .}]},
+      issues: {pageInfo: {hasNextPage: false, endCursor: null}, nodes: (('"$1"') | . as $all   # each sub-issue names its parent
+        | map(.number as $n | .parent //= ([$all[] | select(any(.subIssues.nodes[]; .number == $n and .repository.nameWithOwner == "example/nextproj"))
+            | {number, state: "OPEN", repository: {nameWithOwner: "example/nextproj"}}] | .[0])))}}}}' > "$STUB/gh.graphql"
+  echo '[]' > "$STUB/gh.tags"
+}
+t "no skill's unquoted description holds a colon and a space, which ends a YAML value" not grep -E '^description: [^"'"'"'].*: ' "$SRC"/skills/*/SKILL.md
+nxt() { ( cd "$NX" && PATH="$BIN:$SYS" "$BASELINE" next ) > "$T/next.out" 2>&1; }
+says_next() { grep -qxF -- "$1" "$T/next.out"; }   # a whole line of the answer, spaces as printed
+
+nx '[i(3)]'
+t "a single issue: exit 0"              nxt
+t "is the one to build"                 says_next "next:      /implement 3"
+
+nx '[(i(3) | unmarked), i(5)]'
+nxt
+t "an issue without the mark is offered to plan, not to build" says_next "next:      /plan 3"
+t "and the one that has it is ready after it" says_next "ready:     /implement 5  issue 5"
+nx '[i(5), (i(3) | .createdAt = "2026-01-05T00:00:00Z")]'
+nxt
+t "of two issues opened in the same second, the lower number comes first" says_next "next:      /implement 3"
+
+nx '[(i(10) | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), i(11), i(12), i(14)]'
+nxt
+t "a parent with layers is offered as the parent" says_next "next:      /implement 10"
+t "with each layer, bottom first"       sh -c 'grep "^layer:" "$1" | tr -s " " | paste -s -d "|" - | grep -qx "layer: #11 not started|layer: #12 not started"' _ "$T/next.out"
+
+git -C "$NX" branch 13-third work; git -C "$NX" branch 14-merged main
+nx '[i(1), (i(10) | .subIssues.nodes = [(sub(11; "CLOSED") | .closedByPullRequestsReferences.nodes = [{number: 20, state: "MERGED"}]), sub(12; "OPEN"), sub(13; "OPEN")]),
+     (i(12) | .closedByPullRequestsReferences.nodes = [{number: 21, state: "OPEN"}]), i(13)]'
+nxt
+t "a partly merged stack comes before older new work" says_next "next:      /implement 10"
+t "since it is started"                 says_next "why:       Its stack is partly built, and started work comes before new work."
+t "a merged layer says so"              says_next "layer:     #11 merged in #20"
+t "a layer with a pull request names it" says_next "layer:     #12 pull request #21"
+t "a layer with a branch names it"      says_next "layer:     #13 branch 13-third"
+t "the older issue is ready after it"   says_next "ready:     /implement 1  issue 1"
+nx '[i(14)]'
+nxt
+t "a branch merged into the default branch is no sign of work" says_next "why:       It is the oldest work ready, and in no release goal."
+git -C "$NX" branch 16-squashed work
+nx '[(i(16) | .closedByPullRequestsReferences.nodes = [{number: 40, state: "MERGED"}])]'
+nxt
+t "nor is one left behind by a squash merge of its pull request" says_next "why:       It is the oldest work ready, and in no release goal."
+nx '[i(1), (i(10) | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), (i(11) | .closedByPullRequestsReferences.nodes = [{number: 40, state: "MERGED"}]), i(12)]'
+nxt
+t "a reopened layer whose pull request merged is not work in progress" says_next "next:      /implement 1"
+
+nx '[i(1), i(2), (i(10) | goal("v1.1.0") | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), (i(11) | by(2)), (i(12) | by(11))]' "v1.1.0"
+nxt
+t "a stack blocked from outside waits, and its blocker comes first" says_next "next:      /implement 2"
+t "saying why"                          says_next "why:       It holds up #10, which would come first."
+t "the stack is listed as blocked by that issue alone" says_next "blocked:   #10 issue 10  (by #2)"
+nx '[(i(1) | goal("v1.1.0") | by(3)), (i(2) | goal("v1.2.0")), (i(3) | by(4)), i(4)]' "v1.1.0 v1.2.0"
+nxt
+t "so does the blocker of a blocker"    says_next "next:      /implement 4"
+t "naming the work it holds up"         says_next "why:       It holds up #1, which would come first."
+nx '[(i(2) | by(3) | by(5) | .closedByPullRequestsReferences.nodes = [{number: 31, state: "OPEN"}]), i(3), (i(5) | .closedByPullRequestsReferences.nodes = [{number: 30, state: "OPEN"}])]'
+nxt
+t "of two blockers of the same work, the one started comes first" says_next "next:      /implement 5"
+
+nx '[(i(10) | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), i(11), (i(12) | unmarked)]'
+nxt
+t "a stack with a layer without the mark is offered to plan, by that layer" says_next "next:      /plan 12"
+t "naming the layer and its stack"      says_next "why:       Layer #12 of #10 has not been planned, and no layer of a stack is built before /plan has sized it."
+nx '[i(2), (i(1) | .subIssues.nodes = [sub(11; "OPEN")]), (i(11) | unmarked | by(2))]'
+nxt
+t "an unplanned stack blocked from outside waits too, its blocker first" says_next "next:      /implement 2"
+t "and is listed as blocked"            says_next "blocked:   #1 issue 1  (by #2)"
+nx '[i(2), (i(1) | by(2) | .subIssues.nodes = [sub(11; "OPEN")]), i(11)]'
+nxt
+t "a stack whose parent is blocked waits as well" says_next "blocked:   #1 issue 1  (by #2)"
+
+nx '[(i(30) | .subIssues.nodes = [{number: 3, state: "OPEN", repository: {nameWithOwner: "example/other"}}]), (i(31) | .subIssues.nodes = [sub(32; "CLOSED")])]'
+nxt
+t "a sub-issue in another repository is named and left out" says_next "elsewhere: example/other#3, a sub-issue of #30 in another repository, is left out"
+t "and its parent, with nothing to build here, is not offered" says_next "next:      nothing"
+t "a parent whose sub-issues are all closed is ready to close" says_next "close:     #31 issue 31  (every sub-issue is closed)"
+nx '[(i(31) | .subIssues.nodes = [sub(32; "CLOSED"), {number: 3, state: "OPEN", repository: {nameWithOwner: "example/other"}}])]'
+nxt
+t "a parent with a sub-issue still open elsewhere is not ready to close" not grep -q '^close:' "$T/next.out"
+
+nx '[(i(4) | goal("v1.1.0")), (i(3) | goal("v1.0.0"))]' "v1.0.0 v1.1.0"; echo '[{"name": "v1.0.0"}]' > "$STUB/gh.tags"
+nxt
+t "a milestone already released is no goal, though the project cuts no releases" says_next "why:       It is the oldest work ready in release goal v1.1.0."
+sed -i.bak 's/^- Release: none/- Release: tag/' "$NX/AGENTS.md"; rm -f "$NX/AGENTS.md.bak"
+release_stubs() { echo '[{"name": "v1.0.0"}, {"name": "v1.1.0-rc.1"}, {"name": "nightly"}]' > "$STUB/gh.tags"; echo "{\"ahead_by\": ${1:-3}}" > "$STUB/gh.compare"; }
+nx '[(i(5) | goal("v1.2.0"))]' "v1.0.0 v1.1.0 v1.2.0"; release_stubs
+nxt
+t "a goal with no open issue, and changes since the last release, is a release" says_next "next:      /release v1.1.0"
+mkdir -p "$NX/src"; ( cd "$NX/src" && PATH="$BIN:$SYS" "$BASELINE" next ) > "$T/next.sub" 2>&1
+t "the same answer from a subdirectory of the project" cmp -s "$T/next.out" "$T/next.sub"
+t "and outside a git work tree, no answer: exit 3" rc_is 3 sh -c 'cd "$1" && PATH="$2:$3" "$4" next' _ "$T/elsewhere" "$BIN" "$SYS" "$BASELINE"
+t "naming the goal, which is not the released one" says_next "why:       The current release goal, v1.1.0, has no open issue, and 3 commit(s) have merged since v1.0.0."
+t "what merged is counted from the last full release" has "$STUB/gh.calls" "compare/v1.0.0...main"
+t "the next goal's work is ready after it" says_next "ready:     /implement 5  issue 5"
+nx '[(i(5) | goal("v1.2.0"))]' "v1.1.0 v1.2.0"; release_stubs 0
+nxt
+t "with nothing merged since the last release, no release" says_next "next:      /implement 5"
+nx '[(i(5) | goal("v0.1.0"))]' "v0.1.0 v0.2.0"; echo '[{"name": "nightly"}]' > "$STUB/gh.tags"
+nxt
+t "with no release yet, only the goal decides"   says_next "next:      /implement 5"
+nx '[(i(5) | goal("v0.2.0"))]' "v0.1.0 v0.2.0"; echo '[]' > "$STUB/gh.tags"
+nxt
+t "and a goal emptied is the first release" says_next "next:      /release v0.1.0"
+t "said without a count"                says_next "why:       The current release goal, v0.1.0, has no open issue, and nothing has been released yet."
+nx '[(i(5) | goal("v1.2.0")), (i(10) | .subIssues.nodes = [sub(11; "CLOSED"), sub(12; "OPEN")]), i(12)]' "v1.1.0 v1.2.0"; release_stubs
+nxt
+t "nor while a started stack has a layer to merge" says_next "next:      /implement 10"
+nx '[(i(20) | goal("v1.2.0")), (i(10) | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), i(11), (i(12) | .subIssues.nodes = [sub(17; "CLOSED")]),
+     (i(40) | .subIssues.nodes = [sub(41; "OPEN")]), (i(41) | .subIssues.nodes = [{number: 3, state: "OPEN", repository: {nameWithOwner: "example/other"}}])]' "v1.1.0 v1.2.0"; release_stubs
+nxt
+t "nor while a stack has a layer split into layers of its own, which is not offered to build" says_next "next:      /implement 20"
+t "it waits on that layer"              says_next "blocked:   #10 issue 10  (by #12, split into layers of its own)"
+t "whichever repository the split layer's own layers are in" says_next "blocked:   #40 issue 40  (by #41, split into layers of its own)"
+t "a split layer whose layers are closed is ready to close" says_next "close:     #12 issue 12  (every sub-issue is closed)"
+t "and a layer's sub-issue elsewhere is named" says_next "elsewhere: example/other#3, a sub-issue of #41 in another repository, is left out"
+nx '[(i(6) | .parent = {number: 2, state: "OPEN", repository: {nameWithOwner: "example/other"}}), i(7),
+     (i(8) | .parent = {number: 1, state: "CLOSED", repository: {nameWithOwner: "example/nextproj"}})]'
+nxt
+t "an issue that is a layer of a stack elsewhere is not offered here" says_next "next:      /implement 7"
+t "and is named"                        says_next "elsewhere: #6, a layer of example/other#2 in another repository, is left out"
+t "nor is a layer of a closed parent"   says_next "elsewhere: #8, a layer of #1, which is closed, is left out"
+
+NEXT_SKILL="$SRC/skills/next/SKILL.md"
+t "/next asks the one command"           says "$NEXT_SKILL" 'The answer comes from the tracker, read by one command, so that two sessions give the same one.'
+t "it says the order the command follows" says "$NEXT_SKILL" 'The order it follows: work that is started and unfinished comes first, then a release that is due, then the current release goal'"'"'s issues (the open milestone with the lowest version above the last release), later goals in version order, and issues in no goal, the oldest first within each.'
+t "an unmarked one is offered to plan"  says "$NEXT_SKILL" 'An issue without `/plan`'"'"'s mark is offered to plan, not to build, and so is a stack with a layer without it, as `/plan <that layer>`.'
+t "and blocked work waits"              says "$NEXT_SKILL" 'Work that waits on an open issue outside it is not offered until that issue is closed.'
+t "and so does a stack with a split layer" says "$NEXT_SKILL" 'So is a stack with a layer that has sub-issues of its own, since a stack is built one level down.'
+t "and when a release is due"           says "$NEXT_SKILL" 'A release is due where the project'"'"'s `Release` line is not `none`, the current goal has no open issue, changes have merged since the last release, and no started stack still has a layer to merge.'
+t "with no tracker, the plan file"      says "$NEXT_SKILL" '- `next: unknown`: there is no tracker to read here. Where `/plan` wrote a plan file, its first layer not yet merged is next; where there is none, say that nothing is recorded.'
+t "and it starts nothing"               says "$NEXT_SKILL" 'Do not start the work: the owner runs the command.'
+
+nx '[i(3)]'; echo 1 > "$STUB/gh.rc"
+t "a tracker that cannot be read: exit 1" rc_is 1 nxt
+nx '[i(3)]'; jq '.data.repository.hasIssuesEnabled = false' "$STUB/gh.graphql" > "$STUB/gh.graphql.off"; mv "$STUB/gh.graphql.off" "$STUB/gh.graphql"
+t "a repository with its issues turned off: exit 0" nxt
+t "has no tracker to read"              says_next "next:      unknown"
+git -C "$NX" remote remove origin; stubs
+t "a project with no tracker: exit 0"   nxt
+t "says there is nothing to read"       says_next "next:      unknown"
 
 # --- the daily watch for CLI releases ---------------------------------------------------------
 

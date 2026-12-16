@@ -216,7 +216,7 @@ unsandboxed() {
   local p s
   # shellcheck disable=SC2088  # the literal tilde is one of the two texts to match
   for p in '~/.claude/baseline/bin/baseline' "$CLAUDE/baseline/bin/baseline"; do
-    for s in ready review approved pr answer doctor; do printf '%s %s *\n' "$p" "$s"; done
+    for s in ready review approved pr answer next doctor; do printf '%s %s *\n' "$p" "$s"; done
   done
 }
 EXCLUDE=$(unsandboxed | jq -R . 2>/dev/null | jq -s . 2>/dev/null)
