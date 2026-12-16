@@ -1,6 +1,6 @@
 ---
 name: plan
-description: Turn a request into issues sized for stacked pull requests, one issue per reviewable layer, in order. Use for work larger than one small change, to split an issue that is too big, to file work for later, or to go through a project's existing open issues and size each one. /implement runs it for you when given plain text.
+description: Turn a request into issues sized for stacked pull requests, one issue per reviewable layer, in order. Use for work larger than one small change, to split an issue that is too big, to file work for later, or to go through a project's existing open issues and size each one. /implement runs it for you when given plain text, or an issue that does not carry its mark.
 argument-hint: <what is wanted | issue number to split | existing issues>
 ---
 

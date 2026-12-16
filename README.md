@@ -199,7 +199,7 @@ something different every round and the review does not settle. So larger work i
   before. Every issue it files carries its mark, the label `planned`, and, where the project
   cuts releases, goes in a release goal: an open milestone named for a version. Asked for the project's existing issues, it goes through
   every open one and sizes it, splits it, closes it or lists it. `/implement` runs it for you when
-  you give it plain text.
+  you give it plain text, or an issue that does not carry the mark: it builds nothing else.
 - **`/implement <issue>`** builds one layer per issue. Several layers become a stack of pull
   requests, GitHub's own (`gh stack`): each pull request is based on the one below it and shows
   only its own layer. Each layer is reviewed against the layer below, locally and by the pull

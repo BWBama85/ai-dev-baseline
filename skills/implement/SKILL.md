@@ -63,6 +63,13 @@ Work is tracked as issues, and one issue is one layer: one branch, one pull requ
 - **Plain text:** follow `/plan` first (read `~/.claude/skills/plan/SKILL.md` if it is not
   loaded). It files one issue, or one per layer when the work needs more, and those are what you
   build. Where the project has no tracker, the plan it writes to a file stands in for the issues.
+- **Only a planned issue is built.** Every issue whose change you would build, each sub-issue of
+  a parent and each of several numbers included, carries `/plan`'s mark: the label `planned`
+  (`gh issue view <n> --json labels --jq '.labels[].name'`), or on a host without labels the last
+  line `Planned by /plan.` One that does not is planned first: follow `/plan` for that issue,
+  which sizes it as its step 5 says, and build what comes out of it in its place: the issue
+  itself once it carries the mark, the layers it was split into, or the issues its parts were
+  filed as. One that `/plan` closed, or left unmarked as not work to build, is not built: say so.
 - An issue that turns out to be too large for one review (`/plan` step 2: about 300 changed lines
   to aim for, 1,000 at most, which `baseline review` refuses to go past) is split with `/plan`
   before you build it.
@@ -250,6 +257,6 @@ again.
 
 ## 7. Report
 
-What changed, layer by layer, how it was verified, the review results, what was merged, which
-issues were closed, anything the project has fallen behind on, and anything left for a person,
+What changed, layer by layer, how it was verified, the review results, which issues you planned
+on the way and what came of each, what was merged, which issues were closed, anything the project has fallen behind on, and anything left for a person,
 with the exact command.
