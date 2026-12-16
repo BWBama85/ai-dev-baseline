@@ -3,6 +3,22 @@
 Installs follow the newest `v*` tag, so each entry here reaches every project the next time work
 starts there.
 
+## 4.6.0
+
+Baseline v3 is retired from every project: no new work starts in one that still carries it.
+
+### Changed
+
+- **`baseline ready` refuses a project that still carries baseline v3.** A checkout that tracks
+  `agents.toml`, anything under `.ai-dev-baseline/`, or v3's `.claude/scripts/precommit-gate.sh`
+  or `.claude/scripts/implement-issue-gate.sh` is a `FIX` line and exit 1, naming what it found:
+  land the `/adopt` steps, which remove it, on the default branch, then bring the working branch
+  up to date. It used to be a note. Only tracked files count, so a leftover `/adopt` leaves in
+  place never blocks work, and an adoption that has staged the removal passes. A tracked pinned
+  v3 install names its own uninstaller, which is the owner's to run first, and `/adopt` stops
+  before changing anything until it has. `/adopt` also lists `implement-issue-gate.sh` among v3's
+  leftovers.
+
 ## 4.5.0
 
 Reviews settle sooner: a finding says whether it blocks, the author weighs each one before fixing
