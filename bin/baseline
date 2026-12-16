@@ -1662,7 +1662,7 @@ cmd_doctor() {
 # requests, and its sub-issues. One page of the host's answer per JSON object.
 NEXT_QUERY='query($owner: String!, $name: String!, $endCursor: String) {
   repository(owner: $owner, name: $name) {
-    nameWithOwner
+    nameWithOwner hasIssuesEnabled
     defaultBranchRef { name }
     milestones(states: OPEN, first: 100) { nodes { title } }
     issues(states: OPEN, first: 50, after: $endCursor, orderBy: {field: CREATED_AT, direction: ASC}) {
@@ -1704,26 +1704,26 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
    | [.subIssues.nodes[] | select(.repository.nameWithOwner == $me)] as $subs
    | {n: .number, title, created: .createdAt, ms: .milestone.title,
       elsewhere: [.subIssues.nodes[] | select(.repository.nameWithOwner != $me) | ref]}
-     + if ($subs | length) == 0 then
+     + if (.subIssues.nodes | length) == 0 then
          {members: [.number], marked: marked, blockers: waits_on([.number]), status: progress, layers: null}
        else
          ([.number] + [$subs[] | select(.state == "OPEN") | .number]) as $members
          | [$members[1:][] | $by["\(.)"] // {number: .}] as $openl
-         | {members: $members, close: (($members | length) == 1),
-            unmarked: [$openl[] | select(marked | not) | "#\(.number)"],
-            blockers: ([$openl[] | waits_on($members)[]] | unique_by(.ref)),
+         | {members: $members, close: all(.subIssues.nodes[]; .state != "OPEN"), nothing: (($members | length) == 1),
+            unmarked: [$openl[] | select(marked | not) | .number],
+            blockers: ([., $openl[] | waits_on($members)[]] | unique_by(.ref)),
             layers: [$subs[] | if .state == "OPEN" then {n: .number, status: (($by["\(.number)"] // {number: .number}) | progress)}
                              else {n: .number, status: done} end]}
          | .marked = (.unmarked == [])
          | .status = (if any(.layers[]; .status != "not started") then "partly built" else "not started" end)
        end
    | .started = (.status != "not started")
-   | .key = [(if .started then 0 else 1 end), ((.ms as $m | $goals | index($m)) // ($goals | length)), .created]]
-| map(select(.close | not)) as $work
+   | .key = [(if .started then 0 else 1 end), ((.ms as $m | $goals | index($m)) // ($goals | length)), .created, .n]]
+| map(select((.close or .nothing) | not)) as $work
 | ($work | map(. as $u | [$work[] | select(.n != $u.n) | select(any(.blockers[]; .here and (.n as $b | $u.members | index($b))))] as $w
     | ([$u.key] + [$w[].key] | min) as $k
     | . + {key: $k, for: (if $k == $u.key then null else [$w[] | select(.key == $k) | .n][0] end),
-           action: (if (.marked | not) then "plan" elif .blockers != [] then "blocked" else "implement" end)})) as $work
+           action: (if .blockers != [] then "blocked" elif .marked | not then "plan" else "implement" end)})) as $work
 | ($work | map(select(.action != "blocked")) | sort_by(.key)) as $ready
 | ($goals[0]) as $g
 | ($release != "none" and $release != "" and $g != null and $ahead > 0
@@ -1733,11 +1733,12 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
    elif $due then {action: "release"}
    elif ($ready | length) > 0 then $ready[0]
    else {action: "nothing"} end) as $rec
-| def cmd: if .action == "plan" then "/plan \(.n)" else "/implement \(.n)" end;
+| def cmd: if .action == "plan" then "/plan \((.unmarked // [])[0] // .n)" else "/implement \(.n)" end;
   def why:
-    if .action == "release" then "The current release goal, \($g), has no open issue, and \($ahead) commit(s) have merged since \(if $last == "" then "the project began" else $last end)."
+    if .action == "release" and $last == "" then "The current release goal, \($g), has no open issue, and nothing has been released yet."
+    elif .action == "release" then "The current release goal, \($g), has no open issue, and \($ahead) commit(s) have merged since \($last)."
     elif .action == "nothing" then "Nothing is ready to build or plan, and no release is due."
-    elif .action == "plan" and .layers != null then "Its layers \(.unmarked | join(", ")) have not been planned, and nothing is built before /plan has sized it."
+    elif .action == "plan" and .layers != null then "Layer #\(.unmarked[0]) of #\(.n) has not been planned, and no layer of a stack is built before /plan has sized it."
     elif .action == "plan" then "It has not been planned, and nothing is built before /plan has sized it."
     elif .for != null then "It blocks #\(.for), which would come first."
     elif .started and .layers != null then "Its stack is partly built, and started work comes before new work."
@@ -1751,7 +1752,7 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
   ($ready[] | select(.n != $rec.n) | "ready:     \(cmd)  \(.title)"),
   ($work[] | select(.action == "blocked") | "blocked:   #\(.n) \(.title)  (by \([.blockers[].ref] | join(", ")))"),
   ([.[] | select(.elsewhere != [])][] | "elsewhere: \(.elsewhere | join(", ")), a sub-issue of #\(.n) in another repository, is left out"),
-  ([.[] | select(.close)][] | "close:     #\(.n) \(.title)  (every sub-issue is closed)")'
+  ([.[] | select(.close and .layers != null)][] | "close:     #\(.n) \(.title)  (every sub-issue is closed)")'
 
 # What to work on next here, read from the tracker and changed nowhere.
 cmd_next() {
@@ -1765,6 +1766,10 @@ cmd_next() {
   esac
   pages=$(gh api graphql --paginate -F owner='{owner}' -F name='{repo}' -f query="$NEXT_QUERY" 2>&1) ||
     { printf 'baseline next: the tracker could not be read: %s\n' "$pages" >&2; return 1; }
+  if [ "$(printf '%s\n' "$pages" | jq -rs '.[0].data.repository.hasIssuesEnabled')" = false ]; then
+    printf 'next:      unknown\nwhy:       There is no tracker here to read: the repository has its issues turned off. The plan file /plan wrote is the list of work.\n'
+    return 0
+  fi
   release=$(project_block 2>/dev/null | sed -n 's/^- Release:[[:space:]]*//p' | head -n 1 | tr 'A-Z' 'a-z')
   if [ -n "$release" ] && [ "$release" != none ]; then
     default=$(printf '%s\n' "$pages" | jq -rs '.[0].data.repository.defaultBranchRef.name // empty')
@@ -1772,7 +1777,7 @@ cmd_next() {
       { printf 'baseline next: the tags could not be read: %s\n' "$last" >&2; return 1; }
     last=$(printf '%s\n' "$last" | jq -Rrs '[split("\n")[] | select(test("^v?[0-9]+(\\.[0-9]+)*$"))]
       | sort_by(ltrimstr("v") | split(".") | map(tonumber)) | last // empty')
-    if [ -z "$last" ]; then ahead=1
+    if [ -z "$last" ]; then [ -z "$default" ] || ahead=1
     else
       ahead=$(gh api "repos/{owner}/{repo}/compare/$last...$default" --jq '.ahead_by' 2>&1) ||
         { printf 'baseline next: what merged since %s could not be read: %s\n' "$last" "$ahead" >&2; return 1; }

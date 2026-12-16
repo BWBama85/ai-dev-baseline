@@ -4,7 +4,7 @@ One development workflow for every project on your machine: **Claude builds, Cod
 whether it passes, and what the review teaches is kept.** You start the work. It runs to
 the end without asking you anything.
 
-It is deliberately small: one page of rules, five skills, one script, three reviewer adapters and
+It is deliberately small: one page of rules, six skills, one script, three reviewer adapters and
 one hook.
 
 ## The loop

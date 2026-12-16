@@ -1,6 +1,6 @@
 ---
 name: next
-description: Say what to do next in a project, in one answer the owner can act on: the issue to build with the command that builds it, or that a release is due, or that nothing is left. Reads the tracker and changes nothing. Use when the owner asks what is next.
+description: Say what to do next in a project, in one answer the owner can act on. The issue to build with the command that builds it, or that a release is due, or that nothing is left. Reads the tracker and changes nothing. Use when the owner asks what is next.
 ---
 
 # /next
@@ -37,10 +37,12 @@ The order it follows: work that is started and unfinished comes first, then a re
 due, then the current release goal's issues (the open milestone with the lowest version above
 the last release), later goals in version order, and issues in no goal, the oldest first within
 each. A parent whose open sub-issues are its layers is one piece of work, offered as the parent.
-An issue that blocks another is offered no later than the one it blocks. An issue or a layer
-without `/plan`'s mark is offered to plan, not to build. A release is due where the project's
-`Release` line is not `none`, the current goal has no open issue, changes have merged since the
-last release, and no started stack still has a layer to merge.
+An issue that blocks another is offered no later than the one it blocks. An issue without
+`/plan`'s mark is offered to plan, not to build, and so is a stack with a layer without it, as
+`/plan <that layer>`. Work that waits on an open issue outside it is not offered until that
+issue is closed. A release is due where the project's `Release` line is not `none`, the current
+goal has no open issue, changes have merged since the last release, and no started stack still
+has a layer to merge.
 
 - Exit 1: the tracker could not be read. Say so, with what it printed.
 - `next: unknown`: there is no tracker to read here. Where `/plan` wrote a plan file, its first
@@ -49,5 +51,4 @@ last release, and no started stack still has a layer to merge.
 ## 2. Report
 
 Give the recommendation and its reason first, with the command, then the rest as it printed it.
-Where the recommendation is a release, say that `/release` decides the version again from what
-merged, and names it if it differs. Do not start the work: the owner runs the command.
+Do not start the work: the owner runs the command.

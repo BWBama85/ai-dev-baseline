@@ -118,6 +118,7 @@ t "keeps the other settings"    test "$(jq -c '[.model, .permissions.allow[0], .
 t "excludes the review command from the sandbox, tilde spelling" jq -e '.sandbox.excludedCommands | index("~/.claude/baseline/bin/baseline review *")' "$S"
 t "and the full-path spelling" jq -e --arg c "$HOME/.claude/baseline/bin/baseline ready *" '.sandbox.excludedCommands | index($c)' "$S"
 t "allows it without a prompt"  jq -e '.permissions.allow | index("Bash(~/.claude/baseline/bin/baseline review *)")' "$S"
+t "and next, which reads the tracker, in both spellings" jq -e --arg c "$HOME/.claude/baseline/bin/baseline next *" '(.sandbox.excludedCommands | index($c)) and (.sandbox.excludedCommands | index("~/.claude/baseline/bin/baseline next *")) and (.permissions.allow | index("Bash(~/.claude/baseline/bin/baseline next *)"))' "$S"
 t "leaves a backup of the settings" has "$S.baseline-backup" session-currency.sh
 cp "$S" "$T/settings.after-first"
 t "a second install exits 0"    "$CLONE/install.sh"
@@ -157,11 +158,11 @@ echo '{"theirs": true}' > "$PIDIR/settings.json"
 t "install links into Pi's agent directory once it exists" "$CLONE/install.sh"
 t "Pi gets the rules as its instructions file" test "$PIDIR/AGENTS.md" -ef "$CLONE/rules/baseline.md"
 t "and the shared lessons as an addition to its system prompt" test "$PIDIR/APPEND_SYSTEM.md" -ef "$CLONE/rules/lessons.md"
-t "and each of the five skills"  sh -c 'for n in plan implement peer-review adopt release; do test -L "$1/skills/$n" && test "$1/skills/$n" -ef "$2/skills/$n" || exit 1; done' _ "$PIDIR" "$CLONE"
+t "and each of the six skills"   sh -c 'for n in plan implement peer-review adopt release next; do test -L "$1/skills/$n" && test "$1/skills/$n" -ef "$2/skills/$n" || exit 1; done' _ "$PIDIR" "$CLONE"
 # What T3 shows is what Pi lists. Where Pi is installed, ask it, offline and with no session.
 if command -v pi > /dev/null 2>&1; then
   ( cd "$T/elsewhere" && printf '{"type":"get_commands"}\n' | PI_CODING_AGENT_DIR="$PIDIR" PI_OFFLINE=1 pi --mode rpc --no-session 2> /dev/null ) > "$T/pi-commands.json"
-  t "Pi lists the five skills, as the user's own" jq -e '[.data.commands[] | select(.source == "skill" and .sourceInfo.scope == "user") | .name] | sort == ["skill:adopt","skill:implement","skill:peer-review","skill:plan","skill:release"]' "$T/pi-commands.json"
+  t "Pi lists the six skills, as the user's own" jq -e '[.data.commands[] | select(.source == "skill" and .sourceInfo.scope == "user") | .name] | sort == ["skill:adopt","skill:implement","skill:next","skill:peer-review","skill:plan","skill:release"]' "$T/pi-commands.json"
 else
   echo "skip  Pi is not installed here, so what it lists is not asked"
 fi
@@ -2309,6 +2310,7 @@ nx() {
       milestones: {nodes: [$ms | split(" ")[] | select(. != "") | {title: .}]},
       issues: {pageInfo: {hasNextPage: false, endCursor: null}, nodes: ('"$1"')}}}}' > "$STUB/gh.graphql"
 }
+t "no skill's description holds a colon and a space, which ends a YAML value" not grep -E '^description: .*: ' "$SRC"/skills/*/SKILL.md
 nxt() { ( cd "$NX" && PATH="$BIN:$SYS" "$BASELINE" next ) > "$T/next.out" 2>&1; }
 says_next() { grep -qxF -- "$1" "$T/next.out"; }   # a whole line of the answer, spaces as printed
 
@@ -2324,6 +2326,9 @@ nx '[(i(3) | unmarked), i(5)]'
 nxt
 t "an issue without the mark is offered to plan, not to build" says_next "next:      /plan 3"
 t "and the one that has it is ready after it" says_next "ready:     /implement 5  issue 5"
+nx '[i(5), (i(3) | .createdAt = "2026-01-05T00:00:00Z")]'
+nxt
+t "of two issues opened in the same second, the lower number comes first" says_next "next:      /implement 3"
 
 nx '[(i(10) | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), i(11), i(12), i(14)]'
 nxt
@@ -2350,13 +2355,24 @@ t "the stack is listed as blocked by that issue alone" says_next "blocked:   #10
 
 nx '[(i(10) | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), i(11), (i(12) | unmarked)]'
 nxt
-t "a stack with a layer without the mark is offered to plan as the parent" says_next "next:      /plan 10"
-t "naming the layer"                    says_next "why:       Its layers #12 have not been planned, and nothing is built before /plan has sized it."
+t "a stack with a layer without the mark is offered to plan, by that layer" says_next "next:      /plan 12"
+t "naming the layer and its stack"      says_next "why:       Layer #12 of #10 has not been planned, and no layer of a stack is built before /plan has sized it."
+nx '[i(2), (i(1) | .subIssues.nodes = [sub(11; "OPEN")]), (i(11) | unmarked | by(2))]'
+nxt
+t "an unplanned stack blocked from outside waits too, its blocker first" says_next "next:      /implement 2"
+t "and is listed as blocked"            says_next "blocked:   #1 issue 1  (by #2)"
+nx '[i(2), (i(1) | by(2) | .subIssues.nodes = [sub(11; "OPEN")]), i(11)]'
+nxt
+t "a stack whose parent is blocked waits as well" says_next "blocked:   #1 issue 1  (by #2)"
 
 nx '[(i(30) | .subIssues.nodes = [{number: 3, state: "OPEN", repository: {nameWithOwner: "example/other"}}]), (i(31) | .subIssues.nodes = [sub(32; "CLOSED")])]'
 nxt
 t "a sub-issue in another repository is named and left out" says_next "elsewhere: example/other#3, a sub-issue of #30 in another repository, is left out"
+t "and its parent, with nothing to build here, is not offered" says_next "next:      nothing"
 t "a parent whose sub-issues are all closed is ready to close" says_next "close:     #31 issue 31  (every sub-issue is closed)"
+nx '[(i(31) | .subIssues.nodes = [sub(32; "CLOSED"), {number: 3, state: "OPEN", repository: {nameWithOwner: "example/other"}}])]'
+nxt
+t "a parent with a sub-issue still open elsewhere is not ready to close" not grep -q '^close:' "$T/next.out"
 
 sed -i.bak 's/^- Release: none/- Release: tag/' "$NX/AGENTS.md"; rm -f "$NX/AGENTS.md.bak"
 release_stubs() { echo '[{"name": "v1.0.0"}, {"name": "v1.1.0-rc.1"}, {"name": "nightly"}]' > "$STUB/gh.tags"; echo "{\"ahead_by\": ${1:-3}}" > "$STUB/gh.compare"; }
@@ -2369,6 +2385,13 @@ t "the next goal's work is ready after it" says_next "ready:     /implement 5  i
 nx '[(i(5) | goal("v1.2.0"))]' "v1.1.0 v1.2.0"; release_stubs 0
 nxt
 t "with nothing merged since the last release, no release" says_next "next:      /implement 5"
+nx '[(i(5) | goal("v0.1.0"))]' "v0.1.0 v0.2.0"; echo '[{"name": "nightly"}]' > "$STUB/gh.tags"
+nxt
+t "with no release yet, only the goal decides"   says_next "next:      /implement 5"
+nx '[(i(5) | goal("v0.2.0"))]' "v0.1.0 v0.2.0"; echo '[]' > "$STUB/gh.tags"
+nxt
+t "and a goal emptied is the first release" says_next "next:      /release v0.1.0"
+t "said without a count"                says_next "why:       The current release goal, v0.1.0, has no open issue, and nothing has been released yet."
 nx '[(i(5) | goal("v1.2.0")), (i(10) | .subIssues.nodes = [sub(11; "CLOSED"), sub(12; "OPEN")]), i(12)]' "v1.1.0 v1.2.0"; release_stubs
 nxt
 t "nor while a started stack has a layer to merge" says_next "next:      /implement 10"
@@ -2379,7 +2402,8 @@ t "/next asks the one command"           says "$NEXT_SKILL" 'The answer comes fr
 t "and changes nothing"                 says "$NEXT_SKILL" 'Do not work it out from the issues'"'"' text, and change nothing: no issue, label, branch or pull request.'
 t "it says the order the command follows" says "$NEXT_SKILL" 'The order it follows: work that is started and unfinished comes first, then a release that is due, then the current release goal'"'"'s issues (the open milestone with the lowest version above the last release), later goals in version order, and issues in no goal, the oldest first within each.'
 t "a parent is one piece of work"       says "$NEXT_SKILL" 'A parent whose open sub-issues are its layers is one piece of work, offered as the parent.'
-t "an unmarked one is offered to plan"  says "$NEXT_SKILL" 'An issue or a layer without `/plan`'"'"'s mark is offered to plan, not to build.'
+t "an unmarked one is offered to plan"  says "$NEXT_SKILL" 'An issue without `/plan`'"'"'s mark is offered to plan, not to build, and so is a stack with a layer without it, as `/plan <that layer>`.'
+t "and blocked work waits"              says "$NEXT_SKILL" 'Work that waits on an open issue outside it is not offered until that issue is closed.'
 t "and when a release is due"           says "$NEXT_SKILL" 'A release is due where the project'"'"'s `Release` line is not `none`, the current goal has no open issue, changes have merged since the last release, and no started stack still has a layer to merge.'
 t "with no tracker, the plan file"      says "$NEXT_SKILL" '- `next: unknown`: there is no tracker to read here. Where `/plan` wrote a plan file, its first layer not yet merged is next; where there is none, say that nothing is recorded.'
 t "and it starts nothing"               says "$NEXT_SKILL" 'Do not start the work: the owner runs the command.'
@@ -2387,6 +2411,9 @@ t "and it starts nothing"               says "$NEXT_SKILL" 'Do not start the wor
 nx '[i(3)]'; echo 1 > "$STUB/gh.rc"
 t "a tracker that cannot be read: exit 1" rc_is 1 nxt
 t "with no answer guessed"              not grep -q '^next:' "$T/next.out"
+nx '[i(3)]'; jq '.data.repository.hasIssuesEnabled = false' "$STUB/gh.graphql" > "$STUB/gh.graphql.off"; mv "$STUB/gh.graphql.off" "$STUB/gh.graphql"
+t "a repository with its issues turned off: exit 0" nxt
+t "has no tracker to read"              says_next "next:      unknown"
 git -C "$NX" remote remove origin; stubs
 t "a project with no tracker: exit 0"   nxt
 t "says there is nothing to read"       says_next "next:      unknown"
