@@ -286,17 +286,20 @@ which is built as one stack, merges whole and counts once. Planning an issue and
 release count towards no bound. Every piece goes through this page from step 0, with the
 request's `--reviewers` where it gave them, and is merged, or stops the run, before the next
 starts: a run never has two pieces in flight. Each piece is built in a git worktree the run adds
-for it from the up-to-date default branch, and the run never changes the checkout it was started
-in, so that work another session has there, a review in progress included, is left as it is.
+for it, from the up-to-date default branch or, for a piece already started, on its branch. The
+run never changes the checkout it was started in, so that work another session has there, a
+review in progress included, is left as it is.
 
-Where the project's `Release` line is `tag` and the host publishes releases, a run first looks
-for a release cut short: the newest version tag, found as `/release` step 2 finds the last
-release, that the host has not published (`gh release view <tag>` fails). It finishes that one
-with `/release <tag>` before it asks `/next`.
+The request's own issue, where it named one, comes first, unless it is passed over below. Then,
+and after each piece, the run takes the first of these commands that is not passed over:
 
-After the request's own issue, or at once for `milestone`, and after each piece, ask `/next`
-(`~/.claude/baseline/bin/baseline next`). Take the first command it prints, its `next:` line and
-then its `ready:` lines in order, that is not one of these:
+- `/release <tag>` for a release cut short, where the project's `Release` line is `tag` and the
+  host publishes releases: the newest version tag, found as `/release` step 2 finds the last
+  release, that the host has not published (`gh release view <tag>` fails);
+- what `/next` prints (`~/.claude/baseline/bin/baseline next`): its `next:` line, then its
+  `ready:` lines in order.
+
+Passed over, and named in the report, are:
 
 - an issue passed over in this run: one that `/plan` left unmarked as not work to build;
 - work another session holds: a branch of it (`<number>-...`, for the issue or any of its
@@ -304,10 +307,6 @@ then its `ready:` lines in order, that is not one of these:
   checkout the run was started in included;
 - under `milestone`, an issue outside that goal (`gh issue view <n> --json milestone`), and
   any release but `/release <name>`.
-
-The request's own issue is checked for another session's hold the same way before it is
-started: where it is held, the run passes it over, names it and the worktree in its report, and
-goes on to `/next`.
 
 Then do it: `/plan <n>` as `/plan` says, `/implement <n>` from step 0 of this page, and
 `/release <version>` as `/release` says (read their `SKILL.md` where they are not loaded). A
@@ -329,11 +328,11 @@ The run ends with its report when one of these comes first:
 
 The same request, run again after a run ended, carries on from the tracker, not from what the
 earlier run took: an issue the request names that is already closed is done, and `n` counts
-from the new request. A piece it stopped on keeps its worktree, so a later run passes it over
-as held: it is finished by `/implement <its issue>`, run in that worktree.
+from the new request. When a run stops on a piece, it commits what the piece has and detaches
+that piece's worktree from its branch (`git switch --detach`), so that no worktree holds it and
+the same request, run again, takes it up on its branch.
 
 Within a run, step 7's report is given once, at the end, for every piece in order: its command,
 what came of it (merged and in which pull request, released, planned, passed over, held by
 another session, or the stop and why), and what each review cost, from the last line of its
-review (`used by this review so far`). Where it stopped, say what to run to carry on, and in
-which directory.
+review (`used by this review so far`). Where it stopped, say what to run to carry on.
