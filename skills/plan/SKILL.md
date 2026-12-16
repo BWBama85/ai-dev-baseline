@@ -15,15 +15,15 @@ issue under `Assumptions`.
 
 Every issue this skill files or sizes, a parent included, gets two things:
 
-- **The mark:** the label `planned`, which says the issue has been sized and can be built. It is
-  what `/implement` and `/next` read, so they never have to judge an issue's text. Where the
-  tracker has no such label yet, create it first:
-  `gh label create planned --description "Sized as layers by /plan"`. On a host without labels,
-  the mark is the issue body's last line, `Planned by /plan.`
+- **The mark:** the label `planned`, which says the issue has been sized and can be built. A
+  tool can read it without judging the issue's text. Where the tracker has no such label yet,
+  create it first: `gh label create planned --description "Sized as layers by /plan"`. On a host
+  without labels, the mark is the issue body's last line, `Planned by /plan.`
 - **A release goal:** an open milestone named for a version, such as `v4.7.0`, in the scheme of
   the project's version tags. Work for the next release goes in the open milestone with the
-  lowest version above the last release; where there is none, create it, named for the last
-  release with its minor version raised (`v0.1.0` where there is no release yet):
+  lowest version above the last release. Where there is none, create it, named for the version
+  that the work it will hold calls for after the last release, by the rule of `/release` step 3
+  (`v0.1.0` where there is no release yet):
   `gh api "repos/{owner}/{repo}/milestones" -f title=<version>`. Work for later goes in a later
   one. A stack's parent and its layers go in the same milestone. Where the project's block says
   `Release: none`, or the tracker has no milestones, leave this out.
@@ -33,11 +33,12 @@ Every issue this skill files or sizes, a parent included, gets two things:
 - Read the request, or the issue you were asked to split, and confirm it describes this
   repository. The commands here are GitHub's (`gh issue view <n>`); on another host use its own
   tracker (`glab issue view <n>` on GitLab) for each step.
-- Asked for the project's existing issues, or for an issue that does not carry the mark, go to
-  step 5 instead.
 - Read the code or system it changes. A plan made without reading it is a guess.
 - Search the tracker before filing anything, so that nothing is filed twice:
   `gh issue list --state open --search "<key words>"`.
+- A parent that carries the mark has its layers already: report them and stop.
+- Asked for the project's existing issues, or for an issue that does not carry the mark, go on at
+  step 5.
 
 ## 2. Split it into layers
 
@@ -114,16 +115,18 @@ its own `/implement <issue>` line.
 Issues written before the project was adopted, or by hand since, were written for another way of
 working: several concerns in one, no "done means", no size. Asked for the project's existing
 issues, go through every open issue in its tracker, whoever opened it
-(`gh issue list --state open --limit 1000 --json number,title,labels`); asked for one issue, go
-through that one. An issue that carries the mark is left as it is. Pull requests are not issues
-and are left alone. Read each issue with the code it would change, then give it one outcome:
+(`gh api --paginate "repos/{owner}/{repo}/issues?state=open" --jq '.[] | select(.pull_request | not) | .number'`);
+asked for one issue, go through that one. An issue that carries the mark is left as it is. Pull
+requests are not issues and are left alone. Read each issue with the code it would change, then
+give it one outcome:
 
 - **It is one layer already**, by the rules of step 2: add the mark and its release goal, and add
   the sections of step 3 that it lacks under its own text, which stays as it is.
 - **It is too large, or holds several concerns** that depend on each other: it becomes a parent,
   and its layers are filed under it as for an issue you were asked to split.
 - **It holds parts that do not depend on each other:** file each part as its own issue, naming
-  the original, and close the original with a comment that lists them.
+  the original, and close the original with a comment that lists them. A part that an open issue
+  covers already (step 1's search) is not filed again: that issue is named in the comment.
 - **Its work is already on the default branch:** close it with a comment naming the commit
   (`gh issue close <n> --comment "Done in <commit>"`).
 - **It is not work to build** (a question, an idea the owner is keeping): leave it unmarked, and
@@ -134,5 +137,6 @@ report names the branch. Where that branch is too large for one review, the repo
 points to how step 3 splits a branch that already exists.
 
 The report lists every issue with its outcome, then the order to build in: release goal by
-version, then issues in no release goal, the oldest first within each, with the `/implement`
-command for each piece of work as step 4 writes it.
+version, then issues in no release goal, the oldest first within each, and an issue blocked by
+another always after it, with the `/implement` command for each piece of work as step 4 writes
+it.
