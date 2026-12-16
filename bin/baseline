@@ -1779,11 +1779,12 @@ cmd_next() {
   fi
   default=$(printf '%s\n' "$pages" | jq -rs '.[0].data.repository.defaultBranchRef.name // empty')
   release=$(project_block 2>/dev/null | sed -n 's/^- Release:[[:space:]]*//p' | head -n 1 | tr 'A-Z' 'a-z')
+  # The last release tells a goal from a milestone already released, whether or not releases are cut.
+  last=$(gh api --paginate "repos/{owner}/{repo}/tags" --jq '.[].name' 2>&1) ||
+    { printf 'baseline next: the tags could not be read: %s\n' "$last" >&2; return 1; }
+  last=$(printf '%s\n' "$last" | jq -Rrs '[split("\n")[] | select(test("^v?[0-9]+(\\.[0-9]+)*$"))]
+    | sort_by(ltrimstr("v") | split(".") | map(tonumber)) | last // empty')
   if [ -n "$release" ] && [ "$release" != none ]; then
-    last=$(gh api --paginate "repos/{owner}/{repo}/tags" --jq '.[].name' 2>&1) ||
-      { printf 'baseline next: the tags could not be read: %s\n' "$last" >&2; return 1; }
-    last=$(printf '%s\n' "$last" | jq -Rrs '[split("\n")[] | select(test("^v?[0-9]+(\\.[0-9]+)*$"))]
-      | sort_by(ltrimstr("v") | split(".") | map(tonumber)) | last // empty')
     if [ -z "$last" ]; then [ -z "$default" ] || ahead=1
     else
       ahead=$(gh api "repos/{owner}/{repo}/compare/$last...$default" --jq '.ahead_by' 2>&1) ||

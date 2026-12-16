@@ -2309,6 +2309,7 @@ nx() {
     {data: {repository: {nameWithOwner: "example/nextproj", defaultBranchRef: {name: "main"},
       milestones: {nodes: [$ms | split(" ")[] | select(. != "") | {title: .}]},
       issues: {pageInfo: {hasNextPage: false, endCursor: null}, nodes: ('"$1"')}}}}' > "$STUB/gh.graphql"
+  echo '[]' > "$STUB/gh.tags"
 }
 t "no skill's unquoted description holds a colon and a space, which ends a YAML value" not grep -E '^description: [^"'"'"'].*: ' "$SRC"/skills/*/SKILL.md
 nxt() { ( cd "$NX" && PATH="$BIN:$SYS" "$BASELINE" next ) > "$T/next.out" 2>&1; }
@@ -2379,6 +2380,9 @@ nx '[(i(31) | .subIssues.nodes = [sub(32; "CLOSED"), {number: 3, state: "OPEN", 
 nxt
 t "a parent with a sub-issue still open elsewhere is not ready to close" not grep -q '^close:' "$T/next.out"
 
+nx '[(i(4) | goal("v1.1.0")), (i(3) | goal("v1.0.0"))]' "v1.0.0 v1.1.0"; echo '[{"name": "v1.0.0"}]' > "$STUB/gh.tags"
+nxt
+t "a milestone already released is no goal, though the project cuts no releases" says_next "why:       It is the oldest work ready in release goal v1.1.0."
 sed -i.bak 's/^- Release: none/- Release: tag/' "$NX/AGENTS.md"; rm -f "$NX/AGENTS.md.bak"
 release_stubs() { echo '[{"name": "v1.0.0"}, {"name": "v1.1.0-rc.1"}, {"name": "nightly"}]' > "$STUB/gh.tags"; echo "{\"ahead_by\": ${1:-3}}" > "$STUB/gh.compare"; }
 nx '[(i(5) | goal("v1.2.0"))]' "v1.0.0 v1.1.0 v1.2.0"; release_stubs
