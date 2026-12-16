@@ -36,7 +36,9 @@ Every issue this skill files or sizes, a parent included, gets two things:
 - Read the code or system it changes. A plan made without reading it is a guess.
 - Search the tracker before filing anything, so that nothing is filed twice:
   `gh issue list --state open --search "<key words>"`.
-- A parent that carries the mark has its layers already: report them and stop.
+- An issue that carries the mark has been sized already: report it, with its layers where it is a
+  parent, and the command that builds it as step 4 writes it, and stop. The one exception is an
+  issue you were asked to split because its review refused it.
 - Asked for the project's existing issues, or for an issue that does not carry the mark, go on at
   step 5.
 
