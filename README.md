@@ -221,11 +221,17 @@ something different every round and the review does not settle. So larger work i
 
 On a host without stacked pull requests the layers land one at a time.
 
+**A run that keeps going.** `/implement <issue> --continue <n>` builds the issue, then up to `n`
+more pieces of work, each the one `/next` offers, and cuts a release when one comes up.
+`/implement milestone <name>` builds every open issue in that release goal, then cuts its
+release. Only your request starts a run. It stops at its bound, when nothing is left, or at
+anything that needs you, and says how to carry on.
+
 ## Releases
 
 Merging and releasing are separate. `/implement` merges reviewed work into the default branch;
-a project that cuts releases ships when you say `/release`. The `Release:` line of its block says
-how:
+a project that cuts releases ships when you say `/release`, or when a run you asked for reaches
+one. The `Release:` line of its block says how:
 
 | Line | Meaning |
 |---|---|

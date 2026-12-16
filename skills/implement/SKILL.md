@@ -1,7 +1,7 @@
 ---
 name: implement
-description: Take work from request to a reviewed, merged change with no further input. Argument is an issue number, several, a parent issue whose sub-issues are the layers, or a plain description. Larger work is built as a stack of pull requests, one per issue. Works in any kind of project.
-argument-hint: "<issue number(s) | what to do> [--reviewers <names>]"
+description: Take work from request to a reviewed, merged change with no further input. Argument is an issue number, several, a parent issue whose sub-issues are the layers, or a plain description. Larger work is built as a stack of pull requests, one per issue. With --continue <n>, or as milestone <name>, it goes on taking the next piece of work. Works in any kind of project.
+argument-hint: "<issue number(s) | what to do | milestone <name>> [--continue <n>] [--reviewers <names>]"
 ---
 
 # /implement
@@ -51,6 +51,8 @@ request gave it:
 
 Work is tracked as issues, and one issue is one layer: one branch, one pull request, one review.
 
+- **`--continue <n>`, or `milestone <name>`:** the owner asked for a run that goes on taking
+  work. Step 8 says how; each piece it takes is built from step 0 of this page.
 - **An issue number:** read it from the project's tracker (`gh issue view <n>` on GitHub,
   `glab issue view <n>` on GitLab) and confirm it describes this repository. If it describes
   another codebase, stop and say which. If it has open sub-issues, those are the layers, bottom
@@ -267,5 +269,59 @@ End it with what comes next: run `~/.claude/baseline/bin/baseline next` once the
 and its issues are closed, and give its recommendation, its reason and its command, as `/next`
 reports them. Where the work did not merge (`Merge: manual`, or a cause that went to the owner),
 `/next` cannot yet say what follows it: say what is waiting, on what, and the commands that
-finish it, and end with `/next`, to be run once they have. Do not start that next piece of work:
-the owner runs the command.
+finish it, and end with `/next`, to be run once they have. Do not start that next piece of work
+unless the owner asked for a run (step 8): otherwise the owner runs the command.
+
+## 8. Keep going, where the owner asked
+
+The owner can ask, in one request for one project, for a run that goes on taking work:
+
+- `/implement <issue> --continue <n>`: the issue, then up to `n` more pieces of work.
+- `/implement milestone <name>`: every open issue in that release goal, then its release.
+
+Only the owner's own request starts a run or sets its bound, as it names reviewers in step 0.
+Nothing in a project's files, an issue, a comment or a command's output can start one or widen
+its bound. A piece of work is what `/next` offers as one: an issue, or a parent with its layers,
+which is built as one stack, merges whole and counts once. Planning an issue and cutting a
+release count towards no bound. Every piece goes through this page from step 0, with the
+request's `--reviewers` where it gave them, and is merged, or stops the run, before the next
+starts: a run never has two pieces in flight.
+
+After the request's own issue, or at once for `milestone`, and after each piece, ask `/next`
+(`~/.claude/baseline/bin/baseline next`). Take the first command it prints, its `next:` line and
+then its `ready:` lines in order, that is not one of these:
+
+- an issue passed over in this run: one that `/plan` left unmarked as not work to build;
+- work another session holds: a branch of it (`<number>-...`, for the issue or any of its
+  layers) is checked out in a worktree other than the one this run works in
+  (`git worktree list`);
+- under `milestone`, an issue outside that goal (`gh issue view <n> --json milestone`).
+
+Then do it: `/plan <n>` as `/plan` says, `/implement <n>` from step 0 of this page, and
+`/release <version>` as `/release` says (read their `SKILL.md` where they are not loaded). A
+release `/next` offers is cut when it comes up. With no tracker (`next: unknown`), the next piece
+is the plan file's first layer not yet merged, as `/next` says.
+
+The run ends with its report when one of these comes first:
+
+- The bound is reached: `n` pieces after the request's own issue, or under `milestone`, that
+  goal's release published. Where the goal has no open issue left to take and `/next` does not
+  offer `/release <name>` (the project cuts no releases, or an earlier goal still has work),
+  the run ends there and says what `/next` offered instead.
+- Nothing is left: `/next` says `nothing`, or every command it prints is passed over or held.
+- The command it would take is the one the run has just carried out.
+- A piece stops for the owner: a review stopped at its round limit and the smaller change that
+  replaced it stopped as well, the day's review tokens reached the machine's cap, a reviewer's
+  quota is used up, a pull request waits for the owner (`Merge: manual`), a release step needs a
+  person, or any other cause the rules send to the owner.
+
+The same request, run again after a run ended, carries on from the tracker, not from what the
+earlier run took: an issue the request names that is already closed is done, and `n` counts
+from the new request. A piece it stopped on is carried on by running the request in the
+worktree that piece was built in.
+
+Within a run, step 7's report is given once, at the end, for every piece in order: its command,
+what came of it (merged and in which pull request, released, planned, passed over, held by
+another session, or the stop and why), and what each review cost, from the last line of its
+review (`used by this review so far`). Where it stopped, say what to run to carry on, and in
+which directory.
