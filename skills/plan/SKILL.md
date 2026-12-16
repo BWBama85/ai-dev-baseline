@@ -38,7 +38,9 @@ Every issue this skill files or sizes, a parent included, gets two things:
   `gh issue list --state open --search "<key words>"`.
 - An issue that carries the mark has been sized already: report it, with its layers where it is a
   parent, and the command that builds it as step 4 writes it, and stop. The one exception is an
-  issue you were asked to split because its review refused it.
+  issue you were asked to split because its review refused it, or because its branch already
+  exists and is larger than step 2 allows a layer: that goes on at step 2, and step 3 says how
+  such a branch is split.
 - Asked for the project's existing issues, or for an issue that does not carry the mark, go on at
   step 5.
 
