@@ -2356,8 +2356,12 @@ t "a reopened layer whose pull request merged is not work in progress" says_next
 nx '[i(1), i(2), (i(10) | goal("v1.1.0") | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), (i(11) | by(2)), (i(12) | by(11))]' "v1.1.0"
 nxt
 t "a stack blocked from outside waits, and its blocker comes first" says_next "next:      /implement 2"
-t "saying why"                          says_next "why:       It blocks #10, which would come first."
+t "saying why"                          says_next "why:       It holds up #10, which would come first."
 t "the stack is listed as blocked by that issue alone" says_next "blocked:   #10 issue 10  (by #2)"
+nx '[(i(1) | goal("v1.1.0") | by(3)), (i(2) | goal("v1.2.0")), (i(3) | by(4)), i(4)]' "v1.1.0 v1.2.0"
+nxt
+t "so does the blocker of a blocker"    says_next "next:      /implement 4"
+t "naming the work it holds up"         says_next "why:       It holds up #1, which would come first."
 
 nx '[(i(10) | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), i(11), (i(12) | unmarked)]'
 nxt

@@ -1725,7 +1725,11 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
    | .started = (.status != "not started")
    | .key = [(if .started then 0 else 1 end), ((.ms as $m | $goals | index($m)) // ($goals | length)), .created, .n]]
 | map(select((.close or .nothing) | not)) as $work
-| ($work | map(. as $u | [$work[] | select(.n != $u.n) | select(any(.blockers[]; .here and (.n as $b | $u.members | index($b))))] as $w
+# What waits on $u, directly or through other waiting work: $u takes the earliest place among them.
+| def behind($u; $seen): [$work[] | select(.n as $x | $seen | index($x) | not)
+      | select(any(.blockers[]; .here and (.n as $b | $u.members | index($b))))] as $w
+    | $w + [$w[] as $v | behind($v; $seen + [$w[].n])[]];
+  ($work | map(. as $u | behind($u; [$u.n]) as $w
     | ([$u.key] + [$w[].key] | min) as $k
     | . + {key: $k, for: (if $k == $u.key then null else [$w[] | select(.key == $k) | .n][0] end),
            action: (if .blockers != [] then "blocked" elif .marked | not then "plan" else "implement" end)})) as $work
@@ -1745,7 +1749,7 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
     elif .action == "nothing" then "Nothing is ready to build or plan, and no release is due."
     elif .action == "plan" and .layers != null then "Layer #\(.unmarked[0]) of #\(.n) has not been planned, and no layer of a stack is built before /plan has sized it."
     elif .action == "plan" then "It has not been planned, and nothing is built before /plan has sized it."
-    elif .for != null then "It blocks #\(.for), which would come first."
+    elif .for != null then "It holds up #\(.for), which would come first."
     elif .started and .layers != null then "Its stack is partly built, and started work comes before new work."
     elif .started then "It is started (\(.status)), and started work comes before new work."
     elif (.ms as $m | $goals | index($m)) != null then "It is the oldest work ready in release goal \(.ms)."
