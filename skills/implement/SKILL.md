@@ -285,7 +285,14 @@ its bound. A piece of work is what `/next` offers as one: an issue, or a parent 
 which is built as one stack, merges whole and counts once. Planning an issue and cutting a
 release count towards no bound. Every piece goes through this page from step 0, with the
 request's `--reviewers` where it gave them, and is merged, or stops the run, before the next
-starts: a run never has two pieces in flight.
+starts: a run never has two pieces in flight. Each piece is built in a git worktree the run adds
+for it from the up-to-date default branch, and the run never changes the checkout it was started
+in, so that work another session has there, a review in progress included, is left as it is.
+
+Where the project's `Release` line is `tag` and the host publishes releases, a run first looks
+for a release cut short: the newest version tag, found as `/release` step 2 finds the last
+release, that the host has not published (`gh release view <tag>` fails). It finishes that one
+with `/release <tag>` before it asks `/next`.
 
 After the request's own issue, or at once for `milestone`, and after each piece, ask `/next`
 (`~/.claude/baseline/bin/baseline next`). Take the first command it prints, its `next:` line and
@@ -293,8 +300,8 @@ then its `ready:` lines in order, that is not one of these:
 
 - an issue passed over in this run: one that `/plan` left unmarked as not work to build;
 - work another session holds: a branch of it (`<number>-...`, for the issue or any of its
-  layers) is checked out in a worktree other than the one this run works in
-  (`git worktree list`);
+  layers) is checked out in a worktree this run did not add for it (`git worktree list`), the
+  checkout the run was started in included;
 - under `milestone`, an issue outside that goal (`gh issue view <n> --json milestone`), and
   any release but `/release <name>`.
 
@@ -322,9 +329,8 @@ The run ends with its report when one of these comes first:
 
 The same request, run again after a run ended, carries on from the tracker, not from what the
 earlier run took: an issue the request names that is already closed is done, and `n` counts
-from the new request. A piece it stopped on is carried on by running the request in the
-worktree that piece was built in, and a release it stopped on by finishing it first with
-`/release <version>`, as `/release` step 7 says for a run cut short.
+from the new request. A piece it stopped on keeps its worktree, so a later run passes it over
+as held: it is finished by `/implement <its issue>`, run in that worktree.
 
 Within a run, step 7's report is given once, at the end, for every piece in order: its command,
 what came of it (merged and in which pull request, released, planned, passed over, held by
