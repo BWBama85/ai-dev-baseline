@@ -147,8 +147,8 @@ The full check does not run between review rounds: a fix made during the review 
 of what it touched (`/peer-review` step 3). It gates the merge instead, on the commit that ships.
 Where the project's CI runs the check on the pull request, that is the run: step 6 waits for it,
 and red goes back through step 5. Otherwise run the check once more after `baseline approved`
-exits 0 and before anything is pushed or merged, unless the commit it names is the one the check
-already passed on. A failure there is fixed and goes back through step 5.
+exits 0 and before anything is pushed or merged, unless no file has changed since the check
+passed before the first round. A failure there is fixed and goes back through step 5.
 
 ## 5. Review
 
