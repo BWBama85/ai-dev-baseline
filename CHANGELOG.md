@@ -13,8 +13,8 @@ Every project can say what comes next: the issue to build, a release that is due
   tracker and prints one recommendation, its reason and the command to run
   (`/implement <issue>`, `/plan <issue>` or `/release <version>`), then what else is ready, what
   is blocked and on what, and parents ready to close. The order it follows and when it counts a
-  release as due are in the `/next` skill. Elsewhere it prints `next: unknown`, and `/next` falls
-  back to a plan file `/plan` wrote. It changes nothing, and runs without a prompt.
+  release as due are in the `/next` skill. Elsewhere it prints `next: unknown`, and `/next` reads
+  the plan file `/plan` wrote where there is one, or says that nothing is recorded. It changes nothing, and runs without a prompt.
 - **Release goals.** A release goal is an open milestone named for a version. `/plan` puts each
   issue it files or sizes in one, and a stack's parent and layers in the same one. Where the
   project's block says `Release: none`, or the tracker has no milestones, it leaves this out.
