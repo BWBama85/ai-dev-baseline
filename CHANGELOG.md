@@ -11,8 +11,10 @@ each project's CI does the same.
 ### Added
 
 - **Runs that keep going.** `/implement <issue> --continue <n>` builds the issue, then up to `n`
-  more pieces of work, each the one `/next` offers. `/implement milestone <name>` builds every
-  open issue in that release goal, then cuts its release. Only the owner's request starts a run or
+  more pieces of work, each the one `/next` offers, and `/implement --continue <n>` with no issue
+  takes up to `n` pieces from the first. `/implement milestone <name>` builds every open issue in
+  that release goal, then cuts its release where `/next` offers it, and otherwise ends and says
+  what `/next` offered instead. Only the owner's request starts a run or
   sets its bound. A run stops at its bound, when nothing is left, or at anything that needs the
   owner, and the same request run again carries on where it stopped. In T3 Code each piece after
   the first starts in a thread of its own.
@@ -24,7 +26,8 @@ each project's CI does the same.
 - **A daily cap on review tokens.** Once the machine's reviews have used 2,000,000 tokens in a
   local day, a round asks no reviewer and the matter goes to the owner. It lifts at midnight. The
   owner can set another cap with `git config --global baseline.dailyTokens <n>`, or for one day
-  with `baseline.<date>.dailyTokens`.
+  with `baseline.<date>.dailyTokens`. A reviewer whose CLI says its quota is used up is no longer
+  asked three times: the round fails at once, and that goes to the owner with what the CLI said.
 - **`Check changed`.** A project's block can name a command that runs only the tests of what
   changed. A fix made during a review runs that; without it, the tests that cover the files
   changed and the project's lint.
@@ -33,7 +36,9 @@ each project's CI does the same.
   `/adopt` again. Work can go on meanwhile.
 - **CI that runs what is read.** Where a project has GitHub Actions workflows of a plain shape,
   `/adopt` changes them so that a newer push to a pull request stops the run on the older head,
-  and a merge whose exact tree a pull request's run already passed is not run in full again.
+  and a merge whose tree is that of a merged pull request's head is not run in full again, where
+  GitHub's records show that the head held the base it was merged into and that the same workflow
+  passed that head. A push those records do not cover runs in full.
   `rules/baseline.md` gains a CI section that asks this of every project. A workflow of another
   shape is left as it is and named.
 - **`/adopt` plans a project's existing issues** once the adoption has merged, then adds

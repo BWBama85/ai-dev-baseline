@@ -57,7 +57,8 @@ you ──▶ Claude: ready ▶ understand ▶ build ▶ check ──▶ Codex �
 
 The outcome of a review is `PASS` or `FAIL`. A reviewer that gives an unusable reply is asked
 again, three times. If it still cannot answer, that is a `FAIL` with its cause named, to be fixed
-like any other failure. It is never counted as a pass.
+like any other failure. A reviewer whose CLI says its quota is used up is not asked again: that
+is a `FAIL` at once, and it goes to you with what the CLI said. It is never counted as a pass.
 
 **What reviews use.** Every reviewer asked in a round adds one line to a record kept on your
 machine, outside every project: `.git/baseline-usage.jsonl` in the clone your install points at.
@@ -174,8 +175,10 @@ That block, plus an `@AGENTS.md` line in `CLAUDE.md`, a `linguist-generated` mar
 footprint. `AGENTS.md` is the one instruction file Claude, Codex and Gemini all read. No config
 file, state directory, per-project hook or CI is added. Where the project already has CI on
 GitHub Actions, a workflow of a plain shape is changed so that a newer push to a pull request
-stops the run on the older head, and a merge whose exact tree a pull request's run already passed
-is not run in full again: the "CI" section of `rules/baseline.md` asks this of every project. Any
+stops the run on the older head, and a merge whose exact tree is that of a merged pull request's
+head is not run in full again, where GitHub's records show that the head held the base it was
+merged into and that the same workflow passed that head; a push those records do not cover runs
+in full: the "CI" section of `rules/baseline.md` asks this of every project. Any
 other workflow is left as it is and named in `/adopt`'s report. Removing the block, the
 `@AGENTS.md` line and any `linguist-generated` lines it added, and reverting those workflow
 changes, undoes it.
@@ -259,8 +262,10 @@ On a host without stacked pull requests the layers land one at a time.
 
 **A run that keeps going.** `/implement <issue> --continue <n>` builds the issue, then up to `n`
 more pieces of work, each the one `/next` offers, and cuts a release when one comes up.
-`/implement milestone <name>` builds every open issue in that release goal, then cuts its
-release. Only your request starts a run. It stops at its bound, when nothing is left, or at
+`/implement --continue <n>`, with no issue, takes up to `n` pieces of work, from the first.
+`/implement milestone <name>` builds every open issue in that release goal, then cuts its release
+where `/next` offers it; where it does not (the project cuts no releases, or an earlier goal still
+has work), the run ends there and says what `/next` offered instead. Only your request starts a run. It stops at its bound, when nothing is left, or at
 anything that needs you, and says how to carry on. In T3 Code each piece after the first starts
 in a thread of its own, and the finished thread is settled once the next one is running.
 
@@ -281,8 +286,9 @@ since the last tag, and chooses the version from what changed. It reads the proj
 the documentation the README links to inside the repository, against what the release holds, and
 lands the version, the changelog entry and the corrections the README needs through the same
 review as any change. Then it tags the exact merge commit, and only a commit the README
-describes, publishes the release on the host with the changelog entry as its notes, and waits
-for whatever the tag starts (a build, a deploy). A tag is never moved or deleted: a release that
+describes, and waits for whatever the tag starts (a build, a deploy): a failure there is fixed in
+a new patch release. Where the host has releases and the tag has none yet, it publishes the
+release with the changelog entry as its notes. A tag is never moved or deleted: a release that
 turns out wrong is followed by a patch.
 
 A project whose release needs more than that (a build script, an artifact, a migration step)
