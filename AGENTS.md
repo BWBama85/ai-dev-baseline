@@ -54,6 +54,21 @@ release" means, and every project picks it up the next time work starts there. `
 one (`Release: tag` in the block below): it bumps `VERSION` and adds the `CHANGELOG.md` entry in
 a pull request, and tags the merge commit once that has merged. A tag with a hyphen
 (`v4.1.0-rc.1`) is a pre-release that no install follows.
+
+Before a release of the baseline is cut, `rules/`, `skills/` and `prompts/review.md` are put
+through Claude Code's prompt audit, which looks for instructions written for older models,
+references to what no longer exists, and contradictions. Claude runs it by loading the bundled
+`claude-api` skill and following its prompt audit over those paths; `/doctor prompt-audit <path>`
+starts the same audit for a person who types it. A release under which none of those files
+changed since the last release skips the audit
+(`git diff --quiet <last release> <candidate> -- rules skills prompts/review.md` exits 0).
+Each thing the audit finds is handled as any change is: filed as an issue the way `/plan` files
+one, or left with a reason in the release's report. What it finds does not hold up the release it
+was found in. The release's report gives the number of lines in `rules/` and `skills/` beside the
+number at the last release (`git grep -c '' <ref> -- rules skills`, summed, at the candidate and
+at the last release's tag). A part of the audit that Claude cannot run itself, a command only a
+person can type among it, is not a step of the release: the report names it, with the command,
+as left for a person.
 A release that changes what `/adopt` puts in a project raises the `Setup` number in the block
 `skills/adopt/SKILL.md` shows, which is where `baseline ready` and `/next` read it from; one that
 does not leaves it.
