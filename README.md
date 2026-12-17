@@ -260,8 +260,9 @@ something different every round and the review does not settle. So larger work i
   its pull request's reviewer and CI. Squashed, each layer lands as its own commit, and its issue
   is closed.
 - A fix to a lower layer is made on that layer. `gh stack` then rebases the layers above it and
-  force-pushes them with a lease, which is the one force push the rules allow. Their content has
-  changed, so they are reviewed again.
+  force-pushes them with a lease, which is the one force push the rules allow. A layer above that
+  still adds exactly the patch that passed keeps its pass; one whose own patch changed, as
+  resolving a conflict can change it, is reviewed again.
 
 On a host without stacked pull requests the layers land one at a time.
 
