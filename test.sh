@@ -2048,40 +2048,43 @@ esac
 printf '%s\n' "$src" | jq -r "$filter"
 STUBEOF
 chmod +x "$T/bin-ci/gh"
-ci() { # ci <merged tree> <head tree> <merged_at> <runs>: what tested decides
+ci() { # ci <merged tree> <head tree> <merged_at> <base> <runs>: what tested decides
   rm -f "$STUB/ci.calls" "$STUB/ci.down" "$STUB/ci.behind" "$T/ci.output"
   echo "{\"commit\": {\"tree\": {\"sha\": \"$1\"}}}" > "$STUB/ci.merged"
   echo "{\"commit\": {\"tree\": {\"sha\": \"$2\"}}}" > "$STUB/ci.head"
-  echo "[{\"merged_at\": $3, \"head\": {\"sha\": \"h1\"}}]" > "$STUB/ci.pulls"
-  echo "{\"workflow_runs\": $4}" > "$STUB/ci.runs"
+  echo "[{\"merged_at\": $3, \"head\": {\"sha\": \"h1\"}, \"base\": $4}]" > "$STUB/ci.pulls"
+  echo "{\"workflow_runs\": $5}" > "$STUB/ci.runs"
 }
 tested() { REPO=o/r SHA=merged RUN=7 GITHUB_OUTPUT="$T/ci.output" PATH="$T/bin-ci:$SYS" bash -eo pipefail "$T/tested.sh" > "$T/ci.log" 2>&1; }
+# As GitHub answers once the pull request has merged: its record keeps the base it was merged
+# into, and a run of its head no longer names the pull request.
+MERGED='"2026-01-01T00:00:00Z"' BASE='{"sha": "b1"}' RUNS='[{"html_url": "https://example.invalid/run/5", "pull_requests": []}]'
 t "the tested job's script is in /adopt" grep -q 'skip=true' "$T/tested.sh"
-ci t1 t1 '"2026-01-01T00:00:00Z"' '[{"html_url": "https://example.invalid/run/5", "pull_requests": [{"base": {"sha": "b1"}}]}]'
+ci t1 t1 "$MERGED" "$BASE" "$RUNS"
 t "a tree a pull request's head passed: exit 0" tested
 t "the suites are skipped"              has "$T/ci.output" "skip=true"
 t "naming the run and the head"         has "$T/ci.log" "the tree of pull request head h1, which this workflow passed in https://example.invalid/run/5"
 t "asking only for this workflow's passed pull request runs of that head" has "$STUB/ci.calls" "repos/o/r/actions/workflows/42/runs?event=pull_request&status=success&head_sha=h1"
-ci t1 t2 '"2026-01-01T00:00:00Z"' '[{"html_url": "https://example.invalid/run/5", "pull_requests": [{"base": {"sha": "b1"}}]}]'
+t "and GitHub's comparison of the base the pull request was merged into and the head" has "$STUB/ci.calls" "repos/o/r/compare/b1...h1"
+ci t1 t2 "$MERGED" "$BASE" "$RUNS"
 tested
 t "a tree no pull request's head has runs in full" has "$T/ci.output" "skip=false"
 t "and says so"                         has "$T/ci.log" "No passed run of this workflow covers the tree of merged: the suites run in full."
-ci t1 t1 '"2026-01-01T00:00:00Z"' '[]'
+ci t1 t1 "$MERGED" "$BASE" '[]'
 tested
 t "so does a head this workflow has not passed" has "$T/ci.output" "skip=false"
-ci t1 t1 null '[{"html_url": "https://example.invalid/run/5", "pull_requests": [{"base": {"sha": "b1"}}]}]'
+ci t1 t1 null "$BASE" "$RUNS"
 tested
 t "and the head of a pull request that did not merge" has "$T/ci.output" "skip=false"
-ci t1 t1 '"2026-01-01T00:00:00Z"' '[{"html_url": "https://example.invalid/run/5", "pull_requests": [{"base": {"sha": "b1"}}]}]'; touch "$STUB/ci.down"
+ci t1 t1 "$MERGED" "$BASE" "$RUNS"; touch "$STUB/ci.down"
 tested
 t "and a push whose lookup fails"       has "$T/ci.output" "skip=false"
-ci t1 t1 '"2026-01-01T00:00:00Z"' '[{"html_url": "https://example.invalid/run/5", "pull_requests": [{"base": {"sha": "b1"}}]}]'; echo 1 > "$STUB/ci.behind"
+ci t1 t1 "$MERGED" "$BASE" "$RUNS"; echo 1 > "$STUB/ci.behind"
 tested
-t "and a head the run's base was ahead of, whose tested merge had another tree" has "$T/ci.output" "skip=false"
-t "asked of GitHub's comparison of that base and the head" has "$STUB/ci.calls" "repos/o/r/compare/b1...h1"
-ci t1 t1 '"2026-01-01T00:00:00Z"' '[{"html_url": "https://example.invalid/run/5", "pull_requests": []}]'
+t "and a head that lacks the base it was merged into, whose tested merge had another tree" has "$T/ci.output" "skip=false"
+ci t1 t1 "$MERGED" null "$RUNS"
 tested
-t "and a run that records no base"       has "$T/ci.output" "skip=false"
+t "and a pull request whose record names no base" has "$T/ci.output" "skip=false"
 # The baseline's own CI is in the form /adopt writes.
 CI_YML="$SRC/.github/workflows/ci.yml"
 awk '/^    tested:$/ { on = 1 } on && /^  ```$/ { exit } on { sub(/^  /, ""); print }' "$ADOPT_SKILL" > "$T/tested.skill"

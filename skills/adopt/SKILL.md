@@ -190,37 +190,35 @@ adoption and on every refresh, in the adoption's pull request. On a refresh, wha
             skip=false
             if tree=$(gh api "repos/$REPO/commits/$SHA" --jq .commit.tree.sha) && [ -n "$tree" ] &&
                wf=$(gh api "repos/$REPO/actions/runs/$RUN" --jq .workflow_id) && [ -n "$wf" ] &&
-               heads=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '.[] | select(.merged_at != null) | .head.sha'); then
-              for head in $heads; do
+               prs=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '.[] | select(.merged_at != null) | "\(.head.sha) \(.base.sha // "")"'); then
+              while read -r head base; do
+                [ -n "$head" ] && [ -n "$base" ] || continue
                 [ "$(gh api "repos/$REPO/commits/$head" --jq .commit.tree.sha)" = "$tree" ] || continue
-                # A run tests the head merged into its base: where the head holds that base, the
-                # merge had the head's tree. A run that records no base proves nothing.
-                runs=$(gh api "repos/$REPO/actions/workflows/$wf/runs?event=pull_request&status=success&head_sha=$head" \
-                  --jq '.workflow_runs[] | "\(.html_url) \(.pull_requests[0].base.sha // "")"') || continue
-                passed=""
-                while read -r url base; do
-                  [ -n "$base" ] || continue
-                  [ "$(gh api "repos/$REPO/compare/$base...$head" --jq .behind_by)" = 0 ] || continue
-                  passed=$url
-                  break
-                done <<< "$runs"
+                # A run tests the head merged into the base of its day. The base only moves on, so
+                # a head that holds the base it was merged into held every earlier one, and each run
+                # of it tested its tree. (A run's own record of its base is gone once it has merged.)
+                [ "$(gh api "repos/$REPO/compare/$base...$head" --jq .behind_by)" = 0 ] || continue
+                passed=$(gh api "repos/$REPO/actions/workflows/$wf/runs?event=pull_request&status=success&head_sha=$head" \
+                  --jq '.workflow_runs[0].html_url // ""') || continue
                 [ -n "$passed" ] || continue
                 echo "The tree of $SHA is the tree of pull request head $head, which this workflow passed in $passed. The suites do not run again."
                 skip=true
                 break
-              done
+              done <<< "$prs"
             fi
             [ "$skip" = true ] || echo "No passed run of this workflow covers the tree of $SHA: the suites run in full."
             echo "skip=$skip" >> "$GITHUB_OUTPUT"
   ```
 
-  `tested` lets the suites be skipped only where GitHub's own records of the commits and the
-  runs prove it: the pushed commit has the tree of the head of a merged pull request, and this
-  workflow passed that head on `pull_request` in a run whose base the head already held, so the
-  merge that run tested had that tree too. Its log names that run and that head, and the
-  jobs it skips report success. Every other push runs in full, and so does one whose lookup
-  fails. Nothing a pull request's author writes (its title, body, branch name or commit
-  messages) is read. Pull requests run as before, each in full.
+  `tested` lets the suites be skipped only where GitHub's own records of the pull request, the
+  commits and the runs prove it: the pushed commit has the tree of the head of a merged pull
+  request, the head holds the base that pull request was merged into, and this workflow passed
+  that head on `pull_request`. A run tests the head merged into the base of its day, and a head
+  that holds the last base held every earlier one, so the merge each run tested had that tree
+  too. Its log names that run and that head, and the jobs it skips report success. Every other
+  push runs in full, and so does one whose lookup fails. Nothing a pull request's author writes
+  (its title, body, branch name or commit messages) is read. Pull requests run as before, each in
+  full.
 
 Any other workflow stays exactly as it is: say in the report that it does not meet the
 requirement, and which part of the shape it lacks. So does CI that runs somewhere other than
