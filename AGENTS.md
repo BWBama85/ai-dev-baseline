@@ -31,7 +31,7 @@ machine and every project uses. README.md says what it does for a user.
 |---|---|
 | `rules/baseline.md` | The rules loaded in every session of every project |
 | `rules/lessons.md` | Lessons that hold in every project; loaded by Claude and shown to reviewers |
-| `skills/<name>/SKILL.md` | `/plan`, `/implement`, `/peer-review`, `/adopt`, `/release`, `/next` |
+| `skills/<name>/SKILL.md` | `/plan`, `/research`, `/implement`, `/peer-review`, `/adopt`, `/release`, `/next` |
 | `prompts/review.md`, `prompts/reply.schema.json` | What a reviewer is told, and the shape of its reply |
 | `prompts/research.md`, `prompts/research.schema.json` | What a reviewer is told when it is asked a research question, and the shape of its answers |
 | `reviewers/<name>` | One adapter per reviewer: `codex`, which reviews unless others are named, and `gemini` and `pi`, which review where they are named |

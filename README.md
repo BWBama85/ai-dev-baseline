@@ -4,7 +4,7 @@ One development workflow for every project on your machine: **Claude builds, Cod
 whether it passes, and what the review teaches is kept.** You start the work. It runs to
 the end without asking you anything.
 
-It is deliberately small: one page of rules, six skills, one script, three reviewer adapters and
+It is deliberately small: one page of rules, seven skills, one script, three reviewer adapters and
 one hook.
 
 ## The loop
@@ -93,6 +93,7 @@ A split is a result and not a failure: it comes with each side's choice and reas
 | Rules | `~/.claude/rules/baseline.md` | The page Claude follows in every project |
 | Shared lessons | `~/.claude/rules/baseline-lessons.md` | Lessons that hold in every project |
 | `/plan` | `~/.claude/skills/plan` | Splits a request into issues, one per reviewable layer, and sizes existing ones |
+| `/research` | `~/.claude/skills/research` | Finds the best-supported way to build a request, and hands it to `/plan` |
 | `/implement` | `~/.claude/skills/implement` | An issue, or a stack of them, from request to merged change |
 | `/peer-review` | `~/.claude/skills/peer-review` | The review loop and the learning step, usable alone |
 | `/adopt` | `~/.claude/skills/adopt` | Sets a project up |
@@ -285,6 +286,23 @@ where `/next` offers it; where it does not (the project cuts no releases, or an 
 has work), the run ends there and says what `/next` offered instead. Only your request starts a run. It stops at its bound, when nothing is left, or at
 anything that needs you, and says how to carry on. In T3 Code each piece after the first starts
 in a thread of its own, and the finished thread is settled once the next one is running.
+
+## Research
+
+Most requests need no research: the request and the code are enough, and `/plan` settles the rest.
+Use `/research <what is wanted>`, or ask `/plan` to research as well, when they are not: when the
+answer depends on what the official documentation says today, or on what others have measured.
+
+Claude reads the project first and then looks outside it, writes down each finding with its
+source and the words it rests on, and lists the ways the request could be built, with what speaks
+for and against each. It and every reviewer then choose one, none seeing another's choice. Where
+all chose the same, that way goes to `/plan`. Where they differ, the work is planned on Claude's
+choice, and the issue says who chose otherwise and why. What was found is in the issue, under
+`## Research`.
+
+Research answers how to build what you asked for, not whether to: where the evidence says a
+request should not be built, the report and the issue say so, and it is planned all the same. Only
+your request starts it.
 
 ## Releases
 

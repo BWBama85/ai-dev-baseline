@@ -33,6 +33,8 @@ Every issue this skill files or sizes, a parent included, gets two things:
 - Read the request, or the issue you were asked to split, and confirm it describes this
   repository. The commands here are GitHub's (`gh issue view <n>`); on another host use its own
   tracker (`glab issue view <n>` on GitLab) for each step.
+- Asked to research a request as well, follow `/research` first (read
+  `~/.claude/skills/research/SKILL.md` if it is not loaded) and plan from what that found.
 - Read the code or system it changes. A plan made without reading it is a guess.
 - Search the tracker before filing anything, so that nothing is filed twice:
   `gh issue list --state open --search "<key words>"`.
@@ -89,6 +91,10 @@ Each choice the request left open, and how it was settled. Leave the heading out
 ```
 
 Do not describe the solution. The reviewers judge the change against this text.
+
+An issue planned from research carries a section `## Research` after `Scope`: the findings the
+plan rests on, each with its source, and the way chosen with who chose it. It is on the parent
+where there are layers. `Goal` and `Done means` stay outcomes.
 
 Each line under `Done means` names what to run, open or read (a command, an address, a file) and
 what it shows when the layer is done: "`./test.sh` passes, with a test that a search for an empty
