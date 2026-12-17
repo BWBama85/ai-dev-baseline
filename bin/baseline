@@ -46,8 +46,12 @@
 #       Every reviewer asked in a round adds one line to this machine's record of what reviews used,
 #       .git/baseline-usage.jsonl in the install: the time, the project, the branch, the round, the
 #       prompt's size, the tokens its CLI reported, how long it took, its verdict, the number of
-#       findings and the attempts. It holds no code and no finding text. A round ends with what the
-#       review has used so far.
+#       findings and the attempts. Where its CLI also reported how its tokens divide (Codex does),
+#       the line holds those four parts too, each summed over the attempts: input_tokens,
+#       cached_input_tokens, output_tokens and reasoning_output_tokens, as the CLI counts them.
+#       Where it did not, the line has no such keys. The tokens counted against the daily cap, and
+#       by usage, are the ones above, not these. It holds no code and no finding text. A round
+#       ends with what the review has used so far.
 #       Exit 0 PASS · 1 FAIL, findings to fix · 2 FAIL, a reviewer could not answer · 3 usage or refused
 #       · 4 STOPPED, too many rounds without a pass.
 #       On a layer of a stack of pull requests (gh stack) the base is the layer below.
@@ -316,27 +320,47 @@ reply_problem() {
     end' "$1" 2>/dev/null || echo "its reply is not JSON"
 }
 
+# Print the four parts $1 ("" for none yet) with those in file $2 added, each to its own. Fails,
+# printing nothing, where $2 does not hold exactly four whole numbers on one line.
+add_parts() {
+  local line a b c d x p q r t
+  line=$(cat "$2" 2>/dev/null) || return 1
+  case "$line" in *"
+"*) return 1 ;; esac
+  read -r a b c d x <<< "$line"
+  [ -n "$d" ] && [ -z "$x" ] || return 1
+  for x in "$a" "$b" "$c" "$d"; do
+    case "$x" in ''|*[!0-9]*) return 1 ;; esac
+    [ "${#x}" -le 15 ] || return 1
+  done
+  read -r p q r t <<< "${1:-0 0 0 0}"
+  printf '%s %s %s %s\n' "$((10#$p + 10#$a))" "$((10#$q + 10#$b))" "$((10#$r + 10#$c))" "$((10#$t + 10#$d))"
+}
+
 # Ask reviewer $1 until its reply can be used, three attempts at most (BASELINE_REVIEW_ATTEMPTS).
 # $2 is the prompt, $3 a directory of its own that no other reviewer is shown, $4 the ids it must
 # rule on. It is pointed at the directory $VIEW. The reply lands in $3/reply.json. When every
 # attempt fails, the reason lands in $3/failed. An adapter that writes <reply-file>.quota says its
 # CLI's quota is used up: that ends the attempts, and $3/quota marks it. What it took lands in $3/usage after every attempt:
 # "<attempts> <seconds> <tokens>", the tokens summed over the attempts whose CLI reported them,
-# and left out where none did.
+# and left out where none did. How those tokens divide lands in $3/parts, where an attempt's CLI
+# reported it: "<input> <cached input> <output> <reasoning>", each summed over those attempts.
 ask() {
-  local name=$1 dir=$3 must=$4 try=1 rc why t0 tokens="" n
+  local name=$1 dir=$3 must=$4 try=1 rc why t0 tokens="" n parts="" p
   local prompt="$dir/prompt.md" reply="$dir/reply.json" log="$dir/log"
   mkdir -p "$dir" || return 1
+  rm -f "$dir/parts"
   printf 'no attempt finished\n' > "$dir/failed"
   cp "$2" "$prompt" || return 1
   t0=$(date +%s)
   while :; do
-    : > "$reply"; rm -f "$reply.tokens" "$reply.quota"
+    : > "$reply"; rm -f "$reply.tokens" "$reply.parts" "$reply.quota"
     rc=0
     bounded "$log" "$ROOT/reviewers/$name" "$prompt" "$SCHEMA" "$reply" "$VIEW" || rc=$?
     n=$(cat "$reply.tokens" 2>/dev/null) || n=""
     case "$n" in ''|*[!0-9]*) ;; *) [ "${#n}" -gt 15 ] || tokens=$(( ${tokens:-0} + 10#$n )) ;; esac
     printf '%s %s %s\n' "$try" "$(( $(date +%s) - t0 ))" "$tokens" > "$dir/usage"
+    p=$(add_parts "$parts" "$reply.parts") && parts=$p && printf '%s\n' "$parts" > "$dir/parts"
     if [ "$rc" -eq 143 ] || [ "$rc" -eq 137 ]; then why="it did not answer within ${TIMEOUT}s"
     elif [ "$rc" -eq 127 ]; then why="its CLI is not installed (run: $SELF doctor)"
     elif [ -s "$reply.quota" ]; then
@@ -726,7 +750,7 @@ usage_file() { gitpath "$ROOT" baseline-usage.jsonl; }
 # Add a line for each reviewer of round $round to the record: what it was sent and what it took,
 # from $R/<reviewer>/usage. One named in $bad could not answer, so it has no verdict.
 record_round() {
-  local f r a s k vf project at bytes lines=""
+  local f r a s k vf pt project at bytes lines=""
   f=$(usage_file) || return 1
   project=$(cd "$(git rev-parse --git-common-dir)" && pwd -P) || return 1
   case "$project" in */.git) project=${project%/.git} ;; esac
@@ -735,6 +759,7 @@ record_round() {
   for r in $names; do
     a="" s="" k=""
     read -r a s k < "$R/$r/usage" 2>/dev/null
+    pt=$(cat "$R/$r/parts" 2>/dev/null) || pt=""
     vf='{"verdict":null,"findings":null}'
     case " $bad " in
       *" $r "*) ;;
@@ -742,10 +767,13 @@ record_round() {
     esac
     lines="$lines$(jq -nc --arg at "$at" --arg project "$project" --arg branch "$branch" --arg review "$rid" \
       --argjson round "$round" --arg reviewer "$r" --argjson bytes "$bytes" --arg tokens "$k" --arg seconds "$s" \
-      --arg attempts "$a" --argjson vf "$vf" '
+      --arg attempts "$a" --argjson vf "$vf" --arg parts "$pt" '
       {at: $at, project: $project, branch: $branch, review: $review, round: $round, reviewer: $reviewer,
        prompt_bytes: $bytes, tokens: ($tokens | tonumber? // null), seconds: ($seconds | tonumber? // null),
-       verdict: $vf.verdict, findings: $vf.findings, attempts: ($attempts | tonumber? // null)}')" || return 1
+       verdict: $vf.verdict, findings: $vf.findings, attempts: ($attempts | tonumber? // null)}
+      + ($parts | split(" ") | map(tonumber? // empty)
+         | if length == 4 then {input_tokens: .[0], cached_input_tokens: .[1], output_tokens: .[2], reasoning_output_tokens: .[3]}
+           else {} end)')" || return 1
     lines="$lines
 "
   done

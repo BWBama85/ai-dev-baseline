@@ -888,6 +888,28 @@ t "codex's events are in its log as well" has "$PROJ/.git/baseline-review/r1/cod
 fresh; used; echo 1 > "$STUB/agy.rc"
 BASELINE_REVIEW_ATTEMPTS=1 t "a reviewer CLI that fails after reporting its tokens: exit 2" rc_is 2 review --task "$T/task"
 t "has those tokens recorded"           last_of gemini '.verdict == null and .tokens == 340'
+# How codex's tokens divide: a second turn that names all four parts, beside the first, which
+# leaves out the reasoning.
+PARTS='.input_tokens == $i and .cached_input_tokens == $c and .output_tokens == $o and .reasoning_output_tokens == $r'
+NO_PARTS='[has("input_tokens"), has("cached_input_tokens"), has("output_tokens"), has("reasoning_output_tokens")] | any | not'
+second_turn() { echo '{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":40,"output_tokens":30,"reasoning_output_tokens":20}}' > "$STUB/codex.events"; }
+fresh; used; second_turn; review --task "$T/task"
+t "codex's line holds the four parts of its tokens, each summed over its turns" \
+  last_of codex --argjson i 1600 --argjson c 1040 --argjson o 230 --argjson r 20 "$PARTS"
+t "and its tokens are counted as before" last_of codex '.tokens == 790'
+t "gemini, whose CLI reports no parts, has none on its line" last_of gemini "$NO_PARTS"
+t "and its line is as it was"           last_of gemini 'keys == (["at","attempts","branch","findings","project","prompt_bytes","review","reviewer","round","seconds","tokens","verdict"] | sort)'
+t "the round ends with the review's totals, as before" lastline "== used by this review so far: 1 round, 1130 tokens"
+fresh; used; second_turn; echo "this is not json" > "$STUB/codex.reply"
+BASELINE_REVIEW_ATTEMPTS=2 t "a reviewer that takes two attempts: exit 2" rc_is 2 review --task "$T/task"
+t "has the parts of both attempts on its line" \
+  last_of codex --argjson i 3200 --argjson c 2080 --argjson o 460 --argjson r 40 "$PARTS"
+fresh; used; rm -f "$STUB/codex.usage"
+t "a codex run that printed no finished turn fails nothing: exit 0" review --task "$T/task"
+t "and its line has no tokens and no parts" last_of codex ".tokens == null and ($NO_PARTS)"
+fresh; used; echo '{"type":"turn.completed","usage":{"input_tokens":"many","output_tokens":1}}' > "$STUB/codex.events"
+t "a turn whose parts are not numbers fails nothing: exit 0" review --task "$T/task"
+t "and records no parts"                last_of codex "$NO_PARTS"
 chmod 400 "$USAGE"
 fresh; review --task "$T/task"
 t "a record that cannot be written does not stop the review" has "$T/review.out" "== result: PASS"
@@ -926,6 +948,13 @@ t "an empty record says no round was recorded" has "$T/usage.out" "No review rou
 mv "$USAGE" "$T/usage.gone"
 usage
 t "a record not yet written says so"    has "$T/usage.out" "No review has been recorded on this machine yet."
+# A record whose first lines were written before a line could hold the parts of its tokens.
+jq -nc --arg a "$T/proj A" '
+  def l(r; p): {at: (now | todate), project: $a, branch: "work", review: "rp", round: r, reviewer: "codex",
+    prompt_bytes: 10, tokens: 100, seconds: 1, verdict: "PASS", findings: 0, attempts: 1} + p;
+  l(1; {}), l(2; {input_tokens: 150, cached_input_tokens: 100, output_tokens: 50, reasoning_output_tokens: 30})' > "$USAGE"
+t "a record with lines from before the parts and lines with them is read: exit 0" usage
+t "and counts every line's tokens, not its parts" has "$T/usage.out" "Total: 2 rounds, 200 tokens."
 cp "$T/usage.keep" "$USAGE"
 
 # --- review: the daily cap on review tokens ----------------------------------------------------
@@ -969,6 +998,14 @@ fresh
 t "a record that cannot be read asks no reviewer: exit 2" rc_is 2 review --task "$T/task"
 t "and says the cap cannot be checked"  says "$T/review.out" "so the daily cap on review tokens cannot be checked"
 chmod 600 "$USAGE"
+# A line from before the parts and a line with them count against the cap alike, by their tokens.
+: > "$USAGE"; spent "$T/proj A" 1000000
+jq -nc --arg p "$T/proj B" '{at: (now | todate), project: $p, branch: "work", review: "spent", round: 1,
+  reviewer: "codex", prompt_bytes: 10, tokens: 1000000, seconds: 1, verdict: "PASS", findings: 0, attempts: 1,
+  input_tokens: 5000000, cached_input_tokens: 4100000, output_tokens: 100000, reasoning_output_tokens: 60000}' >> "$USAGE"
+fresh
+t "a record with lines from before the parts and lines with them reaches the cap: exit 2" rc_is 2 review --task "$T/task"
+t "counted by their tokens"             says "$T/review.out" "have used 2000000 tokens today ($DAY, local time), and the daily cap is 2000000."
 cp "$T/usage.keep" "$USAGE"
 
 fresh; echo 1 > "$STUB/codex.rc"
@@ -2242,6 +2279,8 @@ PROJ_SAVE=$PROJ; RP="$T/revpi"; project "$RP"; echo three >> "$RP/app.txt"; PROJ
 REVIEWERS="codex,pi"
 t "a review that names Pi asks it: exit 0" review --task "$T/task"
 t "beside Codex"                        has "$T/review.out" "reviewers: codex pi (from the command)"
+t "Pi, whose CLI reports no parts of its tokens, has none on its line" \
+  last_of pi '[has("input_tokens"), has("cached_input_tokens"), has("output_tokens"), has("reasoning_output_tokens")] | any | not'
 t "Pi is started with its read tools and no others" sh -c 'grep -A1 -x -- "--tools" "$1" | tail -n 1 | grep -qx "read,grep,find,ls"' _ "$STUB/pi.args"
 for flag in --print --no-session --no-approve -ne --no-mcp -ns -np -nc; do
   t "and with $flag"                    grep -qx -- "$flag" "$STUB/pi.args"
