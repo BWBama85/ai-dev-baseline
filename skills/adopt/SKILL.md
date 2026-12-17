@@ -128,19 +128,26 @@ make that workflow meet it, on an adoption and on every refresh, in the adoption
 
 - Its top-level `concurrency` is exactly this, in place of any it had. A newer push to a pull
   request stops the run on its older head, and a run of any other event, a push to the default
-  branch among them, has a group of its own, so nothing stops it.
+  branch among them, has a group of its own, so nothing stops it. For a pull request,
+  `github.workflow_ref` names the workflow's file and the pull request
+  (`<repository>/.github/workflows/ci.yml@refs/pull/42/merge`), so two workflows never share a
+  group, whatever their names.
 
   ```yaml
   concurrency:
-    group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+    group: ${{ github.event_name == 'pull_request' && github.workflow_ref || github.run_id }}
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
   ```
 
-- Where it also runs on a push to the default branch, it gets the job `tested` below, exactly as
-  written, and each job with no `needs` that checks the change (tests, lint, a build) gets
+- It runs on a push to the default branch as well, so that a tree a pull request's run did not
+  cover is tested where it lands. Add that trigger where it lacks one.
+- It gets the job `tested` below, exactly as written, and its checks are gated on it. A job is
+  gated when it checks the change (tests, lint, a build) and does on a push exactly what it does
+  on a pull request: the same steps, matrix and conditions. Each gated job with no `needs` gets
   `needs: tested` and the condition `!cancelled() && needs.tested.outputs.skip != 'true'`, joined
-  with `&&` to any `if` it had. A job that deploys, publishes or otherwise acts on the push never
-  gets it: it runs as before.
+  with `&&` to any `if` it had. A job that runs only on a push, or does something else there, is
+  not gated and runs as before, since no pull request's run covered it, and so is a job that
+  deploys, publishes or otherwise acts on the push.
 
   ```yaml
     tested:
@@ -187,9 +194,11 @@ make that workflow meet it, on an adoption and on every refresh, in the adoption
   fails. Nothing a pull request's author writes (its title, body, branch name or commit
   messages) is read. Pull requests run as before, each in full.
 
-Where a workflow cannot be changed this way without changing what it does (one job both checks
-the change and acts on the push), or the CI runs somewhere other than GitHub Actions, leave it as
-it is and say in the report what does not meet the requirement.
+Where a workflow cannot meet this without changing what it does, leave it as it is and say in
+the report what does not meet the requirement: a job that is not gated needs a gated one,
+directly or through others (GitHub would skip it with the suites), the push trigger cannot be
+added (a job reads what only a pull request has: `github.event.pull_request`, `github.head_ref`,
+`github.base_ref`), or the CI runs somewhere other than GitHub Actions.
 
 ## 4. v3 leftovers
 
