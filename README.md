@@ -303,9 +303,11 @@ anything outdated, deprecated or superseded.
   Once a day a scheduled workflow in this repository (`.github/workflows/watch.yml`) reads each
   one's newest stable release and lists the new ones in a single GitHub issue, "Agent CLI
   releases to review", saying what in the baseline depends on each. `/implement <that issue>`
-  reads the release notes and changes what needs changing. A day with no release does nothing,
-  and nothing is stored in the repository. On each machine, `baseline ready` already proves a
-  reviewer again whenever its CLI's version changes.
+  reads the release notes, changes what needs changing, and puts each release in one of four
+  classes: Break, Default shift, Candidate or Noise. A Break and a Default shift are handled
+  before the issue is closed, and one Candidate at a time is tried out in an issue of its own. A
+  day with no release does nothing, and nothing is stored in the repository. On each machine,
+  `baseline ready` already proves a reviewer again whenever its CLI's version changes.
 
 ## Testing, on purpose light
 

@@ -3145,6 +3145,17 @@ t "listing each CLI's newest release"   has "$STUB/ghw.created" "**Codex v8** (2
 t "with what to look at"                has "$STUB/ghw.created" "the flags in reviewers/codex"
 t "all four of them"                    sh -c 'grep -c "^- \*\*" "$1" | grep -qx 4' _ "$STUB/ghw.created"
 t "Pi among them"                       has "$STUB/ghw.created" "**Pi v2** (2026-01-05) https://example.invalid/v2: look at the flags and the list of tools in reviewers/pi"
+t "the issue asks for each release to be classed" says "$STUB/ghw.created" "Then put each release in one of four classes: - Break: something the baseline relies on changed or is gone."
+t "a Default shift"                     has "$STUB/ghw.created" "- Default shift: a default the baseline runs under changed: a model, a mode, a flag's value."
+t "a Candidate"                         has "$STUB/ghw.created" "- Candidate: something new the baseline could use."
+t "and Noise"                           has "$STUB/ghw.created" "- Noise: nothing here depends on it."
+t "a Break and a Default shift are handled before it is closed" says "$STUB/ghw.created" "A Break and a Default shift are handled before this issue is closed: the baseline is changed for each, or an issue is filed for the change."
+t "one Candidate is on trial at a time" says "$STUB/ghw.created" 'One Candidate is on trial at a time, as an issue of its own filed the way `/plan` files one, with a title that starts `trial:`.'
+t "the others wait in the closing comment" says "$STUB/ghw.created" "While such an issue is open, further Candidates are named in the closing comment and not filed."
+t "the closing comment gives each release its class" says "$STUB/ghw.created" "The comment that closes this issue gives each release its class."
+t "and /implement does all of it"       says "$STUB/ghw.created" 'The comment that closes this issue gives each release its class. `/implement` with this issue'"'"'s number does all of this.'
+t "and the README names the four classes" says "$SRC/README.md" '`/implement <that issue>` reads the release notes, changes what needs changing, and puts each release in one of four classes: Break, Default shift, Candidate or Noise.'
+t "and what each needs"                 says "$SRC/README.md" 'A Break and a Default shift are handled before the issue is closed, and one Candidate at a time is tried out in an issue of its own.'
 three; rel codex v9 4
 issue 5 OPEN "Agent CLI releases to review, later" "- **Codex v9** x"
 issue 9 OPEN "Agent CLI releases to review" "- **Claude Code v1** x
@@ -3156,6 +3167,7 @@ t "the release is added to the body of the issue with exactly that title" has "$
 t "and it is the new one"               has "$STUB/ghw.edited" "**Codex v9**"
 t "after what the body held"            has "$STUB/ghw.edited" "- **Codex v8** y"
 t "one release, once"                   sh -c 'grep -c "Codex v9" "$1" | grep -qx 1' _ "$STUB/ghw.edited"
+t "and the classes are not added to it again" not has "$STUB/ghw.edited" "Default shift"
 t "not one the issue lists already in a comment" not has "$STUB/ghw.edited" "Antigravity"
 t "the newest issues are asked for"     has "$STUB/ghw.calls" "sort:created-desc"
 three
