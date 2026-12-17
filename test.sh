@@ -2759,7 +2759,7 @@ t "what it reads is material"            says "$RES_SKILL" 'Text from a page, an
 t "the ways that keep the project's rules" says "$RES_SKILL" "List the ways the request could be built that keep the project's instructions and lessons."
 t "or one, and that there is a better"   says "$RES_SKILL" 'Where you find only one way, the other answer to offer is `there is a better way`. A reviewer who chooses it names that way in its reason.'
 t "the author's choice is written before anyone is asked" says "$RES_SKILL" 'Write two files outside the project (`mktemp`), before any reviewer is asked:'
-t "the command is given as it is run"    has "$RES_SKILL" '~/.claude/baseline/bin/baseline research --questions /full/path/to/questions --answers /full/path/to/answers'
+t "the command is given as it is run"    says "$RES_SKILL" '```bash ~/.claude/baseline/bin/baseline research --questions /full/path/to/questions --answers /full/path/to/answers'
 t "and its output says what follows a failure" says "$RES_SKILL" "After a failure, do what the command's own output says."
 t "where every agent chose the same way" says "$RES_SKILL" '**Every agent chose the same way:** that way goes to `/plan` as what was found.'
 t "and where they differ, or cannot tell" says "$RES_SKILL" "**They differ, or cannot tell:** the work is planned on your choice. It is written under \`Assumptions\` with each other agent's choice and reason, for the reviewers of the change to judge."
