@@ -1791,6 +1791,76 @@ t "or, while the owner merges, says that /adopt run again plans them" says "$ADO
 t "and reports every issue with its outcome" says "$ADOPT_SKILL" "What was added, what was removed, anything left for a person, and \`/plan\`'s report: every issue and its outcome."
 t "/implement waits for the whole adoption, its issues planned" says "$SRC/skills/implement/SKILL.md" "- \`NOT SET UP\`: follow \`/adopt\` first, as its own change, and see it landed on the default branch (its steps 5 and 6) before you branch for this task."
 t "and holds no Reviewers line"         not has "$T/ready.out" "no longer read"
+
+# The CI requirement: the rules state it, and /adopt writes it into a project's GitHub Actions.
+t "the rules state the CI requirement" says "$SRC/rules/baseline.md" "Where a project has CI, it runs every check it should and nothing nobody reads: every tree that lands on the default branch has passed the project's full CI, a newer push to a pull request stops the run on its older head, and no tree is run in full twice."
+t "/adopt adds no CI"                   says "$ADOPT_SKILL" "Do not add CI to a project that has none."
+t "it changes only a workflow of a fixed shape, as the file reads" says "$ADOPT_SKILL" "Where the CI is GitHub Actions, look at each workflow under \`.github/workflows/\` that runs on \`pull_request\`. \`/adopt\` changes one only where the file has this shape, leaving out what this page adds (the \`concurrency\` and the job \`tested\` below, and the \`needs\` and condition that \`tested\` gives other jobs):"
+t "whose triggers are a bare pull_request and a push to the default branch alone" says "$ADOPT_SKILL" "- Its triggers are \`pull_request\` with no settings, and \`push\` with \`branches: [<the default branch>]\` alone, or no \`push\` at all."
+t "whose jobs all check, and have no needs, if, environment or concurrency, and none is called tested" says "$ADOPT_SKILL" "- Every job checks the change (tests, lint, a build): none deploys, publishes or otherwise acts on a push, and none has \`needs\`, an \`if\`, an \`environment\` or a \`concurrency\`, or is called \`tested\`."
+t "and which refers to neither the event, the ref nor what a fork's pull request is not given" says "$ADOPT_SKILL" "- Nothing in it refers to the event or the ref that started it, or to what a pull request from a fork is not given: no \`github.\` in an expression but \`github.token\`, \`github.repository\` and \`github.workspace\`, no \`secrets.\` or \`vars.\`, no step with an \`if\`, and no \`GITHUB_\` variable in a step but \`GITHUB_TOKEN\`, \`GITHUB_OUTPUT\`, \`GITHUB_ENV\`, \`GITHUB_PATH\`, \`GITHUB_STEP_SUMMARY\` and \`GITHUB_WORKSPACE\`."
+t "on adoption and refresh, a refresh bringing earlier additions in line" says "$ADOPT_SKILL" "Make these changes to it, on an adoption and on every refresh, in the adoption's pull request. On a refresh, what an earlier \`/adopt\` added is brought in line with this page."
+t "stopping only a pull request's older run" says "$ADOPT_SKILL" "cancel-in-progress: \${{ github.event_name == 'pull_request' }}"
+t "in a group of that workflow file's and pull request's own, and every other run in one of its own" says "$ADOPT_SKILL" "group: \${{ github.event_name == 'pull_request' && github.workflow_ref || github.run_id }}"
+t "it runs on the default branch too, and every job is gated on tested" says "$ADOPT_SKILL" "It runs on a push to the default branch too: add that trigger where it lacks one, so that a tree no pull request's run covered is tested where it lands. Add the job \`tested\` below, exactly as written, and give every other job \`needs: tested\` and the condition \`if: \${{ !cancelled() && needs.tested.outputs.skip != 'true' }}\`."
+t "tested runs only on a push to the default branch" says "$ADOPT_SKILL" "if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch"
+t "and its lookup runs in bash in the workspace, whatever the workflow's defaults" sh -c 'grep -qxF "          shell: bash" "$1" && grep -qxF "          working-directory: \${{ github.workspace }}" "$1"' _ "$ADOPT_SKILL"
+t "and hands its answer on as the output the condition reads" says "$ADOPT_SKILL" "skip: \${{ steps.find.outputs.skip }}"
+t "any other workflow is left exactly as it is, and reported" says "$ADOPT_SKILL" "Any other workflow stays exactly as it is: say in the report that it does not meet the requirement, and which part of the shape it lacks. So does CI that runs somewhere other than GitHub Actions."
+# The tested job's script, run as /adopt writes it, against GitHub's answers from files in $STUB.
+awk '/^          run: \|$/ { on = 1; next } on && /^  ```$/ { exit } on { sub(/^            /, ""); print }' "$ADOPT_SKILL" > "$T/tested.sh"
+mkdir -p "$T/bin-ci"
+cat > "$T/bin-ci/gh" <<'STUBEOF'
+#!/bin/bash
+printf '%s\n' "$*" >> "$STUB/ci.calls"
+filter=.; prev=""
+for a in "$@"; do [ "$prev" != "--jq" ] || filter=$a; prev=$a; done
+case "$2" in
+  repos/o/r/commits/merged) [ ! -f "$STUB/ci.down" ] || exit 1; src=$(cat "$STUB/ci.merged") ;;
+  repos/o/r/commits/merged/pulls) src=$(cat "$STUB/ci.pulls") ;;
+  repos/o/r/commits/*) src=$(cat "$STUB/ci.head") ;;
+  repos/o/r/actions/runs/7) src='{"workflow_id": 42}' ;;
+  repos/o/r/actions/workflows/42/runs*) src=$(cat "$STUB/ci.runs") ;;
+  repos/o/r/compare/*) src="{\"behind_by\": $(cat "$STUB/ci.behind" 2>/dev/null || echo 0)}" ;;
+  *) exit 1 ;;
+esac
+printf '%s\n' "$src" | jq -r "$filter"
+STUBEOF
+chmod +x "$T/bin-ci/gh"
+ci() { # ci <merged tree> <head tree> <merged_at> <runs>: what tested decides
+  rm -f "$STUB/ci.calls" "$STUB/ci.down" "$STUB/ci.behind" "$T/ci.output"
+  echo "{\"commit\": {\"tree\": {\"sha\": \"$1\"}}}" > "$STUB/ci.merged"
+  echo "{\"commit\": {\"tree\": {\"sha\": \"$2\"}}}" > "$STUB/ci.head"
+  echo "[{\"merged_at\": $3, \"head\": {\"sha\": \"h1\"}}]" > "$STUB/ci.pulls"
+  echo "{\"workflow_runs\": $4}" > "$STUB/ci.runs"
+}
+tested() { REPO=o/r SHA=merged RUN=7 GITHUB_OUTPUT="$T/ci.output" PATH="$T/bin-ci:$SYS" bash -eo pipefail "$T/tested.sh" > "$T/ci.log" 2>&1; }
+t "the tested job's script is in /adopt" grep -q 'skip=true' "$T/tested.sh"
+ci t1 t1 '"2026-01-01T00:00:00Z"' '[{"html_url": "https://example.invalid/run/5", "pull_requests": [{"base": {"sha": "b1"}}]}]'
+t "a tree a pull request's head passed: exit 0" tested
+t "the suites are skipped"              has "$T/ci.output" "skip=true"
+t "naming the run and the head"         has "$T/ci.log" "the tree of pull request head h1, which this workflow passed in https://example.invalid/run/5"
+t "asking only for this workflow's passed pull request runs of that head" has "$STUB/ci.calls" "repos/o/r/actions/workflows/42/runs?event=pull_request&status=success&head_sha=h1"
+ci t1 t2 '"2026-01-01T00:00:00Z"' '[{"html_url": "https://example.invalid/run/5", "pull_requests": [{"base": {"sha": "b1"}}]}]'
+tested
+t "a tree no pull request's head has runs in full" has "$T/ci.output" "skip=false"
+t "and says so"                         has "$T/ci.log" "No passed run of this workflow covers the tree of merged: the suites run in full."
+ci t1 t1 '"2026-01-01T00:00:00Z"' '[]'
+tested
+t "so does a head this workflow has not passed" has "$T/ci.output" "skip=false"
+ci t1 t1 null '[{"html_url": "https://example.invalid/run/5", "pull_requests": [{"base": {"sha": "b1"}}]}]'
+tested
+t "and the head of a pull request that did not merge" has "$T/ci.output" "skip=false"
+ci t1 t1 '"2026-01-01T00:00:00Z"' '[{"html_url": "https://example.invalid/run/5", "pull_requests": [{"base": {"sha": "b1"}}]}]'; touch "$STUB/ci.down"
+tested
+t "and a push whose lookup fails"       has "$T/ci.output" "skip=false"
+ci t1 t1 '"2026-01-01T00:00:00Z"' '[{"html_url": "https://example.invalid/run/5", "pull_requests": [{"base": {"sha": "b1"}}]}]'; echo 1 > "$STUB/ci.behind"
+tested
+t "and a head the run's base was ahead of, whose tested merge had another tree" has "$T/ci.output" "skip=false"
+t "asked of GitHub's comparison of that base and the head" has "$STUB/ci.calls" "repos/o/r/compare/b1...h1"
+ci t1 t1 '"2026-01-01T00:00:00Z"' '[{"html_url": "https://example.invalid/run/5", "pull_requests": []}]'
+tested
+t "and a run that records no base"       has "$T/ci.output" "skip=false"
 t "/adopt is told to remove one on a refresh" sh -c 'grep -q "may hold a .Reviewers:. line" "$1" && grep -q "Remove the line on a refresh" "$1"' _ "$SRC/skills/adopt/SKILL.md"
 t "/implement takes a run's bound and --reviewers, in a header that is one quoted string" grep -qxF 'argument-hint: "<issue number(s) | what to do | milestone <name>> [--continue <n>] [--reviewers <names>]"' "$SRC/skills/implement/SKILL.md"
 t "and so does /peer-review"            grep -qxF 'argument-hint: "[what the change is for] [--reviewers <names>]"' "$SRC/skills/peer-review/SKILL.md"

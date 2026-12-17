@@ -142,17 +142,23 @@ sees the project is not set up and runs `/adopt`, which adds one block to `AGENT
 - PR review: codex
 - Release: none
 - Issues: planned
-- Setup: 1
+- Setup: 2
 
 ### Lessons
 
 <!-- baseline:end -->
 ```
 
-That block, plus an `@AGENTS.md` line in `CLAUDE.md` and a `linguist-generated` mark in
-`.gitattributes` for each generated file it finds, is the whole footprint. `AGENTS.md` is the one instruction file Claude, Codex and Gemini all read. No config
-file, state directory, per-project hook or CI is added, so adopting cannot break a project, and
-removing the block, and any `linguist-generated` lines it added to `.gitattributes`, undoes it.
+That block, plus an `@AGENTS.md` line in `CLAUDE.md`, a `linguist-generated` mark in
+`.gitattributes` for each generated file it finds, and the CI changes below, is the whole
+footprint. `AGENTS.md` is the one instruction file Claude, Codex and Gemini all read. No config
+file, state directory, per-project hook or CI is added. Where the project already has CI on
+GitHub Actions, a workflow of a plain shape is changed so that a newer push to a pull request
+stops the run on the older head, and a merge whose exact tree a pull request's run already passed
+is not run in full again: the "CI" section of `rules/baseline.md` asks this of every project. Any
+other workflow is left as it is and named in `/adopt`'s report. Removing the block, the
+`@AGENTS.md` line and any `linguist-generated` lines it added, and reverting those workflow
+changes, undoes it.
 What `/plan` then does in the project's tracker, below, stays there.
 A project with a command that runs only the tests of what changed can add
 `- Check changed: <command>` after `Check`: a fix made during a review then runs that, and the
