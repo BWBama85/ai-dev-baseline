@@ -78,6 +78,7 @@ An issue titled `lesson: ...` is a lesson some project found that holds everywhe
 - A new check is finished only after it has been seen failing on input it should reject.
 - Paths can hold spaces and non-ASCII characters: read file lists from git with `-z`, and quote a path wherever a shell will parse it again.
 - For `agy`, neither `--mode plan` nor `--sandbox` is containment: plan mode ends the run on a refused command, and a sandboxed command is retried with the sandbox bypassed. The deny rules in `reviewers/gemini` are what hold.
+- When a skill says what `bin/baseline` sends a reviewer or keeps between rounds, read the code that does it before writing the sentence (#781).
 - Claude Code matches a sandbox exclusion or allow rule against the text of the call, so both the `~/` and the full-path spelling are installed, and a `cd`, pipe or redirect in the call defeats them.
 - A reviewer CLI can update itself between two runs on the same day. Behaviour that matters is proven by `baseline ready`, not remembered.
 - A reviewer's files and the copy it reads live outside the repository and apart from the other reviewers': its CLI loads instruction files from the directories above it, and can read what sits beside its prompt.

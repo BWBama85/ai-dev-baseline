@@ -28,7 +28,10 @@ open.
 - `git add` every new file that belongs to the change. Untracked files are never sent to a
   reviewer, so that a stray credentials file cannot leak. The command lists what it left out.
 - Write the task to a file (`mktemp`): what was asked and what "done" means, in the owner's
-  terms, plus any assumptions you made. Do not describe your solution there.
+  terms, plus any assumptions you made. Do not describe your solution there. Add, under a
+  heading `Check`, the project's check you ran before this first round and the last lines of
+  what it printed, about twenty, or what you verified by hand and what you saw: the reviewers
+  are given what it showed, not only word that it passed.
 
 ## 2. Run a round
 

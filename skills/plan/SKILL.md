@@ -72,7 +72,7 @@ What is wanted and why, in the owner's terms.
 
 ## Done means
 
-- Each line is something a reviewer can check.
+- Each line names what to run, open or read, and what it shows when the layer is done.
 
 ## Scope
 
@@ -84,6 +84,15 @@ Each choice the request left open, and how it was settled. Leave the heading out
 ```
 
 Do not describe the solution. The reviewers judge the change against this text.
+
+Each line under `Done means` names what to run, open or read (a command, an address, a file) and
+what it shows when the layer is done: "`./test.sh` passes, with a test that a search for an empty
+string returns no rows", not "the search handles empty input". A line that leaves the reader to
+decide what would show it is decided by whoever wrote the change. Where the project has tests,
+the issue for a bug has the line that a named test fails before the change and passes after it.
+Where nothing can be run, a line still names where to look: in a project without tests, what to
+open or read and what a person sees there; in a change to a live system, the read-only command or
+the address that shows the system's state, and what it shows once the change is made.
 
 - **One layer:** file the issue.
   `gh issue create --label planned --milestone <goal> --title "<outcome>" --body-file <file>`
@@ -142,7 +151,8 @@ requests are not issues and are left alone. Read each issue with the code it wou
 give it one outcome:
 
 - **It is one layer already**, by the rules of step 2: add the mark and its release goal, and add
-  the sections of step 3 that it lacks under its own text, which stays as it is.
+  the sections of step 3 that it lacks under its own text, which stays as it is. The lines it
+  adds under `Done means` take the form step 3 gives them.
 - **It is too large, or holds several concerns** that depend on each other: it becomes a parent,
   and its layers are filed under it as for an issue you were asked to split.
 - **It holds parts that do not depend on each other:** file each part as its own issue, naming
