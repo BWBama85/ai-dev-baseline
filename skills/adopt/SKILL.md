@@ -132,10 +132,11 @@ page adds (the `concurrency` and the job `tested` below, and the `needs` and con
   branch>]` alone, or no `push` at all.
 - Every job checks the change (tests, lint, a build): none deploys, publishes or otherwise acts
   on a push, and none has an `if`, an `environment` or a `concurrency`.
-- Nothing in it refers to the event or the ref that started it: no `github.` in an expression but
-  `github.token`, `github.repository` and `github.workspace`, and no `GITHUB_` variable in a step
-  but `GITHUB_TOKEN`, `GITHUB_OUTPUT`, `GITHUB_ENV`, `GITHUB_PATH`, `GITHUB_STEP_SUMMARY` and
-  `GITHUB_WORKSPACE`.
+- Nothing in it refers to the event or the ref that started it, or to what a pull request from a
+  fork is not given: no `github.` in an expression but `github.token`, `github.repository` and
+  `github.workspace`, no `secrets.` or `vars.`, no step with an `if`, and no `GITHUB_` variable
+  in a step but `GITHUB_TOKEN`, `GITHUB_OUTPUT`, `GITHUB_ENV`, `GITHUB_PATH`,
+  `GITHUB_STEP_SUMMARY` and `GITHUB_WORKSPACE`.
 
 As far as its file shows, such a workflow does the same on a push to the default branch as on a
 pull request, and a pull request's passed run covers all of it. Make these changes to it, on an
