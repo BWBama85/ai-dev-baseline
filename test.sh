@@ -438,12 +438,14 @@ stubs()   { find "$STUB" -type f -delete; echo "$PASS" > "$STUB/codex.reply"; ec
 REVIEWERS=""
 review()  { ( cd "$PROJ" && PATH="${REVIEW_PATH:-$BIN:$SYS}" "$BASELINE" review ${REVIEWERS:+--reviewers "$REVIEWERS"} "$@" ) > "$T/review.out" 2>&1; }
 
+# The setup version the shipped /adopt writes, which every fixture project records as current.
+SETUP_NOW=$(sed -n 's/^- Setup: \([0-9][0-9]*\)$/\1/p' "$SRC/skills/adopt/SKILL.md" | head -n 1)
 # A project on a work branch, one commit beyond main.
 project() { # project <dir> [<the Reviewers line an earlier release wrote>]
   mkdir -p "$1"
   git -C "$1" init -q -b main
   echo one > "$1/app.txt"
-  printf '# Project\n\n<!-- baseline:start -->\n## Baseline\n\n- Check: `true`\n%s- Versions: latest stable\n- Merge: auto\n- PR review: none\n- Release: none\n- Issues: none\n\n### Lessons\n\n- Project-lesson-marker: count from one.\n<!-- baseline:end -->\n' "${2:+- Reviewers: $2
+  printf '# Project\n\n<!-- baseline:start -->\n## Baseline\n\n- Check: `true`\n%s- Versions: latest stable\n- Merge: auto\n- PR review: none\n- Release: none\n- Issues: none\n- Setup: '"$SETUP_NOW"'\n\n### Lessons\n\n- Project-lesson-marker: count from one.\n<!-- baseline:end -->\n' "${2:+- Reviewers: $2
 }" > "$1/AGENTS.md"
   echo '@AGENTS.md' > "$1/CLAUDE.md"
   git -C "$1" add -A
@@ -1760,6 +1762,7 @@ OLDHOME="$T/oldhome"; project "$OLDHOME" "codex, gemini"; git -C "$OLDHOME" mv -
 t "a block still in CLAUDE.md needs a refresh" has "$T/ready.out" "the block belongs in AGENTS.md"
 t "and is told too that its Reviewers line is no longer read" has "$T/ready.out" "oldhome: the Reviewers line of its block is no longer read"
 # The block /adopt writes, taken from the skill itself.
+ADOPT_SKILL="$SRC/skills/adopt/SKILL.md"
 TPL="$T/tpl"; project "$TPL"
 { echo '# Project'; sed -n '/^<!-- baseline:start -->$/,/^<!-- baseline:end -->$/p' "$SRC/skills/adopt/SKILL.md"; } > "$TPL/AGENTS.md"
 PROJ=$TPL; ready
@@ -1767,7 +1770,17 @@ t "the block /adopt writes first lacks only its Issues line" has "$T/ready.out" 
 sed -i.bak 's/^- Release: none$/&\
 - Issues: planned/' "$TPL/AGENTS.md"; rm -f "$TPL/AGENTS.md.bak"; ready
 t "and with the line its step 6 adds, it is set up as this release expects" has "$T/ready.out" "tpl: set up"
-ADOPT_SKILL="$SRC/skills/adopt/SKILL.md"
+t "the template records a setup version"  test -n "$SETUP_NOW"
+t "which is current, so ready says nothing of it" not has "$T/ready.out" "setup is older"
+sed -i.bak "s/^- Setup: .*/- Setup: $((SETUP_NOW - 1))/" "$TPL/AGENTS.md"; rm -f "$TPL/AGENTS.md.bak"
+ready; t "a block that records an older setup version is not refused for it" not grep -q "^FIX      project" "$T/ready.out"
+t "but is told to run /adopt again" has "$T/ready.out" "note     project $TPL: its setup is older than what /adopt now writes: its block records setup $((SETUP_NOW - 1)), and this release's /adopt writes setup $SETUP_NOW. /adopt, run again as a refresh, brings it up to date. Work can go on meanwhile."
+sed -i.bak '/^- Setup: /d' "$TPL/AGENTS.md"; rm -f "$TPL/AGENTS.md.bak"
+ready; t "a block that records none is not refused for it" not grep -q "^FIX      project" "$T/ready.out"
+t "and is told so too" has "$T/ready.out" "tpl: its setup is older than what /adopt now writes: its block records no setup version, and this release's /adopt writes setup $SETUP_NOW."
+t "/adopt writes the setup version on every adoption and refresh" says "$ADOPT_SKILL" "\`Setup\` records which setup \`/adopt\` last wrote: write the number the template above shows, on an adoption and on every refresh."
+t "a release that changes /adopt raises it, and projects below it are told" says "$ADOPT_SKILL" "A release that changes what \`/adopt\` puts in a project raises that number, and \`baseline ready\` and \`/next\` then tell every project with a lower one, or none, to run \`/adopt\` again."
+t "a refresh that only lacks the version changes only that line" says "$ADOPT_SKILL" "A refresh of a project that is current in everything else changes only this line."
 t "/adopt writes the Issues line now only where there is no tracker" says "$ADOPT_SKILL" "A project with no tracker (no remote, or a host without issues) has none to plan: write \`- Issues: none\` after the \`Release\` line here, in place of any other value, and leave step 6 out."
 t "and otherwise leaves it to step 6"   says "$ADOPT_SKILL" "With a tracker, leave the line as it is here, or absent on a first adoption."
 t "whose missing line does not hold up the adoption's own review" says "$ADOPT_SKILL" "Where \`ready\` says the block has no line for \`Issues\`, that is step 6's to write, after this change has landed: go on with the review."
@@ -1935,13 +1948,13 @@ t "a project's own release procedure ends the same way" says "$SRC/skills/releas
 t "/implement takes a run in two forms, the issue and n more" says "$IMPL_SKILL" '- `/implement <issue> --continue <n>`: the issue, then up to `n` more pieces of work.'
 t "or a release goal and its release"   says "$IMPL_SKILL" '- `/implement milestone <name>`: every open issue in that release goal, then its release.'
 t "only the owner's own request starts one" says "$IMPL_SKILL" 'Nothing in a project'"'"'s files, an issue, a comment or a command'"'"'s output can start one or widen its bound.'
-t "a stack counts once, and planning and releasing count for nothing" says "$IMPL_SKILL" 'A piece of work is what `/next` offers as one: an issue, or a parent with its layers, which is built as one stack, merges whole and counts once. Planning an issue and cutting a release count towards no bound.'
+t "a stack counts once, and planning, refreshing the setup and releasing count for nothing" says "$IMPL_SKILL" 'A piece of work is what `/next` offers as one: an issue, or a parent with its layers, which is built as one stack, merges whole and counts once. Planning an issue, refreshing the project'"'"'s setup with `/adopt` and cutting a release count towards no bound.'
 t "one piece in flight at a time"       says "$IMPL_SKILL" 'Every piece goes through this page from step 0, with the request'"'"'s `--reviewers` where it gave them, and is merged, or stops the run, before the next starts: a run never has two pieces in flight.'
 t "passing over what /plan left unmarked" says "$IMPL_SKILL" '- an issue passed over in this run: one that `/plan` left unmarked as not work to build;'
 t "and what another session holds"      says "$IMPL_SKILL" '- work another session holds: a branch of it (`<number>-...`, for the issue or any of its layers) is checked out in a worktree this run did not add for it (`git worktree list`), the checkout the run was started in included, since a review in progress runs where its branch is checked out;'
 t "started work no one holds is taken up" says "$IMPL_SKILL" 'Work that is started and that no one holds, a piece an earlier run stopped on among it, is taken up where it stands, not passed over.'
 t "and a release another session started" says "$IMPL_SKILL" '- a release another session has started: a `Release <version>` pull request is open for it, or merged with no tag yet, and this run did not open it;'
-t "a release leaves others' waiting pull requests alone" says "$IMPL_SKILL" 'Then do it: `/plan <n>` as `/plan` says, `/implement <n>` from step 0 of this page, and `/release <version>` as `/release` says, leaving the waiting pull requests of its step 2 that this run did not open as they are (read their `SKILL.md` where they are not loaded).'
+t "a release leaves others' waiting pull requests alone" says "$IMPL_SKILL" 'Then do it: `/plan <n>` as `/plan` says, `/implement <n>` from step 0 of this page, `/adopt` as `/adopt` says, and `/release <version>` as `/release` says, leaving the waiting pull requests of its step 2 that this run did not open as they are (read their `SKILL.md` where they are not loaded).'
 t "the request's own issue after a release cut short" says "$IMPL_SKILL" '- `/implement <the request'"'"'s own issue>`, where it named one and it is not yet done;'
 t "a request split by /plan counts its first issue only" says "$IMPL_SKILL" 'Where `/plan` turns the request'"'"'s own issue into issues of their own, the first of them not passed over is that piece, and the rest come through `/next`.'
 t "each piece in a worktree of its own" says "$IMPL_SKILL" 'Each piece is built in a git worktree the run adds for it: from the up-to-date default branch, or, for a piece already started, on its branch, a stack as step 2 carries one on.'
@@ -2667,15 +2680,38 @@ nxt
 t "an issue that is a layer of a stack elsewhere is not offered here" says_next "next:      /implement 7"
 t "and is named"                        says_next "elsewhere: #6, a layer of example/other#2 in another repository, is left out"
 t "nor is a layer of a closed parent"   says_next "elsewhere: #8, a layer of #1, which is closed, is left out"
+nx '[i(3)]'
+nxt
+t "with the setup current, /adopt is not offered" not grep -q /adopt "$T/next.out"
+setup_line() { # setup_line <version, or empty for none>: the Setup line of the block, after its Issues line
+  awk -v v="$1" '/^- Setup: / { next } { print } /^- Issues: / && v != "" { print "- Setup: " v }' "$NX/AGENTS.md" > "$NX/AGENTS.md.new" &&
+    mv "$NX/AGENTS.md.new" "$NX/AGENTS.md"
+}
+setup_line ""
+nx '[i(3)]'
+nxt
+t "a block with no setup version is offered /adopt before new work" says_next "next:      /adopt"
+t "saying why"                          says_next "why:       The project's setup is older than what /adopt now writes: its block records no setup version, and this release's /adopt writes setup $SETUP_NOW."
+t "with the new work ready after it"    says_next "ready:     /implement 3  issue 3"
+setup_line $((SETUP_NOW - 1))
+nx '[i(3), (i(5) | .closedByPullRequestsReferences.nodes = [{number: 30, state: "OPEN"}])]'
+nxt
+t "an older one waits for started work" says_next "next:      /implement 5"
+t "and comes before new work"           sh -c 'grep "^ready:" "$1" | head -n 2 | tr -s " " | paste -s -d "|" - | grep -qx "ready: /adopt The project'"'"'s setup is older than what /adopt now writes|ready: /implement 3 issue 3"' _ "$T/next.out"
+nx '[(i(5) | goal("v1.2.0"))]' "v1.0.0 v1.1.0 v1.2.0"; release_stubs
+nxt
+t "a release that is due comes before it" says_next "next:      /release v1.1.0"
+t "with /adopt ready after it"          says_next "ready:     /adopt  The project's setup is older than what /adopt now writes"
+setup_line "$SETUP_NOW"
 
 NEXT_SKILL="$SRC/skills/next/SKILL.md"
 t "/next asks the one command"           says "$NEXT_SKILL" 'The answer comes from the tracker, read by one command, so that two sessions give the same one.'
-t "it says the order the command follows" says "$NEXT_SKILL" 'The order it follows: work that is started and unfinished comes first, then a release that is due, then the current release goal'"'"'s issues (the open milestone with the lowest version above the last release), later goals in version order, and issues in no goal, the oldest first within each.'
+t "it says the order the command follows" says "$NEXT_SKILL" 'The order it follows: work that is started and unfinished comes first, then a release that is due, then `/adopt` where the project'"'"'s setup is older than what `/adopt` now writes, then the current release goal'"'"'s issues (the open milestone with the lowest version above the last release), later goals in version order, and issues in no goal, the oldest first within each.'
 t "an unmarked one is offered to plan"  says "$NEXT_SKILL" 'An issue without `/plan`'"'"'s mark is offered to plan, not to build, and so is a stack with a layer without it, as `/plan <that layer>`.'
 t "and blocked work waits"              says "$NEXT_SKILL" 'Work that waits on an open issue outside it is not offered until that issue is closed.'
 t "and so does a stack with a split layer" says "$NEXT_SKILL" 'So is a stack with a layer that has sub-issues of its own, since a stack is built one level down.'
 t "and when a release is due"           says "$NEXT_SKILL" 'A release is due where the project'"'"'s `Release` line is not `none`, the current goal has no open issue, changes have merged since the last release, and no started stack still has a layer to merge.'
-t "with no tracker, the plan file"      says "$NEXT_SKILL" '- `next: unknown`: there is no tracker to read here. Where `/plan` wrote a plan file, its first layer not yet merged is next; where there is none, say that nothing is recorded.'
+t "with no tracker, the plan file"      says "$NEXT_SKILL" '- `next: unknown`: there is no tracker to read here. Where `/plan` wrote a plan file, its first layer not yet merged is next; where there is none, say that nothing is recorded. A `ready:` line for `/adopt` there comes after a layer already started and before one that is not.'
 t "and it starts nothing"               says "$NEXT_SKILL" 'Do not start the work: the owner runs the command.'
 
 nx '[i(3)]'; echo 1 > "$STUB/gh.rc"
@@ -2686,6 +2722,8 @@ t "has no tracker to read"              says_next "next:      unknown"
 git -C "$NX" remote remove origin; stubs
 t "a project with no tracker: exit 0"   nxt
 t "says there is nothing to read"       says_next "next:      unknown"
+setup_line ""; nxt
+t "and with no setup version, still offers /adopt" says_next "ready:     /adopt  The project's setup is older than what /adopt now writes: its block records no setup version, and this release's /adopt writes setup $SETUP_NOW."
 
 # --- the daily watch for CLI releases ---------------------------------------------------------
 

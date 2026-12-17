@@ -53,6 +53,9 @@ release" means, and every project picks it up the next time work starts there. `
 one (`Release: tag` in the block below): it bumps `VERSION` and adds the `CHANGELOG.md` entry in
 a pull request, and tags the merge commit once that has merged. A tag with a hyphen
 (`v4.1.0-rc.1`) is a pre-release that no install follows.
+A release that changes what `/adopt` puts in a project raises the `Setup` number in the block
+`skills/adopt/SKILL.md` shows, which is where `baseline ready` and `/next` read it from; one that
+does not leaves it.
 An issue titled `lesson: ...` is a lesson some project found that holds everywhere: fold it into
 `rules/lessons.md` in the next release.
 
@@ -65,6 +68,7 @@ An issue titled `lesson: ...` is a lesson some project found that holds everywhe
 - PR review: codex
 - Release: tag
 - Issues: planned
+- Setup: 1
 
 ### Lessons
 
