@@ -2227,6 +2227,7 @@ for a in "$@"; do
 done
 case "$*" in
   "api graphql"*subIssues*) src=$(cat "$STUB/gh.graphql") ;;   # what next reads
+  "api graphql"*expr=HEAD:*) [ -f "$STUB/gh.linked" ] || exit 1; src=$(cat "$STUB/gh.linked") ;;   # a link it follows
   *"/tags"*) src=$(cat "$STUB/gh.tags") ;;
   *"/compare/"*) src=$(cat "$STUB/gh.compare") ;;
   "auth status"*) exit "$(cat "$STUB/gh.auth" 2>/dev/null || echo 0)" ;;
@@ -2559,6 +2560,7 @@ nx() {
     def goal($g): .milestone = {title: $g};
     {data: {repository: {nameWithOwner: "example/nextproj", defaultBranchRef: {name: "main"},
       agents: {text: $agents}, claude: {text: "@AGENTS.md\n"},
+      root: {entries: [{name: "AGENTS.md", mode: 33188}, {name: "CLAUDE.md", mode: 33188}]},
       milestones: {nodes: [$ms | split(" ")[] | select(. != "") | {title: .}]},
       issues: {pageInfo: {hasNextPage: false, endCursor: null}, nodes: (('"$1"') | . as $all   # each sub-issue names its parent
         | map(.number as $n | .parent //= ([$all[] | select(any(.subIssues.nodes[]; .number == $n and .repository.nameWithOwner == "example/nextproj"))
@@ -2691,6 +2693,17 @@ t "nor for an older setup in this checkout alone: the default branch is read" no
 jq '.data.repository.agents = null' "$STUB/gh.graphql" > "$STUB/gh.graphql.new" && mv "$STUB/gh.graphql.new" "$STUB/gh.graphql"
 nxt
 t "nor where the default branch holds no block, which is no adoption at all" not grep -q /adopt "$T/next.out"
+# One instructions file, which AGENTS.md and CLAUDE.md are both tracked symlinks to.
+nx '[i(3)]'
+jq -n --rawfile b "$NX/AGENTS.md" '{data: {repository: {object: {text: $b}}}}' > "$STUB/gh.linked"
+jq '.data.repository |= (.agents.text = "docs/instructions.md" | .claude.text = "docs/instructions.md" | .root.entries[].mode = 40960)' \
+  "$STUB/gh.graphql" > "$STUB/gh.graphql.new" && mv "$STUB/gh.graphql.new" "$STUB/gh.graphql"
+nxt
+t "a block behind a tracked symlink is read from the file it points to" has "$STUB/gh.calls" "expr=HEAD:docs/instructions.md"
+t "and with an older setup there, /adopt is offered" says_next "next:      /adopt"
+rm "$STUB/gh.linked"
+t "a link that cannot be followed: exit 1" rc_is 1 nxt
+t "saying so"                           has "$T/next.out" "the instructions on the default branch could not be read"
 setup_line() { # setup_line <version, or empty for none>: the Setup line of the block, after its Issues line
   awk -v v="$1" '/^- Setup: / { next } { print } /^- Issues: / && v != "" { print "- Setup: " v }' "$NX/AGENTS.md" > "$NX/AGENTS.md.new" &&
     mv "$NX/AGENTS.md.new" "$NX/AGENTS.md"

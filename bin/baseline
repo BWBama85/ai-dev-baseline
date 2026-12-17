@@ -1831,6 +1831,7 @@ NEXT_QUERY='query($owner: String!, $name: String!, $endCursor: String) {
     defaultBranchRef { name }
     agents: object(expression: "HEAD:AGENTS.md") { ... on Blob { text } }
     claude: object(expression: "HEAD:CLAUDE.md") { ... on Blob { text } }
+    root: object(expression: "HEAD:") { ... on Tree { entries { name mode } } }
     milestones(states: OPEN, first: 100) { nodes { title } }
     issues(states: OPEN, first: 50, after: $endCursor, orderBy: {field: CREATED_AT, direction: ASC}) {
       pageInfo { hasNextPage endCursor }
@@ -1942,9 +1943,27 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
   ($open[] | select(.subIssues.nodes != [] and all(.subIssues.nodes[]; .state != "OPEN"))
     | "close:     #\(.number) \(.title)  (every sub-issue is closed)")'
 
+# The baseline block on the default branch as the host holds it, from the pages of NEXT_QUERY:
+# AGENTS.md, then CLAUDE.md, a tracked symlink followed as project_block follows one. Prints
+# nothing where there is no block; fails only where a lookup fails.
+host_block() {
+  local f key text
+  for f in AGENTS.md CLAUDE.md; do
+    key=agents; [ "$f" = AGENTS.md ] || key=claude
+    text=$(printf '%s\n' "$1" | jq -rs --arg k "$key" '.[0].data.repository[$k].text // empty') || return 1
+    # A symlink's blob holds the path it points to, which is read from the same branch.
+    if [ -n "$text" ] && printf '%s\n' "$1" | jq -es --arg f "$f" 'any(.[0].data.repository.root.entries[]?; .name == $f and .mode == 40960)' > /dev/null; then
+      text=$(gh api graphql -F owner='{owner}' -F name='{repo}' -f expr="HEAD:$text" \
+        -f query='query($owner: String!, $name: String!, $expr: String!) { repository(owner: $owner, name: $name) { object(expression: $expr) { ... on Blob { text } } } }' \
+        --jq '.data.repository.object.text // empty') || return 1
+    fi
+    case "$text" in *baseline:start*) printf '%s\n' "$text" | sed -n '/baseline:start/,/baseline:end/p'; return 0 ;; esac
+  done
+}
+
 # What to work on next here, read from the tracker and changed nowhere.
 cmd_next() {
-  local pages release last="" ahead=0 branches default merged="" top setup ref
+  local pages release last="" ahead=0 branches default merged="" top setup ref block
   [ $# -eq 0 ] || die "next: unknown argument '$1'"
   top=$(git rev-parse --show-toplevel 2>/dev/null) && cd "$top" || die "next: this directory is not in a git work tree"
   case "$(git config --get remote.origin.url 2>/dev/null)" in
@@ -1960,8 +1979,8 @@ cmd_next() {
     { printf 'baseline next: the tracker could not be read: %s\n' "$pages" >&2; return 1; }
   # The setup is read from the default branch on the host, not from this checkout, which may be
   # on any branch and is not where a refresh lands.
-  setup=$(printf '%s\n' "$pages" | jq -rs '.[0].data.repository | [.agents.text?, .claude.text?]
-      | map(strings | select(test("baseline:start"))) | .[0] // empty' | sed -n '/baseline:start/,/baseline:end/p' | setup_behind) || setup=""
+  block=$(host_block "$pages") || { printf 'baseline next: the instructions on the default branch could not be read\n' >&2; return 1; }
+  setup=$(printf '%s' "$block" | setup_behind) || setup=""
   if [ "$(printf '%s\n' "$pages" | jq -rs '.[0].data.repository.hasIssuesEnabled')" = false ]; then
     printf 'next:      unknown\nwhy:       There is no tracker here to read: the repository has its issues turned off. The plan file /plan wrote is the list of work.\n'
     [ -z "$setup" ] || printf "ready:     /adopt  The project's setup is older than what /adopt now writes: %s.\n" "$setup"
