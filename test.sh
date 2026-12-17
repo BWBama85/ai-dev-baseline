@@ -433,6 +433,10 @@ PASS='{"verdict":"PASS","findings":[],"rulings":[]}'
 finding() { printf '{"verdict":"FINDINGS","findings":[{"file":"app.txt","line":2,"severity":"blocking","problem":"%s","fix":"count properly"}],"rulings":[]}\n' "$1"; }
 note()    { printf '{"verdict":"PASS","findings":[{"file":"app.txt","line":3,"severity":"note","problem":"%s","fix":"say so"}],"rulings":[]}\n' "$1"; }
 ruling()  { printf '{"verdict":"PASS","findings":[],"rulings":[{"id":"%s","ruling":"%s","reason":"because"}]}\n' "$1" "$2"; }
+blocking() { # blocking <n> <problem>: n blocking findings, on app.txt from line 2
+  jq -nc --argjson n "$1" --arg p "$2" '{verdict: "FINDINGS", rulings: [],
+    findings: [range($n) | {file: "app.txt", line: (. + 2), severity: "blocking", problem: $p, fix: "count properly"}]}'
+}
 stubs()   { find "$STUB" -type f -delete; echo "$PASS" > "$STUB/codex.reply"; echo "$PASS" > "$STUB/agy.reply"; echo "$PASS" > "$STUB/pi.reply"; }
 # A review names its reviewers only where a test sets REVIEWERS, as the owner would ask for them.
 REVIEWERS=""
@@ -1354,23 +1358,26 @@ STOPTIP=$(git -C "$PROJ" rev-parse work); REVIEWERS=""
 fixed() { echo "fix $1" >> "$PROJ/app.txt"; rm -f "$STUB/codex.prompt"; }
 fresh; finding "still counts wrong" > "$STUB/codex.reply"
 t "a review with a blocking finding: exit 1" rc_is 1 review --task "$T/task"
-fixed 1
+fixed 1; blocking 4 "still counts wrong" > "$STUB/codex.reply"
 t "round 2, still failing: exit 1"      rc_is 1 review
 t "two rounds without a pass say nothing of it" not has "$T/review.out" "without a pass"
-fixed 2
-t "round 3, still failing: exit 1"      rc_is 1 review
-t "from the third round without a pass, the round says the review is past what a change of the right size takes" has "$T/review.out" "== this review has gone 3 rounds without a pass, and a change of the right size passes in one to three."
-t "repeats the lesson"                  has "$T/review.out" "Stop patching: simplify or remove the part the findings keep landing on, then review again."
-t "names where the findings landed"     has "$T/review.out" "   3  app.txt"
-t "and says when the review stops"      has "$T/review.out" "At 5 rounds without a pass the review stops"
-fixed 3; review; fixed 4
+fixed 2; blocking 3 "still counts wrong" > "$STUB/codex.reply"
+t "round 3, still failing with fewer to fix: exit 1" rc_is 1 review
+t "from the third round without a pass, the round says it left fewer blocking findings to fix" has "$T/review.out" "== this review has gone 3 rounds without a pass. Round 3 left 3 blocking findings to fix, fewer than the 4 round 2 left."
+t "and that the review goes on, until when" says "$T/review.out" "So it goes on. It stops at the first round that leaves no fewer than the round before, or at 5 rounds without a pass."
+t "with no advice to simplify"          not has "$T/review.out" "Stop patching"
+t "and asks for the fixes"              has "$T/review.out" "Fix each one, or dispute one"
+fixed 3; blocking 2 "still counts wrong" > "$STUB/codex.reply"
+t "round 4, fewer again: exit 1"        rc_is 1 review
+fixed 4; finding "still counts wrong" > "$STUB/codex.reply"
 t "round 5, still failing: exit 1"      rc_is 1 review
+t "at the limit, the round says the review stops there" has "$T/review.out" "At 5 rounds without a pass the review stops"
 rm -f "$STUB/codex.prompt"
 t "the next call asks no reviewer: exit 4" rc_is 4 review
 t "nobody was asked"                    not test -e "$STUB/codex.prompt"
 t "it says the review stopped"          has "$T/review.out" "== result: STOPPED"
 t "what the review cost"                grep -qx "What it cost: 5 rounds, on a change of [0-9]* changed lines." "$T/review.out"
-t "where the findings kept landing"     has "$T/review.out" "  5  app.txt"
+t "where the findings kept landing"     has "$T/review.out" "  11  app.txt"
 t "the blocking findings still open"    has "$T/review.out" "  R5-codex-1  app.txt:2  still counts wrong"
 t "and what to do next"                 has "$T/review.out" "Next: split the change with /plan, or remove the part the findings keep landing on."
 t "keeping the review's own base and reviewers" says "$T/review.out" "with --restart --task <file>, and the --base and --reviewers this review was started with, where it had them."
@@ -1394,6 +1401,112 @@ rm -f "$STUB/codex.prompt"
 t "after a stop on a change with no line counted, no change on the branch is smaller: exit 3" rc_is 3 review --restart --task "$T/task"
 t "nobody is asked"                     not test -e "$STUB/codex.prompt"
 t "and the way out is new branches"     says "$T/review.out" "split the work onto new branches with /plan, and review each there."
+
+# From the third round, a round that leaves no fewer blocking findings to fix than the round
+# before it stops the review, as the limit does.
+ROUNDS="${NOTES%.notes}.rounds"
+fresh; blocking 2 "still counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
+fixed 1; review
+fixed 2; rm -f "$STUB/codex.prompt"
+t "round 3 leaving as many to fix as round 2: exit 1" rc_is 1 review
+t "the reviewer was asked"              test -e "$STUB/codex.prompt"
+t "it says the review stops here, and why, with both numbers" has "$T/review.out" "== the review stops here. Round 3 without a pass left 2 blocking findings to fix, and round 2 left 2:"
+t "that the fixes make as many problems as they close" has "$T/review.out" "the fixes are making as many problems as they close. The change has to be made smaller."
+t "it is a failed round"                has "$T/review.out" "== result: FAIL"
+t "which does not ask for the fixes"    not has "$T/review.out" "Fix each one"
+t "but for one more call"               has "$T/review.out" "Do not fix them on this change: run"
+t "nor advises to simplify"             not has "$T/review.out" "Stop patching"
+rm -f "$STUB/codex.prompt"
+t "the next call asks no reviewer: exit 4" rc_is 4 review
+t "nobody was asked"                    not test -e "$STUB/codex.prompt"
+t "it says the review stopped"          has "$T/review.out" "== result: STOPPED"
+t "and why, with both numbers"          says "$T/review.out" "baseline review: stopped. This review has gone 3 rounds without a pass, and round 3 left 2 blocking findings to fix, no fewer than the 2 round 2 left: the fixes were making as many problems as they closed."
+t "what the review cost"                grep -qx "What it cost: 3 rounds, on a change of [0-9]* changed lines." "$T/review.out"
+t "the blocking findings still open"    has "$T/review.out" "  R3-codex-2  app.txt:3  still counts wrong"
+t "and what to do next"                 has "$T/review.out" "Next: split the change with /plan, or remove the part the findings keep landing on."
+t "the stop is on the branch's record"  jq -e '.[-1] | .rounds == 3 and (.open | length) == 2 and .halt.left == 2 and .halt.before_left == 2' "${NOTES%.notes}.stopped"
+body=$(sed -n "s/^Put \(.*\) on the change's issue as a comment\.\$/\1/p" "$T/review.out")
+t "a comment for the change's issue holds the open findings" has "$body" '- R3-codex-1 `app.txt:2`: still counts wrong'
+t "and says why it stopped"             has "$body" "stopped after 3 rounds without a pass (the limit is 5), because round 3 left 2 blocking findings to fix and round 2 left 2"
+git -C "$PROJ" commit -q -am "what the stopped review saw"
+t "a new review on a change exactly as large is refused: exit 3" rc_is 3 review --restart --task "$T/task"
+t "it says a review of the branch starts again only on a smaller change" has "$T/review.out" "starts again only on a smaller change"
+git -C "$PROJ" reset -q --hard "$STOPTIP"
+
+fresh; finding "still counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
+fixed 1; review; fixed 2; blocking 2 "still counts wrong" > "$STUB/codex.reply"
+t "round 3 leaving more to fix than round 2: exit 1" rc_is 1 review
+t "says the review stops here"          has "$T/review.out" "== the review stops here. Round 3 without a pass left 2 blocking findings to fix, and round 2 left 1:"
+t "and it stops: exit 4"                rc_is 4 review
+
+fresh; blocking 3 "still counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
+fixed 1; review; fixed 2; blocking 2 "still counts wrong" > "$STUB/codex.reply"; review; fixed 3
+t "round 4 leaving as many as round 3, which left fewer than round 2: exit 1" rc_is 1 review
+t "the comparison is made in every later round" has "$T/review.out" "Round 4 without a pass left 2 blocking findings to fix, and round 3 left 2:"
+t "and stops the review: exit 4"        rc_is 4 review
+
+fresh; finding "still counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
+fixed 1; blocking 2 "still counts wrong" > "$STUB/codex.reply"
+t "rounds one and two never stop a review this way: round 2, more to fix: exit 1" rc_is 1 review
+t "it says nothing of a stop"           not has "$T/review.out" "stops here"
+fixed 2; finding "still counts wrong" > "$STUB/codex.reply"
+t "and the review goes on to round 3: exit 1" rc_is 1 review
+t "which left fewer"                    has "$T/review.out" "Round 3 left 1 blocking finding to fix, fewer than the 2 round 2 left."
+
+fresh; blocking 2 "still counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
+fixed 1; review; fixed 2; echo "this is not json" > "$STUB/codex.reply"
+BASELINE_REVIEW_ATTEMPTS=1 t "a round a reviewer cannot answer: exit 2" rc_is 2 review
+finding "still counts wrong" > "$STUB/codex.reply"
+t "is not compared, nor counted: the next round is round 3, with fewer than round 2: exit 1" rc_is 1 review
+t "and goes on"                         has "$T/review.out" "Round 3 left 1 blocking finding to fix, fewer than the 2 round 2 left."
+echo "this is not json" > "$STUB/codex.reply"; fixed 3
+BASELINE_REVIEW_ATTEMPTS=1 t "another round a reviewer cannot answer: exit 2" rc_is 2 review
+finding "still counts wrong" > "$STUB/codex.reply"
+t "is not the round before: round 4 is compared with round 3, and stops: exit 1" rc_is 1 review
+t "naming round 3"                      has "$T/review.out" "Round 4 without a pass left 1 blocking finding to fix, and round 3 left 1:"
+
+fresh; blocking 2 "still counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
+fixed 1; review
+printf '%s\n' "R2-codex-1: true only of an empty file" > "$T/disputes"
+jq -nc '{verdict: "FINDINGS", findings: [{file: "app.txt", line: 2, severity: "blocking", problem: "still counts wrong", fix: "count properly"}],
+  rulings: [{id: "R2-codex-1", ruling: "NOT_AN_ISSUE", reason: "because"}]}' > "$STUB/codex.reply"
+t "a round whose vote drops one of two findings, leaving one new: exit 1" rc_is 1 review --disputes "$T/disputes"
+t "counts only what is left to fix: fewer than round 2" has "$T/review.out" "Round 3 left 1 blocking finding to fix, fewer than the 2 round 2 left."
+
+fresh; blocking 2 "still counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
+fixed 1; review
+printf '%s\n' "R2-codex-1: does not block" > "$T/disputes"
+jq -nc '{verdict: "FINDINGS", findings: [{file: "app.txt", line: 2, severity: "blocking", problem: "still counts wrong", fix: "count properly"}],
+  rulings: [{id: "R2-codex-1", ruling: "NOTE", reason: "because"}]}' > "$STUB/codex.reply"
+t "a round whose vote keeps one of two findings as a note: exit 1" rc_is 1 review --disputes "$T/disputes"
+t "does not count the note: fewer than round 2" has "$T/review.out" "Round 3 left 1 blocking finding to fix, fewer than the 2 round 2 left."
+
+fresh; finding "still counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
+fixed 1; review
+echo "R2-codex-1: true only of an empty file" > "$T/disputes"; ruling R2-codex-1 ISSUE > "$STUB/codex.reply"
+t "a round 3 that upholds the one finding round 2 left: exit 1" rc_is 1 review --disputes "$T/disputes"
+t "stops the review"                    has "$T/review.out" "== the review stops here. Round 3 without a pass left 1 blocking finding to fix, and round 2 left 1:"
+t "and gives the ruling"                has "$T/review.out" "R2-codex-1  UPHELD  ("
+t "without asking for the fix"          not has "$T/review.out" "fix it"
+t "and the review stops: exit 4"        rc_is 4 review
+
+fresh; blocking 2 "still counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
+fixed 1; review; jq 'del(.left)' "$ROUNDS" > "$ROUNDS.tmp" && mv "$ROUNDS.tmp" "$ROUNDS"; fixed 2
+t "a review recorded before the comparison existed: round 3 as many as round 2: exit 1" rc_is 1 review
+t "is not stopped"                      not has "$T/review.out" "stops here"
+t "and gives the advice to simplify"    has "$T/review.out" "Stop patching: simplify or remove the part the findings keep landing on, then review again."
+t "naming where the findings landed"    has "$T/review.out" "   6  app.txt"
+fixed 3
+t "the next round is compared with round 3 only: as many, and it stops: exit 1" rc_is 1 review
+t "naming both"                         has "$T/review.out" "Round 4 without a pass left 2 blocking findings to fix, and round 3 left 2:"
+git config --global baseline.maxRounds 3
+fresh; blocking 2 "still counts wrong" > "$STUB/codex.reply"; review --task "$T/task"; fixed 1; review; fixed 2
+t "at the limit, a round as many as the one before: exit 1" rc_is 1 review
+t "the limit is what stops it"          has "$T/review.out" "At 3 rounds without a pass the review stops"
+t "and the stop says so: exit 4"        rc_is 4 review
+t "as the limit"                        has "$T/review.out" "This review has gone 3 rounds without a pass, and a review stops at 3."
+git config --global --unset baseline.maxRounds
+git -C "$PROJ" reset -q --hard "$STOPTIP"
 
 # The owner sets the number for the machine. Nothing in the project can.
 git -C "$PROJ" reset -q --hard "$STOPTIP"; git config --global baseline.maxRounds 2; git -C "$PROJ" config baseline.maxRounds 9
@@ -1501,7 +1614,10 @@ done
 t "the rules still say nothing ships with a blocking finding open" says "$SRC/rules/baseline.md" "Nothing ships with a blocking finding open or a note unanswered."
 t "so does the README"                  says "$SRC/README.md" "Nothing ships with a blocking finding open."
 t "and /peer-review"                    says "$SRC/skills/peer-review/SKILL.md" "Do not stop to ask the owner, and never ship with a blocking finding open."
-t "/peer-review documents the stop's exit code" says "$SRC/skills/peer-review/SKILL.md" "- **Exit 4, \`STOPPED\`**: the review went five rounds without a pass, and no reviewer was asked."
+t "/peer-review documents the stop's exit code" says "$SRC/skills/peer-review/SKILL.md" "- **Exit 4, \`STOPPED\`**: the review went five rounds without a pass, or from its third round one left no fewer blocking findings to fix than the round before it, and no reviewer was asked."
+t "and when the loop ends"              says "$SRC/skills/peer-review/SKILL.md" "The loop ends when every reviewer passes, or when the review stops (exit 4 below): at five rounds without a pass, or from the third round at one that leaves no fewer blocking findings to fix than the round before it."
+t "and that a failed round from the third is followed as it says" says "$SRC/skills/peer-review/SKILL.md" "From the third round without a pass, a failed round says how the review stands, and you follow what it says before any fix or dispute."
+t "and the rules say when a review stops" says "$SRC/rules/baseline.md" "The loop runs until every reviewer passes, or until the review stops: at five rounds without a pass, or from the third round at one that leaves no fewer blocking findings to fix than the round before it."
 t "and that the author acts on it without the owner" says "$SRC/skills/peer-review/SKILL.md" "Do what the output says, without the owner: put the comment file it names on the layer's issue (with no tracker, keep it with the plan file), then make the change smaller, split with \`/plan\` or with the part the findings keep landing on removed, and review what replaces it from step 2, with \`--restart\`."
 t "until the change that replaced it stops as well" says "$SRC/skills/peer-review/SKILL.md" "Only when the output says an earlier review of this branch stopped as well does it go to the owner, with the records it names."
 
@@ -2087,7 +2203,7 @@ t "a release that comes up is cut"      says "$IMPL_SKILL" 'A release `/next` of
 t "it ends at its bound"                says "$IMPL_SKILL" '- The bound is reached: `n` pieces after the request'"'"'s own issue, where it named one, or under `milestone`, that goal'"'"'s release published.'
 t "or when nothing is left"             says "$IMPL_SKILL" '- Nothing is left: `/next` says `nothing`, or every command it prints is passed over.'
 t "or when the same work comes back"    says "$IMPL_SKILL" '- The command it would take is the one the run has just carried out.'
-t "or when a piece stops for the owner" says "$IMPL_SKILL" '- A piece stops for the owner: a review stopped at its round limit and the smaller change that replaced it stopped as well, the day'"'"'s review tokens reached the machine'"'"'s cap, a reviewer'"'"'s quota is used up, a pull request waits for the owner (`Merge: manual`), a release step needs a person, or any other cause the rules send to the owner.'
+t "or when a piece stops for the owner" says "$IMPL_SKILL" '- A piece stops for the owner: a review stopped without a pass and the smaller change that replaced it stopped as well, the day'"'"'s review tokens reached the machine'"'"'s cap, a reviewer'"'"'s quota is used up, a pull request waits for the owner (`Merge: manual`), a release step needs a person, or any other cause the rules send to the owner.'
 t "and reports every piece with its cost" says "$IMPL_SKILL" 'Within a run, step 7'"'"'s report is given once, at the end, for every piece in order: its command, what came of it (merged and in which pull request, released, planned, passed over and why, or the stop and why), and what each review cost, from the last line of its review (`used by this review so far`).'
 t "a stopped piece is let go"           says "$IMPL_SKILL" 'When a run stops on a piece, it commits what the piece has and detaches that piece'"'"'s worktree from its branch (`git switch --detach`), so that no worktree holds it.'
 t "run again, it carries on from the tracker" says "$IMPL_SKILL" 'The same request, run again, then carries on from the tracker and the repository, not from what the earlier run took: an issue the request names that is already closed is done, `n` counts from the new request, and the stopped piece is taken up where it stands.'
