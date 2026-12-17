@@ -2,7 +2,9 @@
 
 Lessons that hold in every project. Each one is here because a mistake was actually made and
 caught. One line each, written as a rule, twenty at most. A line that starts with "Review:" is
-addressed to the reviewing agents.
+addressed to the reviewing agents. The list changes one line at a time: a line is added, changed
+or deleted, never merged with another, and at twenty the least specific line goes. A new line
+says when it applies and ends with where it came from, in brackets.
 
 - A tool's read-only or safe mode is proven by trying a write, not taken from its name or its help text.
 - Nothing is sent to an outside service unless the owner has put it under version control: never untracked files.

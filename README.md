@@ -290,7 +290,10 @@ anything outdated, deprecated or superseded.
   them, so the reviewers work from the same list Claude does.
 - **Shared with every project.** A lesson that holds everywhere is filed as an issue on this
   repository, lands in `rules/lessons.md`, and reaches every project with the next release.
-- **Kept short.** Twenty lines per list. A lesson is merged, or deleted once a check enforces it.
+- **Kept short and specific.** Twenty lines per list, changed one line at a time: a lesson is
+  added, changed or deleted, never merged with another, and a full list loses its least specific
+  line. A lesson is also deleted once a check enforces it, or once the code it was about is gone.
+  A new one says when it applies and where it came from.
 - **From the tools moving on.** Claude Code, Codex, Antigravity and Pi ship new versions most weeks.
   Once a day a scheduled workflow in this repository (`.github/workflows/watch.yml`) reads each
   one's newest stable release and lists the new ones in a single GitHub issue, "Agent CLI

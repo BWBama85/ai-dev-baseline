@@ -134,9 +134,10 @@ has come back `UPHELD` (below). For each blocking finding:
   commit that fixes it. Where a test, a lint rule, a type or an assertion can catch this class
   of mistake, add it. Where none can, and the same kind of mistake
   could happen in this project again, add one line under `### Lessons` in the project's baseline
-  block: the rule for the class of mistake, not the story of this one ("Escape user input in
-  every `$wpdb` query", not "the search form had an injection bug"). A one-off slip with no
-  general rule teaches nothing: write nothing.
+  block, written as "Keeping the lessons short" below says: the rule for the class of mistake,
+  not the story of this one ("In a `$wpdb` query, escape user input (#412)", not "the search
+  form had an injection bug"). A one-off slip with no general rule teaches nothing: write
+  nothing.
 - **You believe it is wrong, or outside the task.** Do not change the code. Add a line
   `ID: your reason` to a disputes file. In the next round every reviewer rules on it, including
   the one who did not raise it. You count as one vote for "not an issue". It is dropped only when
@@ -167,11 +168,18 @@ Keep going until `PASS` or the stop (exit 4). Do not stop to ask the owner, and 
 blocking finding open. From the third round without a pass, a failed round says how the review
 stands, and you follow what it says before any fix or dispute.
 
-**Keeping the lessons short enough to be read every time:**
+**Keeping the lessons short enough to be read every time, and specific enough to check a change
+against:**
 
-- Merge a new lesson into an existing one when they overlap.
+- Change a list one line at a time: add a line, change one, or delete one. Never rewrite or
+  reorder a list as a whole, and never merge two lessons into one: a rule made of two rules is
+  vaguer than either.
 - Delete a lesson once a check enforces it, or once the code it was about is gone.
-- Twenty lines at most. To add another, merge or drop the least useful.
+- Twenty lines at most. To add another, delete the least specific line: the one that names the
+  fewest concrete things, such as a command, a file or a call.
+- A new lesson says when it applies, first (after `Review:` where it has one), and names where it
+  came from, last, in brackets: the issue or pull request, or where the project has no tracker,
+  the commit that fixed the mistake. A lesson written before this rule stays as it is.
 - A lesson that would hold in any project goes to the baseline itself: open an issue on the
   baseline's repository titled `lesson: <the rule>`. It reaches every project with the next
   release.

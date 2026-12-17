@@ -70,7 +70,7 @@ part of adoption.
 
 ### Lessons
 
-<!-- One line per lesson, twenty at most. "Review:" lines are for the reviewers. -->
+<!-- One line per lesson, twenty at most, changed one line at a time and never merged; at twenty the least specific goes. A new line says when it applies and ends with where it came from, in brackets. "Review:" lines are for the reviewers. -->
 <!-- baseline:end -->
 ```
 
