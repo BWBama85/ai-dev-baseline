@@ -2350,14 +2350,14 @@ t "the report gives every outcome and the order to build in" says "$PLAN_SKILL" 
 # A Done-means line names what shows it, and the reviewers are given what the check printed (#781).
 t "the issue template asks each Done-means line for what shows it" has "$PLAN_SKILL" '- Each line names what to run, open or read, and what it shows when the layer is done.'
 t "and no longer for something a reviewer can check" not has "$PLAN_SKILL" '- Each line is something a reviewer can check.'
-t "each Done-means line names what to run, open or read, and what it shows" says "$PLAN_SKILL" 'Each line under `Done means` names what to run, open or read (a command, an address, a file) and what it shows when the layer is done:'
-t "with an example of each kind of line" says "$PLAN_SKILL" '"`./test.sh` passes, with a test that a search for an empty string returns no rows", not "the search handles empty input".'
+t "each Done-means line names what to run, open or read, and what it shows" says "$PLAN_SKILL" 'Each line under `Done means` names what to run, open or read (a command, an address, a file) and what it shows when the layer is done: "`./test.sh` passes, with a test that a search for an empty string returns no rows", not "the search handles empty input".'
 t "since a line left open is decided by its author" says "$PLAN_SKILL" 'A line that leaves the reader to decide what would show it is decided by whoever wrote the change.'
 t "a bug's issue names a test that fails before and passes after" says "$PLAN_SKILL" 'Where the project has tests, the issue for a bug has the line that a named test fails before the change and passes after it.'
 t "where nothing can be run, a line still names where to look" says "$PLAN_SKILL" 'Where nothing can be run, a line still names where to look: in a project without tests, what to open or read and what a person sees there; in a change to a live system, the read-only command or the address that shows the system'"'"'s state, and what it shows once the change is made.'
 t "lines added to an existing issue take the same form" says "$PLAN_SKILL" 'The lines it adds under `Done means` take the form step 3 gives them.'
 t "/implement adds the check and its last lines to the task file" says "$IMPL_SKILL" 'Before the first round, add to the layer'"'"'s task file, under a heading `Check`, the check you ran and the last lines of what it printed, about twenty, or what you verified by hand and what you saw.'
-t "so the reviewers see what it showed"  says "$IMPL_SKILL" 'The reviewers are given what the check showed, not only word that it passed. Later rounds do not send it again.'
+t "so the reviewers see what it showed"  says "$IMPL_SKILL" 'The reviewers are given what the check showed, not only word that it passed.'
+t "added once, and later rounds carry it as it was" says "$IMPL_SKILL" 'It is added once: later rounds carry it in the task as it was, and the check is not run again for them.'
 t "/peer-review adds them to the task file too" says "$SRC/skills/peer-review/SKILL.md" 'Add, under a heading `Check`, the project'"'"'s check you ran before this first round and the last lines of what it printed, about twenty, or what you verified by hand and what you saw: the reviewers are given what it showed, not only word that it passed.'
 
 fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"; stubs

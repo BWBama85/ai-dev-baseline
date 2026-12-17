@@ -145,8 +145,8 @@ hoping for green.
 
 Before the first round, add to the layer's task file, under a heading `Check`, the check you ran
 and the last lines of what it printed, about twenty, or what you verified by hand and what you
-saw. The reviewers are given what the check showed, not only word that it passed. Later rounds
-do not send it again.
+saw. The reviewers are given what the check showed, not only word that it passed. It is added
+once: later rounds carry it in the task as it was, and the check is not run again for them.
 
 The full check does not run between review rounds: a fix made during the review runs the tests
 of what it touched (`/peer-review` step 3). It gates the merge instead, on the commit that ships.
