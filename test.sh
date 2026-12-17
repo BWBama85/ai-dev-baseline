@@ -2988,6 +2988,59 @@ stubs
 ( cd "$STK" && PATH="$BIN:$SYS" "$BASELINE" ready ) > "$T/ready.out" 2>&1
 t "and is content when it is there"      not has "$T/ready.out" "gh extension install"
 
+# A layer keeps its pass across a rebase that leaves its own patch as it was: `low` on main, `high`
+# on low, in a project of their own.
+OWN="$T/own"
+project "$OWN"
+git -C "$OWN" config remote.origin.url https://github.com/example/project.git
+git -C "$OWN" switch -q -c low main
+printf 'x\ny\nz\n' > "$OWN/lib.txt"; printf 'A\nX\nB\n' > "$OWN/rep.txt"; git -C "$OWN" add -A; git -C "$OWN" commit -q -m low
+git -C "$OWN" switch -q -c high
+# Two lines replaced with one kept between them, and a file this layer alone marks as binary.
+printf 'x\ny-high\nz\n' > "$OWN/lib.txt"; printf 'C\nX\nD\n' > "$OWN/rep.txt"; echo tail >> "$OWN/app.txt"
+echo 'app.txt -diff' > "$OWN/.gitattributes"; git -C "$OWN" add -A; git -C "$OWN" commit -q -m high
+ostack()    { stubs; echo '{"trunk":"main","currentBranch":"high","branches":[{"name":"low","isMerged":false},{"name":"high","isMerged":false}]}' > "$STUB/gh.stack"; }
+oapproved() { ( cd "$OWN" && "$BASELINE" approved "$@" ) > "$T/approved.out" 2>&1; }
+ostack; ( cd "$OWN" && PATH="$BIN:$SYS" "$BASELINE" review --task "$T/task" ) > "$T/review.out" 2>&1
+t "a layer passes on the layer below"    oapproved high
+t "as exactly what passed"               has "$T/approved.out" "is exactly what the reviewers passed"
+git -C "$OWN" switch -q low
+printf 'a\nx\ny\nz\n' > "$OWN/lib.txt"; printf 'A\nB\n' > "$OWN/rep.txt"; echo other > "$OWN/other.txt"; git -C "$OWN" add -A; git -C "$OWN" commit -q -m "low, edited"
+t "once the layer below moves, the layer above is not yet on it: exit 1" rc_is 1 oapproved high
+t "and it says to bring it onto it"      has "$T/approved.out" "Bring high onto it (gh stack rebase --upstack)"
+git -C "$OWN" switch -q high
+# The line kept between the two replaced ones is gone below, so they are replaced in one hunk now,
+# which git renders as both removals before both additions.
+git -C "$OWN" rebase -q low > /dev/null 2>&1 ||
+  { printf 'C\nD\n' > "$OWN/rep.txt"; git -C "$OWN" add rep.txt; GIT_EDITOR=true git -C "$OWN" rebase --continue > /dev/null 2>&1; }
+t "the layer is on the layer below, its two replaced lines now side by side" sh -c 'git -C "$1" merge-base --is-ancestor low high && [ "$(cat "$1/rep.txt")" = "$(printf "C\nD")" ]' _ "$OWN"
+t "brought onto it with its own patch as it was, at other line numbers and in fewer hunks, it keeps its pass" oapproved high
+t "and it says it found the same patch on a layer below that moved" has "$T/approved.out" "adds to the layer below, low, which has moved since the pass, exactly the patch the reviewers passed for high"
+t "and names the new commit"             has "$T/approved.out" "$(git -C "$OWN" rev-parse high)"
+git -C "$OWN" switch -q low
+t "and so when asked from the layer below, which does not mark app.txt binary" oapproved high
+git -C "$OWN" switch -q high
+A_HIGH="$(git -C "$OWN" rev-parse --git-common-dir)/baseline-approved/$(printf high | git hash-object --stdin)"
+case "$A_HIGH" in /*) ;; *) A_HIGH="$OWN/$A_HIGH" ;; esac
+cp "$A_HIGH" "$T/own-record"; sed -n 1,4p "$T/own-record" > "$A_HIGH"
+t "a pass recorded without its own patch is not kept that way: exit 1" rc_is 1 oapproved high
+cp "$T/own-record" "$A_HIGH"
+KEEP=$(git -C "$OWN" rev-parse high)
+echo more >> "$OWN/app.txt"; git -C "$OWN" commit -q --amend -am "high, edited"
+t "a layer edited after the layer below moved loses it: exit 1" rc_is 1 oapproved high
+t "and it says its own patch changed"    has "$T/approved.out" "is no longer the patch the reviewers passed"
+git -C "$OWN" reset -q --hard "$KEEP"
+t "put back as it was, it has it again"  oapproved high
+git -C "$OWN" switch -q low
+printf 'a\nx\nY\nz\n' > "$OWN/lib.txt"; git -C "$OWN" commit -q -am "low, a line the layer above changes"
+git -C "$OWN" switch -q high
+git -C "$OWN" rebase -q low > /dev/null 2>&1
+printf 'a\nx\nY-high\nz\n' > "$OWN/lib.txt"; git -C "$OWN" add lib.txt
+GIT_EDITOR=true git -C "$OWN" rebase --continue > /dev/null 2>&1
+t "a conflict resolved in the rebase is a finished rebase" sh -c '[ "$(git -C "$1" log -1 --format=%s)" = high ] && git -C "$1" merge-base --is-ancestor low high' _ "$OWN"
+t "and a layer whose conflict was resolved loses its pass: exit 1" rc_is 1 oapproved high
+t "and it says so"                       has "$T/approved.out" "a conflict resolved, or an edit"
+
 # --- what comes next ----------------------------------------------------------------------------
 
 NX="$T/nextproj"

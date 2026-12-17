@@ -71,6 +71,9 @@
 #       passed, with every note on the branch's record given an outcome? --notes records outcomes
 #       at any time, a line each: "ID: fixed <commit>", "ID: filed <issue number>" or "ID: left
 #       <reason>", and prints the lines for the pull request's "Review notes".
+#       A layer of a stack whose layer below has moved since its pass is approved where it is on
+#       top of the layer below and removes and adds the same lines in the same files, each in the
+#       same order, wherever they now sit, as the patch that passed. It says which it found.
 #       Exit 0 yes · 1 no · 3 usage.
 #   baseline pr <number> [--again]
 #       Wait for the pull request's own reviewer (the `PR review:` line of the project's block) to
@@ -534,6 +537,32 @@ snapshot() {
   fi
   if [ "$tree" = "$(git rev-parse 'HEAD^{tree}')" ]; then git rev-parse HEAD
   else git commit-tree "$tree" -p HEAD -m "baseline review snapshot"; fi
+}
+
+# What commit $2 adds to $1, without where: one id for each file's header, the lines it removes in
+# their order and the lines it adds in theirs, with no context, hunk headers or blob ids. A layer of
+# a stack brought onto a layer below that moved has the same id as before when it removes and adds
+# the same lines, however git now groups them into hunks. Rendered by plumbing, which runs no
+# converter or external tool, binary files as their data, and from an empty worktree and index, so
+# that no .gitattributes of whatever is checked out applies: only the repository's info/attributes.
+own_patch() {
+  local d gd
+  gd=$(git rev-parse --absolute-git-dir) && d=$(mktemp -d "${TMPDIR:-/tmp}/baseline-own.XXXXXX") || return 1
+  if ( cd "$d" && GIT_DIR="$gd" GIT_INDEX_FILE="$d/index" GIT_ATTR_NOSYSTEM=1 git -c core.attributesFile=/dev/null --work-tree="$d" \
+         diff-tree -p -r -U0 --no-renames --no-ext-diff --no-textconv --no-color --binary "$1" "$2" ) > "$d/patch" &&
+     awk 'function out(  i) { for (i = 1; i <= nm; i++) print m[i]; for (i = 1; i <= np; i++) print p[i]; nm = np = 0 }
+          /^diff --git / { out(); h = 1 }
+          /^@@ / { h = 0; next }
+          h { if ($0 !~ /^index /) print; next }
+          /^-/ { m[++nm] = $0; w = "m"; next }
+          /^\+/ { p[++np] = $0; w = "p"; next }
+          /^\\/ { if (w == "m") m[++nm] = $0; else p[++np] = $0; next }
+          { print }
+          END { out() }' "$d/patch" > "$d/own" && git hash-object "$d/own"; then
+    rm -rf "$d"
+  else
+    rm -rf "$d"; return 1
+  fi
 }
 
 # The patch from commit $1 to commit $2, on stdout, without the text of the files nobody writes by
@@ -1466,9 +1495,11 @@ cmd_review() {
   # holds the commit that ships to it.
   # The pass goes on record for every worktree only once this review's own record is saved.
   # The pass names itself, so that only the record of this very pass can carry it on later.
-  git rev-parse "$snap^{tree}" > "$S/tree" && [ -s "$S/tree" ] &&
+  # The record ends with what the change adds to its base (own_patch), by which a layer keeps its
+  # pass when only the layer below has moved.
+  git rev-parse "$snap^{tree}" > "$S/tree" && [ -s "$S/tree" ] && own_patch "$base" "$snap" > "$S/own" && [ -s "$S/own" ] &&
     printf '%s-%s-%s\n' "$(date +%s)" "$$" "$RANDOM" > "$S/pass" && keep_review "$S.last" && mv "$S" "$S.last" &&
-    mkdir -p "$(dirname "$A")" && printf '%s\n%s\n%s\n%s\n' "$(cat "$S.last/tree")" "$base" "$parent" "$(cat "$S.last/pass")" > "$A" || {
+    mkdir -p "$(dirname "$A")" && printf '%s\n%s\n%s\n%s\n%s\n' "$(cat "$S.last/tree")" "$base" "$parent" "$(cat "$S.last/pass")" "$(cat "$S.last/own")" > "$A" || {
     printf '\n== result: FAIL. Every reviewer passed, but the result could not be saved in %s.\n   Free the space or fix the permissions, then run %s review again.\n' "$S" "$SELF"
     review_totals
     return 1
@@ -1498,7 +1529,7 @@ note_lines() {
 }
 
 cmd_approved() {
-  local top ref=HEAD S A head have branch dirty want="" base="" parent="" given="" o='[]' c full pending
+  local top ref=HEAD S A head have branch dirty want="" base="" parent="" given="" o='[]' c full pending below own found
   while [ $# -gt 0 ]; do
     case "$1" in
       --notes) [ $# -ge 2 ] || die "--notes needs a file"; given=$2; shift 2 ;;
@@ -1563,15 +1594,29 @@ cmd_approved() {
   fi
   [ -f "$A" ] && { read -r want && read -r base && read -r parent; } < "$A" || want=""
   if [ -z "$want" ]; then echo "NOT APPROVED: no review of $branch has passed. Run a review."; return 1; fi
-  if [ "$want" != "$have" ]; then
-    echo "NOT APPROVED: commit $head is not the content the reviewers passed for $branch (its tree is $have, they passed $want). Run a new review."; return 1
-  fi
-  # A pass is for this content on the base it was reviewed against.
-  if [ -n "$parent" ] && [ "$(git rev-parse --verify --quiet "refs/heads/$parent^{commit}")" != "$base" ]; then
-    echo "NOT APPROVED: the layer below, $parent, has changed since $branch passed. Bring $branch onto it and run a new review."; return 1
-  fi
-  if git rev-parse --verify --quiet "$base^{commit}" > /dev/null && ! git merge-base --is-ancestor "$base" "$head"; then
-    echo "NOT APPROVED: $branch is no longer on the base it was reviewed against ($base). Run a new review."; return 1
+  below=""
+  [ -z "$parent" ] || below=$(git rev-parse --verify --quiet "refs/heads/$parent^{commit}") || below=""
+  if [ -n "$parent" ] && [ "$below" != "$base" ]; then
+    # The layer below has moved since the pass. The layer keeps it where it is on top of the layer
+    # below as it is now and adds to it exactly the patch that passed (own_patch); a conflict
+    # resolved differently, or an edit, changes that patch.
+    if [ -z "$below" ] || ! git merge-base --is-ancestor "$below" "$head"; then
+      echo "NOT APPROVED: the layer below, $parent, has changed since $branch passed. Bring $branch onto it (gh stack rebase --upstack), then ask again."; return 1
+    fi
+    own=$(sed -n 5p "$A")
+    if [ -z "$own" ] || [ "$(own_patch "$below" "$head")" != "$own" ]; then
+      echo "NOT APPROVED: the layer below, $parent, has moved since $branch passed, and what $branch adds to it is no longer the patch the reviewers passed (a conflict resolved, or an edit). Run a new review."; return 1
+    fi
+    found="adds to the layer below, $parent, which has moved since the pass, exactly the patch the reviewers passed for $branch"
+  else
+    if [ "$want" != "$have" ]; then
+      echo "NOT APPROVED: commit $head is not the content the reviewers passed for $branch (its tree is $have, they passed $want). Run a new review."; return 1
+    fi
+    # A pass is for this content on the base it was reviewed against.
+    if git rev-parse --verify --quiet "$base^{commit}" > /dev/null && ! git merge-base --is-ancestor "$base" "$head"; then
+      echo "NOT APPROVED: $branch is no longer on the base it was reviewed against ($base). Run a new review."; return 1
+    fi
+    found="is exactly what the reviewers passed"
   fi
   # Every note on the branch's record needs an outcome before it ships.
   pending=""
@@ -1584,7 +1629,7 @@ cmd_approved() {
     git merge-base --is-ancestor "${c#*:}" "$head" 2>/dev/null ||
       { echo "NOT APPROVED: note ${c%%:*} on the record of $branch is fixed in ${c#*:}, which $branch no longer holds (a rebase rewrites commits). Record its outcome again with --notes, naming the commit that holds the fix now."; return 1; }
   done
-  echo "APPROVED: commit $head is exactly what the reviewers passed (tree $have)"
+  echo "APPROVED: commit $head $found (tree $have)"
   # Given with --notes, the lines were printed above.
   [ "$o" = '[]' ] || return 0
   [ ! -e "$A.notes" ] || { echo; note_lines "$A.notes"; }
