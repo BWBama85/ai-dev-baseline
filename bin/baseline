@@ -2049,7 +2049,7 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
    | [own_layers] as $all
    | [$all[] | select(has("split") | not)] as $subs
    | [$all[] | select(has("split")) | .split] as $splits
-   | {n: .number, title, created: .createdAt, ms: .milestone.title}
+   | {n: .number, title, created: .createdAt, ms: .milestone.title, later: any(.labels.nodes[]?; .name == "research: later")}
      + if (.subIssues.nodes | length) == 0 then
          {members: [.number], marked: marked, blockers: waits_on([.number]), status: progress, layers: null}
        else
@@ -2065,7 +2065,9 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
          | .status = (if any(.layers[]; .status != "not started") then "partly built" else "not started" end)
        end
    | .started = (.status != "not started")
-   | .key = [(if .started then 0 else 1 end), ((.ms as $m | $goals | index($m)) // ($goals | length)), .created, .n]]
+   # The label "research: later" puts new work after the rest of its goal; started work keeps its place.
+   | .later = (.later and (.started | not))
+   | .key = [(if .started then 0 else 1 end), ((.ms as $m | $goals | index($m)) // ($goals | length)), (if .later then 1 else 0 end), .created, .n]]
 | map(select((.close or .nothing) | not)) as $work
 # What waits on $u, directly or through other waiting work: $u takes the earliest place among them.
 | def behind($u; $seen): [$work[] | select(.n as $x | $seen | index($x) | not)
@@ -2089,6 +2091,10 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
    elif ($ready | length) > 0 then $ready[0]
    else {action: "nothing"} end) as $rec
 | def cmd: if .action == "adopt" then "/adopt" elif .action == "plan" then "/plan \((.unmarked // [])[0] // .n)" else "/implement \(.n)" end;
+  # Where that label set older work aside, "the oldest" says so.
+  def passed: . as $u | if .later then ", though research marked it later"
+    elif any($ready[]; .later and .own[0:2] == $u.own[0:2] and .created < $u.created) then " that research has not marked later"
+    else "" end;
   def why:
     if .action == "release" and $last == "" then "The current release goal, \($g), has no open issue, and nothing has been released yet."
     elif .action == "release" then "The current release goal, \($g), has no open issue, and \($ahead) commit(s) have merged since \($last)."
@@ -2099,8 +2105,8 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
     elif .for != null then "It holds up #\(.for), which would come first."
     elif .started and .layers != null then "Its stack is partly built, and started work comes before new work."
     elif .started then "It is started (\(.status)), and started work comes before new work."
-    elif (.ms as $m | $goals | index($m)) != null then "It is the oldest work ready in release goal \(.ms)."
-    else "It is the oldest work ready, and in no release goal." end;
+    elif (.ms as $m | $goals | index($m)) != null then "It is the oldest work ready in release goal \(.ms)\(passed)."
+    else "It is the oldest work ready\(passed), and in no release goal." end;
   ("next:      " + (if $rec.action == "release" then "/release \($g)" elif $rec.action == "nothing" then "nothing" else ($rec | cmd) end)),
   ("why:       " + ($rec | why)),
   ($rec.layers // [] | .[] | "layer:     #\(.n) \(.status)"),

@@ -3110,6 +3110,7 @@ nx() {
     def by($n): .blockedBy.nodes += [{number: $n, state: "OPEN", repository: {nameWithOwner: "example/nextproj"}}];
     def unmarked: .labels.nodes = [];
     def goal($g): .milestone = {title: $g};
+    def tagged($l): .labels.nodes += [{name: $l}];
     {data: {repository: {nameWithOwner: "example/nextproj", defaultBranchRef: {name: "main"},
       agents: {text: $agents}, claude: {text: "@AGENTS.md\n"},
       root: {entries: [{name: "AGENTS.md", mode: 33188}, {name: "CLAUDE.md", mode: 33188}]},
@@ -3134,6 +3135,33 @@ t "and the one that has it is ready after it" says_next "ready:     /implement 5
 nx '[i(5), (i(3) | .createdAt = "2026-01-05T00:00:00Z")]'
 nxt
 t "of two issues opened in the same second, the lower number comes first" says_next "next:      /implement 3"
+
+# The label research puts on an issue it judges worth building later.
+nx '[(i(3) | tagged("research: later")), i(5)]'
+nxt
+t "an issue research marked later is offered after the rest, though it is the older" says_next "next:      /implement 5"
+t "saying why"                          says_next "why:       It is the oldest work ready that research has not marked later, and in no release goal."
+t "and it is ready after it"            says_next "ready:     /implement 3  issue 3"
+nx '[(i(3) | goal("v1.1.0") | tagged("research: later")), (i(5) | goal("v1.1.0"))]' "v1.1.0"
+nxt
+t "and so within a release goal"        says_next "next:      /implement 5"
+nx '[(i(3) | goal("v1.1.0") | tagged("research: later")), (i(5) | goal("v1.2.0"))]' "v1.1.0 v1.2.0"
+nxt
+t "it does not move an issue to a later goal" says_next "next:      /implement 3"
+t "saying it was marked later"          says_next "why:       It is the oldest work ready in release goal v1.1.0, though research marked it later."
+nx '[i(1), (i(3) | tagged("research: later") | .closedByPullRequestsReferences.nodes = [{number: 30, state: "OPEN"}])]'
+nxt
+t "one marked later with an open pull request is started work, and first" says_next "next:      /implement 3"
+git -C "$NX" branch 23-later work
+nx '[i(1), (i(23) | tagged("research: later"))]'
+nxt
+t "and so is one with a branch"         says_next "next:      /implement 23"
+git -C "$NX" branch -q -D 23-later
+nx '[i(3), i(4), i(5)]'
+nxt; cp "$T/next.out" "$T/next.plain"
+nx '[(i(3) | tagged("research: now")), (i(4) | tagged("research: undecided")), (i(5) | tagged("research: set aside"))]'
+nxt
+t "research's other labels change nothing" cmp -s "$T/next.plain" "$T/next.out"
 
 nx '[(i(10) | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), i(11), i(12), i(14)]'
 nxt
@@ -3315,6 +3343,7 @@ NEXT_SKILL="$SRC/skills/next/SKILL.md"
 t "/next asks the one command"           says "$NEXT_SKILL" 'The answer comes from the tracker, read by one command, so that two sessions give the same one.'
 t "it says the order the command follows" says "$NEXT_SKILL" 'The order it follows: work that is started and unfinished comes first, then a release that is due, then `/adopt` where the setup on the default branch is older than what `/adopt` now writes, then the current release goal'"'"'s issues (the open milestone with the lowest version above the last release), later goals in version order, and issues in no goal, the oldest first within each.'
 t "an unmarked one is offered to plan"  says "$NEXT_SKILL" 'An issue without `/plan`'"'"'s mark is offered to plan, not to build, and so is a stack with a layer without it, as `/plan <that layer>`.'
+t "an issue research marked later comes after the rest" says "$NEXT_SKILL" 'An issue that is not started and carries the label `research: later` comes after the rest of its goal, or of the issues in no goal; no other label of research'"'"'s changes the order.'
 t "and blocked work waits"              says "$NEXT_SKILL" 'Work that waits on an open issue outside it is not offered until that issue is closed.'
 t "and a split layer is built through its own layers" says "$NEXT_SKILL" 'A layer that has sub-issues of its own, open or closed, was split: its own layers stand in its place, bottom first, with their marks, blocking links and progress.'
 t "and when a release is due"           says "$NEXT_SKILL" 'A release is due where the project'"'"'s `Release` line is not `none`, the current goal has no open issue, changes have merged since the last release, and no started stack still has a layer to merge.'
