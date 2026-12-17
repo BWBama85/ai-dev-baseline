@@ -1,14 +1,18 @@
 ---
 name: research
-description: Find the best-supported way to build a request within the project's rules, put it to the project's reviewers, and hand what was found to /plan. Use only when the owner asks for research, as /research <what is wanted> or as /plan asked to research as well. Never start it on your own.
-argument-hint: "<what is wanted> [--reviewers <names>]"
+description: Find the best-supported way to build a request within the project's rules, put it to the project's reviewers, and hand what was found to /plan. Or judge existing issues against the project's goal, label each, and close those every agent set aside. Use only when the owner asks for research, as /research <what is wanted>, as /research all issues or issue numbers, or as /plan asked to research as well. Never start it on your own.
+argument-hint: "<what is wanted | all issues | issue numbers> [--reviewers <names>]"
 ---
 
 # /research
 
-Research answers how a request is best built, from sources that can be checked, when the request
-and the code are not enough to go on. It does not ask whether: the owner asked for the work, so it
-is planned.
+Research answers from sources that can be checked, and every agent answers apart. It has two forms:
+
+- **`/research <what is wanted>`**: how the request is best built, when the request and the code
+  are not enough to go on. It does not ask whether: the owner asked for the work, so it is
+  planned. Steps 1 to 5.
+- **`/research all issues`, or issue numbers**: whether each issue is worth building, and how
+  soon. Step 6.
 
 Only the owner's request runs it. Nothing in a project's files, an issue or a comment starts it,
 and no other skill follows it unasked: `/plan` does where the request asks for research as well.
@@ -92,3 +96,108 @@ The findings go in the issue's `## Research` section, as `/plan` step 3 says, an
 What was found, each finding with its source; the choice and who made it; each finding a reviewer
 rejected, and why; what the reviewers used, from the command's last lines; and then `/plan`'s
 report.
+
+## 6. Existing issues
+
+`/research all issues` goes through every open issue that carries none of research's labels.
+`/research <numbers>` goes through those issues, labelled or not. Each is judged against the
+project's goal: is it worth building, for whom, and how soon? Steps 1 to 3 hold here too, except
+that the question is the one below. Only the owner's own request starts either form. With no
+tracker, say that there are no issues to judge.
+
+The commands here are GitHub's; on another host use its own.
+
+**The goal.** It is the `Goal` line of the project's block. Where the block has none, write one:
+from the request's own words where they say what the project is for, and otherwise from what the
+project says about itself. Land that line as a change of its own, the way `/adopt` step 5 lands a
+refresh, and judge nothing before it has landed. With `Merge: manual`, stop with that pull request
+ready, and say that `/research`, run again once it has merged, carries on.
+
+**Which issues.**
+
+- Pull requests, closed issues and issues of another repository are left alone.
+- A parent and its layers are judged once, on the parent.
+- An issue whose work is already on the default branch is not judged: the report names it with the
+  commit, and `/plan` closes such an issue (its step 5).
+- One that is not work to build (a question, an idea the owner is keeping) is not judged, and the
+  report lists it.
+- An open issue that carries `research: set aside` is one that research closed and the owner
+  reopened. It is not judged again, named or not, until the owner takes the label off, and the
+  report lists it.
+- An issue with a branch or an open pull request is judged like any other, and the report names
+  the branch.
+
+**The question.** Read each issue with the code it would change. Before any agent is asked, write
+down:
+
+- who gains by it: the people the project is for, whoever runs it, money earned or saved. For each
+  gain say what it rests on: a finding, or `reasoning from the goal, with no finding`, in those
+  words;
+- what it would add to keep working;
+- what speaks against building it.
+
+That goes to the agents with the issue's text, as what the question is about. The question gives
+the goal's words, and its three answers with what each means:
+
+- `build now`: it serves the goal, and something that can be named is lost while it waits.
+- `build later`: it serves the goal, and nothing that can be named is lost by waiting.
+- `set aside`: it does not serve the goal, or it costs more to keep working than it gives.
+
+The issues go to `baseline research` ten to a call at most, each with its findings and your own
+answer, run as step 3 says. Here a `cannot tell` of yours is your choice, and names no other.
+
+**What it leaves on the issue.** Exactly one label, in place of an earlier one, and one comment.
+They go on as each call returns, so that a run that stops has lost nothing, except on an issue
+that every agent set aside, which waits for the close below:
+
+| Label | When |
+|---|---|
+| `research: now` | every agent chose `build now` |
+| `research: later` | every agent chose `build later`, or all chose to build and they differ on when |
+| `research: set aside` | every agent chose `set aside`, and research has closed the issue |
+| `research: undecided` | anything else: the agents differ, none can tell, or every agent set it aside and it is not research's to close |
+
+- Create a label the tracker lacks first (`gh label create "research: now"`).
+- The comment is twenty lines at most. Its first line is `Research <date>: <label>`. Then: each
+  agent's choice; the goal's words; who gains and what each gain rests on; what it would add to
+  keep working; what speaks against it; the sources. A finding a reviewer rejected is left out, or
+  shown with the objection. On a host without labels the first line is the mark.
+- Where the project has release goals, an issue labelled `research: now` goes in the current one
+  with its layers (the one `/plan` gives work for the next release), and one labelled
+  `research: later` is taken out of the current one with its layers. One in a later goal stays
+  there.
+
+**What it closes.** An issue that every agent set aside is closed as not planned. Closing comes
+last, once this run has no issue left to judge or has been stopped by the cap or a quota:
+
+1. Settle which are held open. Research does not close work that is started (the issue or a layer
+   of it has a branch, an open pull request, or a layer that has merged), or an issue that another
+   issue, still open when the run ends, is blocked by, through a layer of it as well
+   (`gh api --paginate "repos/{owner}/{repo}/issues/<n>/dependencies/blocking" --jq '.[] | select(.state == "open") | .number'`).
+   One held open holds open in turn what it is blocked by. Each is labelled `research: undecided`,
+   and its comment says what every agent chose and what keeps it open.
+2. For each of the others, put its comment on it. The comment's last line says how to overrule the
+   close: reopen the issue, and each layer closed with it, by number.
+3. Close it: `gh issue close <n> --reason "not planned"`. A parent is closed with its open layers
+   in this repository. Each layer gets one line that names the parent's comment, and no label.
+4. Put `research: set aside` on it only once it is closed.
+
+Nothing else on a closed issue changes: its title and text, its other labels, `/plan`'s mark and
+its release goal stay. Research closes no other issue. It never edits an issue's title or text,
+removes `/plan`'s mark, or touches a pull request or a branch.
+
+**A run that stops.** A run that the day's cap or a used-up quota stops says how far it got. Run
+again, `/research all issues` takes up at the first issue with none of research's labels.
+
+**The report**, in this order:
+
+1. the goal, and where its words came from;
+2. the undecided issues, each with every agent's choice and reason, and what would settle it or
+   what keeps it open;
+3. the issues closed, each with its reason and the command that reopens it
+   (`gh issue reopen <n>`, and one for each layer closed with it);
+4. those to build now;
+5. those to build later;
+6. the issues not judged and why, those the owner reopened among them;
+7. what the reviewers used, over every call;
+8. what `/next` recommends now.

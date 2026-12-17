@@ -93,7 +93,7 @@ A split is a result and not a failure: it comes with each side's choice and reas
 | Rules | `~/.claude/rules/baseline.md` | The page Claude follows in every project |
 | Shared lessons | `~/.claude/rules/baseline-lessons.md` | Lessons that hold in every project |
 | `/plan` | `~/.claude/skills/plan` | Splits a request into issues, one per reviewable layer, and sizes existing ones |
-| `/research` | `~/.claude/skills/research` | Finds the best-supported way to build a request, and hands it to `/plan` |
+| `/research` | `~/.claude/skills/research` | Finds the best-supported way to build a request, and judges existing issues against the project's goal |
 | `/implement` | `~/.claude/skills/implement` | An issue, or a stack of them, from request to merged change |
 | `/peer-review` | `~/.claude/skills/peer-review` | The review loop and the learning step, usable alone |
 | `/adopt` | `~/.claude/skills/adopt` | Sets a project up |
@@ -303,6 +303,25 @@ planned on Claude's choice, and the issue says what each of the others chose and
 Research answers how to build what you asked for, not whether to: where the evidence says a
 request should not be built, the report and the issue say so, and it is planned all the same. Only
 your request starts it.
+
+**Existing issues.** `/research all issues`, or `/research` with issue numbers, asks of each one
+whether it is worth building, for whom and how soon, judged against the `Goal` line of the
+project's block. Claude and every reviewer each choose to build it now, to build it later or to
+set it aside, none seeing another's choice, and each issue judged gets a comment with the reasons
+and the sources, and one label:
+
+| Label | Meaning |
+|---|---|
+| `research: now` | Every agent would build it now. It goes in the current release goal, where the project has release goals. |
+| `research: later` | Every agent would build it, and not all of them now. `/next` offers it after the rest of its release goal. |
+| `research: set aside` | Every agent set it aside, and research closed it. |
+| `research: undecided` | The agents differ or cannot tell, or the issue is not research's to close. It is yours to decide, and the report puts it first. |
+
+Research closes an issue that every agent set aside, as not planned, unless work on it has started
+or an open issue waits on it. Expect some of these to be wrong: the report lists each with its
+reason and the command that reopens it. Reopening the issue overrules the close: nothing else on
+it was changed, and research leaves it alone until you take the label off. Any other label you
+overrule by changing it.
 
 ## Releases
 
