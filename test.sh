@@ -2252,7 +2252,7 @@ t "and says why"                        says "$PR_SKILL" 'Every check is code th
 t "/peer-review no longer adds a lint rule the first time" not says "$PR_SKILL" 'Where a test, a lint rule, a type or an assertion can catch this class of mistake, add it.'
 t "the rules agree"                     says "$SRC/rules/baseline.md" 'Record it the way `/peer-review` describes: the first time, a test of the behaviour that was wrong, or, where the same kind of mistake could happen again, a one-line lesson.'
 t "and say a check of the class waits"  says "$SRC/rules/baseline.md" 'A lint rule or any other check of a whole class of mistake waits until that class comes up a second time.'
-t "the README points to step 3"         says "$SRC/README.md" 'Claude makes each mistake it fixes hard to repeat, with a test or a line under `Lessons` in the project'"'"'s block, as `/peer-review` step 3 says.'
+t "the README points to step 3"         says "$SRC/README.md" 'Claude makes a mistake it fixes hard to repeat as `/peer-review` step 3 says, with a test, a check or a line under `Lessons` in the project'"'"'s block, and writes nothing for a one-off slip.'
 t "and says the check waits, and why"   says "$SRC/README.md" 'A lint rule or any other check of a whole class of mistake waits until that class comes up in the project a second time, since every check is code to test and keep up.'
 t "and how one is written then"         says "$SRC/README.md" 'Then a rule the project'"'"'s linter already has is turned on before one is written, and a rule written by hand says what to do instead.'
 t "the README no longer adds a check the first time" not says "$SRC/README.md" 'Claude adds a check when a check can catch that class of mistake'

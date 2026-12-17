@@ -283,12 +283,12 @@ anything outdated, deprecated or superseded.
 
 ## Learning
 
-- **From Claude's mistakes.** Claude makes each mistake it fixes hard to repeat, with a test or a
-  line under `Lessons` in the project's block, as `/peer-review` step 3 says. A lint rule or any
-  other check of a whole class of mistake waits until that class comes up in the project a
-  second time, since every check is code to test and keep up. Then a rule the
-  project's linter already has is turned on before one is written, and a rule written by hand
-  says what to do instead.
+- **From Claude's mistakes.** Claude makes a mistake it fixes hard to repeat as `/peer-review`
+  step 3 says, with a test, a check or a line under `Lessons` in the project's block, and writes
+  nothing for a one-off slip. A lint rule or any other check of a whole class of mistake waits
+  until that class comes up in the project a second time, since every check is code to test and
+  keep up. Then a rule the project's linter already has is turned on before one is written, and
+  a rule written by hand says what to do instead.
 - **From the reviewers' mistakes.** A finding the majority dropped was a reviewer's error. When
   the same kind comes back, it becomes a lesson that starts with `Review:`.
 - **Shared with every agent.** The lessons sit in `AGENTS.md`, and every review prompt includes
