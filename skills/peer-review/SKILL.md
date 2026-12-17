@@ -240,14 +240,15 @@ stays on the branch. Where it names a note with no outcome, or one fixed in a co
 no longer holds (a rebase rewrites them), or refuses the notes file, correct the file and run it
 again: the pass still holds. Any other answer means the
 content changed after the pass, by a lesson line, a single edit or a staged leftover. Commit it
-and run step 2's call again without `--task`. Where the first round had `--base`, start a new
-review instead, with `--restart`, `--task`, `--base` as it fits now (the base id that `PASS`
-printed where the first round named `HEAD`), and `--reviewers` again where the review named
-them. Otherwise, where the base comes out as the one the review passed on, the review that passed carries on as its next round, and
-the reviewers are sent only what changed since the tree that passed. Where the base has moved
-(the default branch was brought in, or the layer below changed), the command says the first
-round needs `--task`: that is a new review, so pass `--task` again, and `--reviewers` again where
-the review named them. Nothing is pushed or merged before `approved` exits 0, and what is
+and run step 2's call again without `--task`, and without `--base` even where the first round
+had it. Where the base still holds, the review that passed carries on as its next round, and the
+reviewers are sent only what changed since the tree that passed. A base the command works out
+holds where it comes out the same. A base the first round was given, off a stack, holds while the
+branch contains it and the default branch has not been brought in since. Where the base has moved
+(the default branch was brought in, the layer below changed, or the base given is no longer in
+the branch), the command says the first round needs `--task`: that is a new review, so pass
+`--task` again, `--base` as it fits now where the first round had it, and `--reviewers` again
+where the review named them. Nothing is pushed or merged before `approved` exits 0, and what is
 merged is the commit it named.
 
 ## 5. Report

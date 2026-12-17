@@ -614,10 +614,15 @@ echo other-pass > "$PROJ/.git/baseline-review.last/pass"; stubs
 t "a closed review that is not the record of the pass on file is not carried on: exit 3" rc_is 3 review
 t "and a task is asked for"             has "$T/review.out" "the first round needs --task"
 review --task "$T/task" --base main; echo base-edit >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "an edit after a pass"; stubs
-t "a pass whose first round was given --base is not carried on: exit 3" rc_is 3 review --base main
-t "nor without it: exit 3"              rc_is 3 review
+t "a pass whose first round was given --base is not carried on by a review given it again: exit 3" rc_is 3 review --base main
 t "which asks for a task"               has "$T/review.out" "the first round needs --task"
-t "/peer-review starts such a review over" grep -qF 'review instead, with `--restart`, `--task`' "$SRC/skills/peer-review/SKILL.md"
+stubs
+t "but is carried on by a review given no --base: exit 0" review
+t "as its next round"                   has "$T/review.out" "PASS (round 2, every reviewer)"
+t "on the edit's own difference"        sh -c 'sed -n "/BEGIN DELTA/,/END DELTA/p" "$1" | grep -qxF "+base-edit"' _ "$STUB/codex.prompt"
+t "against the base it was given"       has "$T/review.out" "base: $(git -C "$PROJ" rev-parse main)"
+t "/peer-review says to drop --base after a pass" says "$SRC/skills/peer-review/SKILL.md" "Commit it and run step 2's call again without \`--task\`, and without \`--base\` even where the first round had it."
+t "and when a base the first round was given holds" says "$SRC/skills/peer-review/SKILL.md" "A base the first round was given, off a stack, holds while the branch contains it and the default branch has not been brought in since."
 review --task "$T/task"; echo head-edit >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "an edit after that pass"; stubs
 t "nor is a pass carried on for a review given --base: exit 3" rc_is 3 review --base HEAD
 review --task "$T/task"; git -C "$PROJ" rm -q -r -f .; git -C "$PROJ" checkout main -- .
@@ -654,9 +659,39 @@ t "at round 1"                          has "$T/review.out" "PASS (round 1, ever
 git -C "$PROJ" switch -q -c from-main main; echo head-based >> "$PROJ/app.txt"; stubs
 t "uncommitted work on a branch fresh from main passes against --base HEAD" review --task "$T/task" --base HEAD
 git -C "$PROJ" commit -q -am "what was reviewed"; echo "- one more" >> "$PROJ/AGENTS.md"; git -C "$PROJ" commit -q -am "a lesson"; stubs
-t "a bare review after it is not carried on, though the base it works out is that commit: exit 3" rc_is 3 review
-t "and asks for a task"                 has "$T/review.out" "the first round needs --task"
-git -C "$PROJ" switch -q work; git -C "$PROJ" branch -q -D from-main
+t "a lesson line after it is carried on by a review given no --base: exit 0" review
+t "in one round"                        test "$(cat "$STUB/codex.n")" = 1
+t "as its next round"                   has "$T/review.out" "PASS (round 2, every reviewer)"
+t "on the lesson's own difference"      sh -c 'sed -n "/BEGIN DELTA/,/END DELTA/p" "$1" | grep -qxF "+- one more"' _ "$STUB/codex.prompt"
+t "and the new tree is approved"        approved
+git -C "$PROJ" switch -q -c head-based "from-main"; echo head-only >> "$PROJ/app.txt"; stubs
+t "uncommitted work on a branch beyond main passes against --base HEAD" review --task "$T/task" --base HEAD
+head0=$(git -C "$PROJ" rev-parse HEAD)
+git -C "$PROJ" commit -q -am "what was reviewed"; echo "- a second" >> "$PROJ/AGENTS.md"; git -C "$PROJ" commit -q -am "a lesson"; stubs
+t "a lesson line after it is carried on: exit 0" review
+t "against the commit HEAD named"       has "$T/review.out" "base: $head0"
+t "in one round on its own difference"  sh -c 'test "$(cat "$2")" = 1 && sed -n "/BEGIN DELTA/,/END DELTA/p" "$1" | grep -qxF "+- a second" && ! grep -qF "BEGIN PATCH" "$1"' _ "$STUB/codex.prompt" "$STUB/codex.n"
+git -C "$PROJ" switch -q main; echo main-again > "$PROJ/main2.txt"; git -C "$PROJ" add main2.txt; git -C "$PROJ" commit -q -m "main moves on again"
+git -C "$PROJ" switch -q head-based; git -C "$PROJ" merge -q --no-edit main; stubs
+t "after the default branch is brought in, a pass against --base HEAD is not carried on: exit 3" rc_is 3 review
+t "it asks for a task"                  has "$T/review.out" "the first round needs --task"
+t "and asks nobody"                     not test -e "$STUB/codex.prompt"
+t "which then starts at round 1"        review --task "$T/task"
+t "from round 1"                        has "$T/review.out" "PASS (round 1, every reviewer)"
+git -C "$PROJ" switch -q -c behind "from-main"; echo behind-work >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "work"; stubs
+t "a review against a base given as a commit id passes" review --task "$T/task" --base "$(git -C "$PROJ" rev-parse HEAD~1)"
+git -C "$PROJ" reset -q --hard HEAD~2; echo other-work >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "other work"; stubs
+t "once the branch no longer holds that base, the pass is not carried on: exit 3" rc_is 3 review
+t "and it says the first round needs a task" has "$T/review.out" "the first round needs --task"
+git -C "$PROJ" switch -q -c old-record "from-main"; echo old-record >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "work"; stubs
+review --task "$T/task"; OLDA="$PROJ/.git/baseline-approved/$(printf old-record | git hash-object --stdin)"
+head -n 3 "$OLDA" > "$T/old-record" && cat "$T/old-record" > "$OLDA"; rm -f "$PROJ/.git/baseline-review.last/pass" "$PROJ/.git/baseline-review.last/base-arg"
+echo "- after an old pass" >> "$PROJ/AGENTS.md"; git -C "$PROJ" commit -q -am "a lesson"; stubs
+t "a pass recorded before #707, with three lines and no pass id, is not carried on: exit 3" rc_is 3 review
+t "it asks for a task, so that the change is reviewed in full once" has "$T/review.out" "the first round needs --task"
+t "which it then is"                    review --task "$T/task"
+t "in round 1, with the whole change"   sh -c 'grep -qF "PASS (round 1, every reviewer)" "$1" && grep -qF "BEGIN PATCH" "$2"' _ "$T/review.out" "$STUB/codex.prompt"
+git -C "$PROJ" switch -q work; git -C "$PROJ" branch -q -D from-main head-based behind old-record
 git -C "$PROJ" switch -q work; git -C "$PROJ" reset -q --hard "$w0"; git -C "$PROJ" branch -f main "$m0"
 t "/peer-review says a change after a pass is reviewed without --task" grep -qF 'run step 2'"'"'s call again without `--task`' "$SRC/skills/peer-review/SKILL.md"
 t "and no longer says to start a new review after every change" not grep -qF -- 'start a **new** review from step 2' "$SRC/skills/peer-review/SKILL.md"
