@@ -2994,22 +2994,31 @@ OWN="$T/own"
 project "$OWN"
 git -C "$OWN" config remote.origin.url https://github.com/example/project.git
 git -C "$OWN" switch -q -c low main
-printf 'x\ny\nz\n' > "$OWN/lib.txt"; git -C "$OWN" add lib.txt; git -C "$OWN" commit -q -m low
+printf 'x\ny\nz\n' > "$OWN/lib.txt"; printf 'A\nX\nB\n' > "$OWN/del.txt"; git -C "$OWN" add -A; git -C "$OWN" commit -q -m low
 git -C "$OWN" switch -q -c high
-printf 'x\ny-high\nz\n' > "$OWN/lib.txt"; echo tail >> "$OWN/app.txt"; git -C "$OWN" commit -q -am high
+# Two lines removed with one kept between them, and a file this layer alone marks as binary.
+printf 'x\ny-high\nz\n' > "$OWN/lib.txt"; echo X > "$OWN/del.txt"; echo tail >> "$OWN/app.txt"
+echo 'app.txt -diff' > "$OWN/.gitattributes"; git -C "$OWN" add -A; git -C "$OWN" commit -q -m high
 ostack()    { stubs; echo '{"trunk":"main","currentBranch":"high","branches":[{"name":"low","isMerged":false},{"name":"high","isMerged":false}]}' > "$STUB/gh.stack"; }
 oapproved() { ( cd "$OWN" && "$BASELINE" approved "$@" ) > "$T/approved.out" 2>&1; }
 ostack; ( cd "$OWN" && PATH="$BIN:$SYS" "$BASELINE" review --task "$T/task" ) > "$T/review.out" 2>&1
 t "a layer passes on the layer below"    oapproved high
 t "as exactly what passed"               has "$T/approved.out" "is exactly what the reviewers passed"
 git -C "$OWN" switch -q low
-printf 'a\nx\ny\nz\n' > "$OWN/lib.txt"; echo other > "$OWN/other.txt"; git -C "$OWN" add -A; git -C "$OWN" commit -q -m "low, edited"
+printf 'a\nx\ny\nz\n' > "$OWN/lib.txt"; printf 'A\nB\n' > "$OWN/del.txt"; echo other > "$OWN/other.txt"; git -C "$OWN" add -A; git -C "$OWN" commit -q -m "low, edited"
 t "once the layer below moves, the layer above is not yet on it: exit 1" rc_is 1 oapproved high
 t "and it says to bring it onto it"      has "$T/approved.out" "Bring high onto it (gh stack rebase --upstack)"
-git -C "$OWN" switch -q high; git -C "$OWN" rebase -q low
-t "brought onto it with its own patch as it was, at other line numbers, it keeps its pass" oapproved high
+git -C "$OWN" switch -q high
+# The line kept between the two removed ones is gone below, so they are removed in one hunk now.
+git -C "$OWN" rebase -q low > /dev/null 2>&1 ||
+  { : > "$OWN/del.txt"; git -C "$OWN" add del.txt; GIT_EDITOR=true git -C "$OWN" rebase --continue > /dev/null 2>&1; }
+t "the layer is on the layer below, its two removed lines now side by side" sh -c 'git -C "$1" merge-base --is-ancestor low high && [ ! -s "$1/del.txt" ]' _ "$OWN"
+t "brought onto it with its own patch as it was, at other line numbers and in fewer hunks, it keeps its pass" oapproved high
 t "and it says it found the same patch on a layer below that moved" has "$T/approved.out" "adds to the layer below, low, which has moved since the pass, exactly the patch the reviewers passed for high"
 t "and names the new commit"             has "$T/approved.out" "$(git -C "$OWN" rev-parse high)"
+git -C "$OWN" switch -q low
+t "and so when asked from the layer below, which does not mark app.txt binary" oapproved high
+git -C "$OWN" switch -q high
 A_HIGH="$(git -C "$OWN" rev-parse --git-common-dir)/baseline-approved/$(printf high | git hash-object --stdin)"
 case "$A_HIGH" in /*) ;; *) A_HIGH="$OWN/$A_HIGH" ;; esac
 cp "$A_HIGH" "$T/own-record"; sed -n 1,4p "$T/own-record" > "$A_HIGH"

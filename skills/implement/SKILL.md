@@ -184,10 +184,11 @@ later layer showed was missing): check that layer out with `gh stack checkout <b
 change, check it, commit it and take it through this step. Then `gh stack rebase --upstack`
 carries the layers above onto it, locally. A layer above keeps its pass where what it adds to
 the layer below, its own patch, is still the patch that passed: `baseline approved <branch>`
-exits 0 and says so. Only a layer whose own patch changed (a conflict resolved, or an edit)
-answers no, and only those go through this step again, bottom first. Push nothing in between:
-`gh stack submit` pushes every layer at once, so it waits until `baseline approved <branch>`
-exits 0 for every layer again.
+exits 0 and says so. Where it answers no only for a note whose fix the rebase rewrote, record
+that outcome again with `--notes`, as above. A layer whose own patch changed (a conflict
+resolved, or an edit) answers no, and only those go through this step again, bottom first.
+Push nothing in between: `gh stack submit` pushes every layer at once, so it waits until
+`baseline approved <branch>` exits 0 for every layer again.
 
 ## 6. Ship
 
@@ -264,12 +265,14 @@ exits 0 for every layer again.
     own commit, bottom first. It is meant to land whole, and you never merge part of a stack on
     purpose. If it stops part-way all the same, ask the host which pull requests merged, close
     their issues, bring the rest onto the default branch locally with `gh stack rebase`, take
-    each layer that `baseline approved <branch>` no longer passes through step 5 again, and only
-    then push with `gh stack submit`. Where the default branch
+    each layer that `baseline approved <branch>` no longer passes, once a note's rewritten fix is
+    recorded again as step 5 says, through step 5 again, and only then push with
+    `gh stack submit`. Where the default branch
     merges through a queue and the direct merge is refused, leave the stack ready and say so. If
     the default branch has moved and GitHub asks for a rebase, `gh stack rebase` brings the stack
-    up to date locally; each layer that `baseline approved <branch>` no longer passes is reviewed
-    again before `gh stack submit` pushes anything: the lowest layer, whose base moved, and of
+    up to date locally; each layer that `baseline approved <branch>` no longer passes, once a
+    note's rewritten fix is recorded again, is reviewed again before `gh stack submit` pushes
+    anything: the lowest layer, whose base moved, and of
     the layers above it only those whose own patch changed.
   - Afterwards ask the host whether each pull request is merged, and report it as merged only
     when the host says so. Then, for each pull request the host reports as merged and whose

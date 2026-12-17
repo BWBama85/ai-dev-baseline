@@ -73,7 +73,7 @@
 #       <reason>", and prints the lines for the pull request's "Review notes".
 #       A layer of a stack whose layer below has moved since its pass is approved where it is on
 #       top of the layer below and adds to it the same lines, added and removed in the same files
-#       and hunks, wherever they now sit, as the patch that passed. It says which it found.
+#       in the same order, wherever they now sit, as the patch that passed. It says which it found.
 #       Exit 0 yes · 1 no · 3 usage.
 #   baseline pr <number> [--again]
 #       Wait for the pull request's own reviewer (the `PR review:` line of the project's block) to
@@ -540,14 +540,16 @@ snapshot() {
 }
 
 # What commit $2 adds to $1, without where: one id for the lines it adds and removes in each file,
-# hunk by hunk, with no context, no line numbers and no blob ids. A layer of a stack brought onto a
+# in order, with no context, no hunk headers and no blob ids. A layer of a stack brought onto a
 # layer below that moved has the same id as before when it adds and removes the same lines.
-# Rendered by plumbing, which runs no converter or external tool, and binary files as their data.
+# Rendered by plumbing, which runs no converter or external tool, binary files as their data, and
+# with no attributes but the repository's own info/attributes: none from whatever is checked out.
 own_patch() {
   local f
   f=$(mktemp "${TMPDIR:-/tmp}/baseline-own.XXXXXX") || return 1
-  if git diff-tree -p -r -U0 --no-renames --no-ext-diff --no-textconv --no-color --binary "$1" "$2" > "$f" &&
-     sed -e 's/^@@ .*/@@/' -e '/^index /d' "$f" > "$f.n" && git hash-object "$f.n"; then
+  if git -c attr.tree="$(git hash-object -t tree /dev/null)" -c core.attributesFile=/dev/null \
+       diff-tree -p -r -U0 --no-renames --no-ext-diff --no-textconv --no-color --binary "$1" "$2" > "$f" &&
+     sed -e '/^@@ /d' -e '/^index /d' "$f" > "$f.n" && git hash-object "$f.n"; then
     rm -f "$f" "$f.n"
   else
     rm -f "$f" "$f.n"; return 1
