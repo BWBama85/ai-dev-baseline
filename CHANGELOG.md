@@ -26,8 +26,9 @@ each project's CI does the same.
 - **A daily cap on review tokens.** Once the machine's reviews have used 2,000,000 tokens in a
   local day, a round asks no reviewer and the matter goes to the owner. It lifts at midnight. The
   owner can set another cap with `git config --global baseline.dailyTokens <n>`, or for one day
-  with `baseline.<date>.dailyTokens`. A reviewer whose CLI says its quota is used up is no longer
-  asked three times: the round fails at once, and that goes to the owner with what the CLI said.
+  with `baseline.<date>.dailyTokens`. Where Codex's or Gemini's CLI says its quota is used up,
+  that reviewer is no longer asked three times: the round fails at once, and that goes to the
+  owner with what the CLI said.
 - **`Check changed`.** A project's block can name a command that runs only the tests of what
   changed. A fix made during a review runs that; without it, the tests that cover the files
   changed and the project's lint.

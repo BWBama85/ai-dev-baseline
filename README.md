@@ -57,8 +57,8 @@ you ──▶ Claude: ready ▶ understand ▶ build ▶ check ──▶ Codex �
 
 The outcome of a review is `PASS` or `FAIL`. A reviewer that gives an unusable reply is asked
 again, three times. If it still cannot answer, that is a `FAIL` with its cause named, to be fixed
-like any other failure. A reviewer whose CLI says its quota is used up is not asked again: that
-is a `FAIL` at once, and it goes to you with what the CLI said. It is never counted as a pass.
+like any other failure. Where Codex's or Gemini's CLI says its quota is used up, that reviewer
+is not asked again: that is a `FAIL` at once, and it goes to you with what the CLI said. It is never counted as a pass.
 
 **What reviews use.** Every reviewer asked in a round adds one line to a record kept on your
 machine, outside every project: `.git/baseline-usage.jsonl` in the clone your install points at.
@@ -288,7 +288,8 @@ lands the version, the changelog entry and the corrections the README needs thro
 review as any change. Then it tags the exact merge commit, and only a commit the README
 describes, and waits for whatever the tag starts (a build, a deploy): a failure there is fixed in
 a new patch release. Where the host has releases and the tag has none yet, it publishes the
-release with the changelog entry as its notes. A tag is never moved or deleted: a release that
+release, with the changelog entry as its notes, or the pull requests merged since the last
+release where the project keeps no changelog. A tag is never moved or deleted: a release that
 turns out wrong is followed by a patch.
 
 A project whose release needs more than that (a build script, an artifact, a migration step)
