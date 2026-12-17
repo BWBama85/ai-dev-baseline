@@ -1570,6 +1570,9 @@ questions_problem() {
   jq -r -s '
     def text: type == "string" and test("\\S");
     def ident: type == "string" and test("^[A-Za-z0-9._-]+$");
+    # A day there is: one that comes back as it was written. 30 February comes back as 2 March.
+    def day: type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+      and . == (try (strptime("%Y-%m-%d") | mktime | strftime("%Y-%m-%d")) catch "");
     if length != 1 then "it is not exactly one JSON object"
     else .[0]
       | if type != "object" or keys != ["questions"] then "it is not an object that holds \"questions\" and nothing else"
@@ -1589,7 +1592,7 @@ questions_problem() {
               "a finding of question \(.id) is not exactly an id, a claim, a source, a quote, the day it was read and its kind"
             elif ([.findings[] | (.id | ident) and (.claim | text) and (.source | text) and (.quote | text)] | all | not) then
               "a finding of question \(.id) has an id that is not letters, digits, dots, hyphens and underscores, or no claim, source or quote"
-            elif ([.findings[].read | type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")] | all | not) then
+            elif ([.findings[].read | day] | all | not) then
               "a finding of question \(.id) does not give the day it was read as YYYY-MM-DD"
             elif ([.findings[].kind | IN("project", "official", "measured", "opinion")] | all | not) then
               "a finding of question \(.id) has a kind that is not project, official, measured or opinion (what an agent recalls is never a finding)"
@@ -1603,15 +1606,16 @@ questions_problem() {
 # Why the research reply in $1 cannot be used, or nothing when it can. $2 is the questions file.
 research_problem() {
   jq -r -s --slurpfile q "$2" '
+    def text: type == "string" and test("\\S");
     $q[0].questions as $qs
     | if length != 1 then "its reply is not exactly one JSON object"
       else .[0]
       | if type != "object" or keys != ["answers"] or (.answers | type) != "array" then "its reply is not an object that holds a list of answers and nothing else"
         elif ([.answers[] | type == "object" and keys == ["choice", "id", "reason", "rejected"] and (.id | type) == "string"
-                 and (.choice | type) == "string" and (.reason | type) == "string" and (.rejected | type) == "array"
-                 and ([.rejected[] | type == "object" and keys == ["id", "why"] and (.id | type) == "string" and (.why | type) == "string"] | all)]
+                 and (.choice | type) == "string" and (.reason | text) and (.rejected | type) == "array"
+                 and ([.rejected[] | type == "object" and keys == ["id", "why"] and (.id | type) == "string" and (.why | text)] | all)]
               | all | not)
-          then "an answer is not exactly an id, a choice, a reason and the findings it rejects, each an id and why"
+          then "an answer is not exactly an id, a choice, a reason and the findings it rejects, each an id and why, with no reason or why left empty"
         elif ([.answers[].id] | unique | length) != (.answers | length) then "it answered one question twice"
         elif (([.answers[].id] - [$qs[].id]) | length) > 0 then "it answered a question that was not asked: " + (([.answers[].id] - [$qs[].id]) | join(" "))
         elif (([$qs[].id] - [.answers[].id]) | length) > 0 then "it gave no answer to " + (([$qs[].id] - [.answers[].id]) | join(" "))
