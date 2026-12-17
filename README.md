@@ -283,8 +283,12 @@ anything outdated, deprecated or superseded.
 
 ## Learning
 
-- **From Claude's mistakes.** For each finding it fixed, Claude adds a check when a check can
-  catch that class of mistake, and otherwise one line under `Lessons` in the project's block.
+- **From Claude's mistakes.** For each finding it fixed, Claude adds a test of the behaviour
+  that was wrong, where the project has tests, and otherwise one line under `Lessons` in the
+  project's block. A lint rule or any other check of a whole class of mistake waits until that
+  class comes up a second time, since every check is code to test and keep up. Then a rule the
+  project's linter already has is turned on before one is written, and a rule written by hand
+  says what to do instead.
 - **From the reviewers' mistakes.** A finding the majority dropped was a reviewer's error. When
   the same kind comes back, it becomes a lesson that starts with `Review:`.
 - **Shared with every agent.** The lessons sit in `AGENTS.md`, and every review prompt includes

@@ -43,7 +43,9 @@ spelling (Pi's is `/skill:implement`), use that spelling in anything you tell th
    ships with a blocking finding open or a note unanswered.
 5. **Learn from it.** A mistake that a reviewer, a failed check or the owner had to catch is a
    lesson, and so is a reviewer's finding that the majority threw out. Record it the way
-   `/peer-review` describes.
+   `/peer-review` describes: the first time, a test of the behaviour that was wrong, or a
+   one-line lesson. A lint rule or any other check of a whole class of mistake waits until that
+   class comes up a second time.
 
 ## Run to the end
 
