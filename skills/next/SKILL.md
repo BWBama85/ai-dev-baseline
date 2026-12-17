@@ -29,10 +29,11 @@ and what has merged since the last release. Every line it prints starts with its
 - `close:` a parent whose sub-issues are all closed, ready to close.
 
 The order it follows: work that is started and unfinished comes first, then a release that is
-due, then `/adopt` where the project's setup is older than what `/adopt` now writes, then the
-current release goal's issues (the open milestone with the lowest version above the last
-release), later goals in version order, and issues in no goal, the oldest first within each. A parent whose open sub-issues are its layers is one piece of work, offered as the parent.
-An issue that blocks another is offered no later than the one it blocks. An issue without
+due, then `/adopt` where the setup on the default branch is older than what `/adopt` now
+writes, then the current release goal's issues (the open milestone with the lowest version
+above the last release), later goals in version order, and issues in no goal, the oldest first
+within each. A parent whose open sub-issues are its layers is one piece of work, offered as the
+parent. An issue that blocks another is offered no later than the one it blocks. An issue without
 `/plan`'s mark is offered to plan, not to build, and so is a stack with a layer without it, as
 `/plan <that layer>`. Work that waits on an open issue outside it is not offered until that
 issue is closed. So is a stack with a layer that has sub-issues of its own, since a stack is

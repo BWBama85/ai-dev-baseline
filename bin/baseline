@@ -1672,13 +1672,15 @@ cmd_answer() {
 # release that changes what /adopt puts in a project raises it there.
 setup_want() { sed -n 's/^- Setup: \([0-9][0-9]*\)$/\1/p' "$ROOT/skills/adopt/SKILL.md" | head -n 1; }
 
-# Why the project in the current directory is behind what /adopt now writes; fails where it is not.
-# A block that records no setup version was set up before there was one, so it is behind too.
+# Why the baseline block on stdin is behind what /adopt now writes; fails where it is not, and
+# where there is no block, which is no adoption at all. A block that records no setup version was
+# set up before there was one, so it is behind too.
 setup_behind() {
-  local want have
+  local want block have
   want=$(setup_want)
-  [ -n "$want" ] || return 1
-  have=$(project_block 2>/dev/null | sed -n 's/^- Setup:[[:space:]]*\([0-9][0-9]*\)[[:space:]]*$/\1/p' | head -n 1)
+  block=$(cat)
+  [ -n "$want" ] && [ -n "$block" ] || return 1
+  have=$(printf '%s\n' "$block" | sed -n 's/^- Setup:[[:space:]]*\([0-9][0-9]*\)[[:space:]]*$/\1/p' | head -n 1)
   if [ -z "$have" ]; then echo "its block records no setup version, and this release's /adopt writes setup $want"
   elif [ "$((10#$have))" -lt "$want" ]; then echo "its block records setup $have, and this release's /adopt writes setup $want"
   else return 1; fi
@@ -1697,7 +1699,7 @@ project_line() {
     if [ -z "$missing" ]; then
       echo "ok       project $top: set up"
       # Not a refusal: an older setup costs time or money, never correctness.
-      if why=$(cd "$top" && setup_behind); then
+      if why=$(cd "$top" && project_block | setup_behind); then
         echo "note     project $top: its setup is older than what /adopt now writes: $why. /adopt, run again as a refresh, brings it up to date. Work can go on meanwhile."
       fi
     else echo "note     project $top: NOT SET UP as this release expects (its block has no line for: ${missing#, }). Do the /adopt steps, as a refresh, before any other work here."; fi
@@ -1827,6 +1829,8 @@ NEXT_QUERY='query($owner: String!, $name: String!, $endCursor: String) {
   repository(owner: $owner, name: $name) {
     nameWithOwner hasIssuesEnabled
     defaultBranchRef { name }
+    agents: object(expression: "HEAD:AGENTS.md") { ... on Blob { text } }
+    claude: object(expression: "HEAD:CLAUDE.md") { ... on Blob { text } }
     milestones(states: OPEN, first: 100) { nodes { title } }
     issues(states: OPEN, first: 50, after: $endCursor, orderBy: {field: CREATED_AT, direction: ASC}) {
       pageInfo { hasNextPage endCursor }
@@ -1940,18 +1944,24 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
 
 # What to work on next here, read from the tracker and changed nowhere.
 cmd_next() {
-  local pages release last="" ahead=0 branches default merged="" top setup
+  local pages release last="" ahead=0 branches default merged="" top setup ref
   [ $# -eq 0 ] || die "next: unknown argument '$1'"
   top=$(git rev-parse --show-toplevel 2>/dev/null) && cd "$top" || die "next: this directory is not in a git work tree"
-  setup=$(setup_behind) || setup=""
   case "$(git config --get remote.origin.url 2>/dev/null)" in
     *github.com*) ;;
-    *) printf 'next:      unknown\nwhy:       There is no tracker here to read: the project has no GitHub remote. The plan file /plan wrote is the list of work.\n'
+    *) # With no host, the setup is read from the local default branch, which /adopt moves on.
+       for ref in main master ""; do [ -z "$ref" ] || ! git rev-parse -q --verify "refs/heads/$ref" > /dev/null || break; done
+       setup=$(project_block $ref 2>/dev/null | setup_behind) || setup=""
+       printf 'next:      unknown\nwhy:       There is no tracker here to read: the project has no GitHub remote. The plan file /plan wrote is the list of work.\n'
        [ -z "$setup" ] || printf "ready:     /adopt  The project's setup is older than what /adopt now writes: %s.\n" "$setup"
        return 0 ;;
   esac
   pages=$(gh api graphql --paginate -F owner='{owner}' -F name='{repo}' -f query="$NEXT_QUERY" 2>&1) ||
     { printf 'baseline next: the tracker could not be read: %s\n' "$pages" >&2; return 1; }
+  # The setup is read from the default branch on the host, not from this checkout, which may be
+  # on any branch and is not where a refresh lands.
+  setup=$(printf '%s\n' "$pages" | jq -rs '.[0].data.repository | [.agents.text?, .claude.text?]
+      | map(strings | select(test("baseline:start"))) | .[0] // empty' | sed -n '/baseline:start/,/baseline:end/p' | setup_behind) || setup=""
   if [ "$(printf '%s\n' "$pages" | jq -rs '.[0].data.repository.hasIssuesEnabled')" = false ]; then
     printf 'next:      unknown\nwhy:       There is no tracker here to read: the repository has its issues turned off. The plan file /plan wrote is the list of work.\n'
     [ -z "$setup" ] || printf "ready:     /adopt  The project's setup is older than what /adopt now writes: %s.\n" "$setup"

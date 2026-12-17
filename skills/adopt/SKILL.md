@@ -158,7 +158,9 @@ it is not loaded). Then set the block's `Issues` line to `- Issues: planned`, ad
 the `Release` line where it is missing, and where that changed the block, land it as a second
 change, as step 5 lands the first. Where the adoption waits for the owner to merge it
 (`Merge: manual`), stop before this step, and say in the report that `/adopt`, run again once
-the adoption has merged, plans the issues.
+the adoption has merged, plans the issues. A refresh that changed only the `Setup` line, in a
+block that already says `Issues: planned`, leaves this step out: `/next` offers any issue still
+to plan.
 
 ## 7. Report
 

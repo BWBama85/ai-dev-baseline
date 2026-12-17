@@ -1778,6 +1778,7 @@ t "but is told to run /adopt again" has "$T/ready.out" "note     project $TPL: i
 sed -i.bak '/^- Setup: /d' "$TPL/AGENTS.md"; rm -f "$TPL/AGENTS.md.bak"
 ready; t "a block that records none is not refused for it" not grep -q "^FIX      project" "$T/ready.out"
 t "and is told so too" has "$T/ready.out" "tpl: its setup is older than what /adopt now writes: its block records no setup version, and this release's /adopt writes setup $SETUP_NOW."
+t "a refresh that only records the version plans no issues" says "$ADOPT_SKILL" "A refresh that changed only the \`Setup\` line, in a block that already says \`Issues: planned\`, leaves this step out: \`/next\` offers any issue still to plan."
 t "/adopt writes the setup version on every adoption and refresh" says "$ADOPT_SKILL" "\`Setup\` records which setup \`/adopt\` last wrote: write the number the template above shows, on an adoption and on every refresh."
 t "a release that changes /adopt raises it, and projects below it are told" says "$ADOPT_SKILL" "A release that changes what \`/adopt\` puts in a project raises that number, and \`baseline ready\` and \`/next\` then tell every project with a lower one, or none, to run \`/adopt\` again."
 t "a refresh that only lacks the version changes only that line" says "$ADOPT_SKILL" "A refresh of a project that is current in everything else changes only this line."
@@ -2548,7 +2549,7 @@ git -C "$NX" remote add origin https://github.com/example/nextproj.git
 # issue that carries the mark, opened on day n; sub(n; state) is a sub-issue of this repository.
 nx() {
   stubs
-  jq -n --arg ms "${2:-}" '
+  jq -n --arg ms "${2:-}" --rawfile agents "$NX/AGENTS.md" '
     def i($n): {number: $n, title: "issue \($n)", createdAt: ("2026-01-" + ($n | tostring | if length == 1 then "0" + . else . end) + "T00:00:00Z"),
       labels: {nodes: [{name: "planned"}]}, milestone: null, blockedBy: {nodes: []},
       closedByPullRequestsReferences: {nodes: []}, subIssues: {nodes: []}};
@@ -2557,6 +2558,7 @@ nx() {
     def unmarked: .labels.nodes = [];
     def goal($g): .milestone = {title: $g};
     {data: {repository: {nameWithOwner: "example/nextproj", defaultBranchRef: {name: "main"},
+      agents: {text: $agents}, claude: {text: "@AGENTS.md\n"},
       milestones: {nodes: [$ms | split(" ")[] | select(. != "") | {title: .}]},
       issues: {pageInfo: {hasNextPage: false, endCursor: null}, nodes: (('"$1"') | . as $all   # each sub-issue names its parent
         | map(.number as $n | .parent //= ([$all[] | select(any(.subIssues.nodes[]; .number == $n and .repository.nameWithOwner == "example/nextproj"))
@@ -2683,6 +2685,12 @@ t "nor is a layer of a closed parent"   says_next "elsewhere: #8, a layer of #1,
 nx '[i(3)]'
 nxt
 t "with the setup current, /adopt is not offered" not grep -q /adopt "$T/next.out"
+awk '!/^- Setup: /' "$NX/AGENTS.md" > "$NX/AGENTS.md.new" && mv "$NX/AGENTS.md.new" "$NX/AGENTS.md"
+nxt
+t "nor for an older setup in this checkout alone: the default branch is read" not grep -q /adopt "$T/next.out"
+jq '.data.repository.agents = null' "$STUB/gh.graphql" > "$STUB/gh.graphql.new" && mv "$STUB/gh.graphql.new" "$STUB/gh.graphql"
+nxt
+t "nor where the default branch holds no block, which is no adoption at all" not grep -q /adopt "$T/next.out"
 setup_line() { # setup_line <version, or empty for none>: the Setup line of the block, after its Issues line
   awk -v v="$1" '/^- Setup: / { next } { print } /^- Issues: / && v != "" { print "- Setup: " v }' "$NX/AGENTS.md" > "$NX/AGENTS.md.new" &&
     mv "$NX/AGENTS.md.new" "$NX/AGENTS.md"
@@ -2706,7 +2714,7 @@ setup_line "$SETUP_NOW"
 
 NEXT_SKILL="$SRC/skills/next/SKILL.md"
 t "/next asks the one command"           says "$NEXT_SKILL" 'The answer comes from the tracker, read by one command, so that two sessions give the same one.'
-t "it says the order the command follows" says "$NEXT_SKILL" 'The order it follows: work that is started and unfinished comes first, then a release that is due, then `/adopt` where the project'"'"'s setup is older than what `/adopt` now writes, then the current release goal'"'"'s issues (the open milestone with the lowest version above the last release), later goals in version order, and issues in no goal, the oldest first within each.'
+t "it says the order the command follows" says "$NEXT_SKILL" 'The order it follows: work that is started and unfinished comes first, then a release that is due, then `/adopt` where the setup on the default branch is older than what `/adopt` now writes, then the current release goal'"'"'s issues (the open milestone with the lowest version above the last release), later goals in version order, and issues in no goal, the oldest first within each.'
 t "an unmarked one is offered to plan"  says "$NEXT_SKILL" 'An issue without `/plan`'"'"'s mark is offered to plan, not to build, and so is a stack with a layer without it, as `/plan <that layer>`.'
 t "and blocked work waits"              says "$NEXT_SKILL" 'Work that waits on an open issue outside it is not offered until that issue is closed.'
 t "and so does a stack with a split layer" says "$NEXT_SKILL" 'So is a stack with a layer that has sub-issues of its own, since a stack is built one level down.'
@@ -2723,7 +2731,10 @@ git -C "$NX" remote remove origin; stubs
 t "a project with no tracker: exit 0"   nxt
 t "says there is nothing to read"       says_next "next:      unknown"
 setup_line ""; nxt
-t "and with no setup version, still offers /adopt" says_next "ready:     /adopt  The project's setup is older than what /adopt now writes: its block records no setup version, and this release's /adopt writes setup $SETUP_NOW."
+t "with no tracker, the setup of this checkout alone is not read" not grep -q /adopt "$T/next.out"
+setup_line "$SETUP_NOW"; git -C "$NX" switch -q main; setup_line ""; git -C "$NX" commit -q -am "no setup version"; git -C "$NX" switch -q work
+nxt
+t "the local default branch is, and with no setup version there, /adopt is offered" says_next "ready:     /adopt  The project's setup is older than what /adopt now writes: its block records no setup version, and this release's /adopt writes setup $SETUP_NOW."
 
 # --- the daily watch for CLI releases ---------------------------------------------------------
 
