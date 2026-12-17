@@ -3,6 +3,67 @@
 Installs follow the newest `v*` tag, so each entry here reaches every project the next time work
 starts there.
 
+## 4.8.0
+
+A run can carry a whole release goal to its release, reviews cost what they need and no more, and
+each project's CI does the same.
+
+### Added
+
+- **Runs that keep going.** `/implement <issue> --continue <n>` builds the issue, then up to `n`
+  more pieces of work, each the one `/next` offers. `/implement milestone <name>` builds every
+  open issue in that release goal, then cuts its release. Only the owner's request starts a run or
+  sets its bound. A run stops at its bound, when nothing is left, or at anything that needs the
+  owner, and the same request run again carries on where it stopped. In T3 Code each piece after
+  the first starts in a thread of its own.
+- **A record of what reviews use.** Every reviewer asked in a round adds a line to
+  `.git/baseline-usage.jsonl` in the install's clone: the project, branch, round, prompt size,
+  tokens, time, verdict and finding count, and for Codex how its tokens divide into input, cached
+  input, output and reasoning. It holds no code and no finding text. Each round ends with what its
+  review has used so far, and `baseline usage` prints the rounds and tokens by day and by project.
+- **A daily cap on review tokens.** Once the machine's reviews have used 2,000,000 tokens in a
+  local day, a round asks no reviewer and the matter goes to the owner. It lifts at midnight. The
+  owner can set another cap with `git config --global baseline.dailyTokens <n>`, or for one day
+  with `baseline.<date>.dailyTokens`.
+- **`Check changed`.** A project's block can name a command that runs only the tests of what
+  changed. A fix made during a review runs that; without it, the tests that cover the files
+  changed and the project's lint.
+- **`Setup`.** The block records which setup `/adopt` wrote. When a release changes what `/adopt`
+  puts in a project, `baseline ready` and `/next` tell each project set up before it to run
+  `/adopt` again. Work can go on meanwhile.
+- **CI that runs what is read.** Where a project has GitHub Actions workflows of a plain shape,
+  `/adopt` changes them so that a newer push to a pull request stops the run on the older head,
+  and a merge whose exact tree a pull request's run already passed is not run in full again.
+  `rules/baseline.md` gains a CI section that asks this of every project. A workflow of another
+  shape is left as it is and named.
+- **`/adopt` plans a project's existing issues** once the adoption has merged, then adds
+  `Issues: planned` to the block; `baseline ready` names a project that has not had it.
+
+### Changed
+
+- **The full check gates the merge, not every round.** It runs before the first round and on the
+  commit that ships, which is the pull request's CI where the project's CI runs it. The reviewers
+  are given the last lines the check printed, not only word that it passed.
+- **A review stops sooner when it is not converging:** from its third round, at one that leaves no
+  fewer blocking findings to fix than the round before it, as well as at five rounds without a
+  pass. The change is then made smaller.
+- **A blocking finding names its case**, the input, state or steps in which the change goes wrong.
+  One that does not is recorded as a note.
+- **`/plan` sizes by files too.** A layer that must touch six or more files is split, or its issue
+  says what done means for each part. Each Done-means line names what to run or open and what it
+  shows. `/plan` also says how a branch that has grown too large becomes a stack.
+- **Lessons** are changed one line at a time, never merged with another, and a new one says when
+  it applies and where it came from. A lint rule or other check of a whole class of mistake waits
+  until that class comes up a second time.
+- **`/release` reads the README**, and the documentation it links to inside the repository,
+  against what the release holds, corrects it in the `Release <version>` pull request, and tags
+  only a commit the README describes.
+- **The rolling issue of CLI releases** asks for each release to be classed as Break, Default
+  shift, Candidate or Noise, with one candidate on trial at a time.
+- **Shared lessons:** five new ones in `rules/lessons.md`, on path rules, shell test helpers fed
+  through a pipe, a recorded split or owner decision, judging code with the language's own parser,
+  and probing an outside service's records in the state the code will meet them in.
+
 ## 4.7.0
 
 Every project can say what comes next: the issue to build, a release that is due, or nothing.
