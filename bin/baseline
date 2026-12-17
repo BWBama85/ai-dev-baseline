@@ -2143,7 +2143,7 @@ main() {
     next)    cmd_next "$@" ;;
     usage)   cmd_usage "$@" ;;
     version|--version) version ;;
-    help|-h|--help) sed -n '2,45p' "$ROOT/bin/baseline" | sed 's/^# \{0,1\}//' ;;
+    help|-h|--help) sed -n '2,/^# Runs on /p' "$ROOT/bin/baseline" | sed -e '$d' -e 's/^# \{0,1\}//' ;;
     *) die "unknown command '$cmd' (try: $SELF help)" ;;
   esac
 }

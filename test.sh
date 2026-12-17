@@ -2333,6 +2333,44 @@ t "the report gives the lines beside the last release's" says "$SRC/AGENTS.md" '
 t "and what Claude cannot run is left for a person" says "$SRC/AGENTS.md" 'A part of the audit that Claude cannot run itself, a command only a person can type among it, is not a step of the release: the report names it, with the command, as left for a person.'
 t "and /release is not changed for it"  not says "$SRC/skills/release/SKILL.md" 'prompt audit'
 
+# /release reads the project's README against what it releases, and corrects it in the release's pull request.
+REL_SKILL="$SRC/skills/release/SKILL.md"
+t "/release reads the description for users against the release" says "$REL_SKILL" 'Otherwise, first read the project'"'"'s description for its users: its README, and the documentation the README links to inside the repository.'
+t "against what the release holds, for what it made untrue or left out" says "$REL_SKILL" 'Read it against what this release holds beyond the last one, the merged pull requests and the diff as step 3 reads them, and note each place where that made it untrue or left it out: a command, an option, a default, a file, a step someone follows.'
+t "a project with none has nothing to read" says "$REL_SKILL" 'A project with no such description has nothing to read here.'
+t "only nothing to correct sends a project straight to step 5" says "$REL_SKILL" 'A project with no version file, no changelog and nothing to correct in its description has nothing to prepare: go to step 5.'
+t "no README goes unread on the way to step 5" not says "$REL_SKILL" 'A project with no version file and no changelog has nothing to prepare'
+t "the correction is made so the tag describes the release" says "$REL_SKILL" '- Correct the description for its users at each place the reading above noted, so that what is published at the tag describes this release.'
+t "in the release's pull request, through the check and the review" says "$REL_SKILL" 'The correction is part of the `Release <version>` pull request, so it goes through the check and `/peer-review` with the rest.'
+t "and with nothing to correct it is left" says "$REL_SKILL" 'With nothing to correct, the description is left as it is.'
+t "a release is not tagged while the description is untrue of it" says "$REL_SKILL" '- The description for users no longer describes it (something merged since step 4 changed what it says): do not tag yet.'
+t "a release goes on only while both still fit" says "$REL_SKILL" '- The version still fits it, and the description for users still describes it: go on.'
+t "the correction is reviewed, under the release's own title" says "$REL_SKILL" 'Correct it as step 4 does, in a pull request of its own, also titled `Release <version>`, that goes through the check and `/peer-review`.'
+t "and merged, then tagged"             says "$REL_SKILL" 'Merge that the way step 4 merges, and take this step again from its start, with that merge as the commit to tag.'
+t "the commit to tag is the last release pull request's merge" says "$REL_SKILL" '- The commit to tag is the merge of the last `Release <version>` pull request to merge, step 4'"'"'s or the correction below (`gh pr view <n> --json mergeCommit --jq .mergeCommit.oid`), or the candidate when step 4 had nothing to prepare.'
+t "and a second manual run takes the last to merge" says "$REL_SKILL" 'If you were given a version whose `Release <version>` pull request has already merged and which has no tag, the preparation is done (this is the second run under `Merge: manual`): go to step 5 with that pull request, or, where more than one of that title has merged, with the last to merge.'
+t "nothing tells a release to correct the description after the tag" not says "$REL_SKILL" 'correct it afterwards the same way'
+
+# Every command baseline help lists is in the README's list of them, and help lists them all.
+help_in_readme() { # help_in_readme <readme>: every command `baseline help` lists is in the README's row for baseline
+  local row c n=0
+  row=$(grep -F '| `baseline` |' "$1") || return 1
+  for c in $("$SRC/bin/baseline" help | sed -n 's/^  baseline \([a-z][a-z-]*\).*/\1/p'); do
+    n=$((n + 1))
+    case "$row" in *"\`$c\`"*) ;; *) return 1 ;; esac
+  done
+  [ "$n" -gt 0 ]
+}
+t "help lists every command, to the last" sh -c '"$1" help | grep -qx "  baseline version"' _ "$SRC/bin/baseline"
+t "help lists usage"                    sh -c '"$1" help | grep -q "^  baseline usage "' _ "$SRC/bin/baseline"
+t "the README lists every command help lists" help_in_readme "$SRC/README.md"
+sed 's/`usage`, //' "$SRC/README.md" > "$T/readme-without-usage.md"
+t "a README without usage is told apart" not cmp -s "$SRC/README.md" "$T/readme-without-usage.md"
+t "and fails the same case"             not help_in_readme "$T/readme-without-usage.md"
+t "AGENTS.md lists usage too"           has "$SRC/AGENTS.md" '| `bin/baseline` | `ready`, `review`, `approved`, `pr`, `usage`, `answer`, `next`, `update`, `doctor`, `version` |'
+t "the README says what the record holds and where" says "$SRC/README.md" '**What reviews use.** Every reviewer asked in a round adds one line to a record kept on your machine, outside every project: `.git/baseline-usage.jsonl` in the clone your install points at.'
+t "and what the daily cap does"         says "$SRC/README.md" 'Once the reviews on your machine have used 2,000,000 tokens in a local day, counted from that record, a round asks no reviewer: it says what the day used and by which projects, and that goes to you.'
+
 # /plan marks what it sizes and puts it in a release goal, and goes through existing issues.
 PLAN_SKILL="$SRC/skills/plan/SKILL.md"
 t "/plan marks every issue it files or sizes" says "$PLAN_SKILL" 'Every issue this skill files or sizes, a parent included, gets two things:'

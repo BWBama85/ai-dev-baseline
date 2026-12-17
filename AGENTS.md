@@ -34,7 +34,7 @@ machine and every project uses. README.md says what it does for a user.
 | `skills/<name>/SKILL.md` | `/plan`, `/implement`, `/peer-review`, `/adopt`, `/release`, `/next` |
 | `prompts/review.md`, `prompts/reply.schema.json` | What a reviewer is told, and the shape of its reply |
 | `reviewers/<name>` | One adapter per reviewer: `codex`, which reviews unless others are named, and `gemini` and `pi`, which review where they are named |
-| `bin/baseline` | `ready`, `review`, `approved`, `pr`, `answer`, `next`, `update`, `doctor` |
+| `bin/baseline` | `ready`, `review`, `approved`, `pr`, `usage`, `answer`, `next`, `update`, `doctor`, `version` |
 | `hooks/session-start.sh` | Calls `baseline update`, throttled |
 | `bin/watch-releases`, `.github/workflows/watch.yml` | Once a day, lists new releases of the four CLIs in one issue |
 | `install.sh`, `uninstall.sh` | Links into `~/.claude`, and into Pi's agent directory where Pi is installed, settings entries, and their removal |
