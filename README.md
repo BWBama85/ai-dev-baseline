@@ -283,11 +283,10 @@ anything outdated, deprecated or superseded.
 
 ## Learning
 
-- **From Claude's mistakes.** The first time it fixes a kind of mistake, Claude adds a test of
-  the behaviour that was wrong, where the project has tests. Where no test or check is written
-  and the same kind of mistake could happen again, it adds one line under `Lessons` in the
-  project's block. A lint rule or any other check of a whole class of mistake waits until that
-  class comes up a second time, since every check is code to test and keep up. Then a rule the
+- **From Claude's mistakes.** Claude makes each mistake it fixes hard to repeat, with a test or a
+  line under `Lessons` in the project's block, as `/peer-review` step 3 says. A lint rule or any
+  other check of a whole class of mistake waits until that class comes up in the project a
+  second time, since every check is code to test and keep up. Then a rule the
   project's linter already has is turned on before one is written, and a rule written by hand
   says what to do instead.
 - **From the reviewers' mistakes.** A finding the majority dropped was a reviewer's error. When
