@@ -9,12 +9,12 @@ A stack whose layer was split is built again, and two skills no longer contradic
 
 ### Changed
 
-- **A split stack layer no longer holds its stack.** Where `/plan` has split a layer of a stack
-  into sub-issues of its own, open or closed, those sub-issues stand in its place, bottom first,
-  and so does any of them that was split in turn. `/next` offers the stack with them as its
-  layers, by their own marks, blocking links and progress, where it used to hold the whole stack
-  back, and `/implement` builds them as layers of the same stack. The split layer itself is not
-  built: it is closed, as the parent is, once all its own sub-issues are closed.
+- **A split stack layer no longer holds its stack.** A layer of a stack that `/plan` split into
+  sub-issues of its own, open or closed, is replaced by them, bottom first, and so is any of
+  them that was split in turn. `/next` offers the stack with them in its place, by their own
+  marks, blocking links and progress, where it used to hold the whole stack back. `/implement`
+  builds the open ones in this repository as layers of the same stack. The split layer itself is
+  not built: it is closed, as the parent is, once all its own sub-issues are closed.
 
 ### Fixed
 
