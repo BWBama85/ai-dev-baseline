@@ -10,7 +10,7 @@ Adoption is one block in the project's `AGENTS.md`. Claude, Codex and Gemini all
 so the check and the lessons are shared by every agent. The rules, the skills and
 the reviewers themselves are installed once per machine and update themselves, so a project
 carries nothing else but the `linguist-generated` marks that keep its generated files out of a
-review's patch. Do this without asking; it lands as a pull request like any change.
+review's patch, and what its CI workflows need to meet the CI requirement (step 3). Do this without asking; it lands as a pull request like any change.
 
 ## 1. Look (read-only)
 
@@ -66,7 +66,7 @@ part of adoption.
 - Merge: auto
 - PR review: codex
 - Release: none
-- Setup: 1
+- Setup: 2
 
 ### Lessons
 
@@ -116,6 +116,80 @@ part of adoption.
   one line per file otherwise. Keep what the file already says; a file the project marks
   `linguist-generated=false` stays as it is. A review then names those files with their line
   counts instead of sending their text, and a reviewer can still read them.
+
+### CI
+
+The rules ask this of a project with CI ("CI" in `rules/baseline.md`): every tree that lands on
+the default branch has passed the full CI, a newer push to a pull request stops the run on its
+older head, and no tree is run in full twice. Do not add CI to a project that has none.
+
+Where the CI is GitHub Actions and a workflow under `.github/workflows/` runs on `pull_request`,
+make that workflow meet it, on an adoption and on every refresh, in the adoption's pull request:
+
+- Its top-level `concurrency` is exactly this, in place of any it had. A newer push to a pull
+  request stops the run on its older head, and a run of any other event, a push to the default
+  branch among them, has a group of its own, so nothing stops it.
+
+  ```yaml
+  concurrency:
+    group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  ```
+
+- Where it also runs on a push to the default branch, it gets the job `tested` below, exactly as
+  written, and each job with no `needs` that checks the change (tests, lint, a build) gets
+  `needs: tested` and the condition `!cancelled() && needs.tested.outputs.skip != 'true'`, joined
+  with `&&` to any `if` it had. A job that deploys, publishes or otherwise acts on the push never
+  gets it: it runs as before.
+
+  ```yaml
+    tested:
+      # On a push to the default branch: has this workflow already passed this exact tree, on the
+      # head of the pull request that merged it? Only a proven yes skips the suites.
+      if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
+      runs-on: ubuntu-latest
+      permissions:
+        actions: read
+        contents: read
+        pull-requests: read
+      outputs:
+        skip: ${{ steps.find.outputs.skip }}
+      steps:
+        - id: find
+          continue-on-error: true
+          env:
+            GH_TOKEN: ${{ github.token }}
+            REPO: ${{ github.repository }}
+            SHA: ${{ github.sha }}
+            RUN: ${{ github.run_id }}
+          run: |
+            skip=false
+            if tree=$(gh api "repos/$REPO/commits/$SHA" --jq .commit.tree.sha) && [ -n "$tree" ] &&
+               wf=$(gh api "repos/$REPO/actions/runs/$RUN" --jq .workflow_id) && [ -n "$wf" ] &&
+               heads=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '.[] | select(.merged_at != null) | .head.sha'); then
+              for head in $heads; do
+                [ "$(gh api "repos/$REPO/commits/$head" --jq .commit.tree.sha)" = "$tree" ] || continue
+                passed=$(gh api "repos/$REPO/actions/workflows/$wf/runs?event=pull_request&status=success&head_sha=$head" \
+                  --jq '.workflow_runs[0].html_url // empty') && [ -n "$passed" ] || continue
+                echo "The tree of $SHA is the tree of pull request head $head, which this workflow passed in $passed. The suites do not run again."
+                skip=true
+                break
+              done
+            fi
+            [ "$skip" = true ] || echo "No passed run of this workflow covers the tree of $SHA: the suites run in full."
+            echo "skip=$skip" >> "$GITHUB_OUTPUT"
+  ```
+
+  `tested` lets the suites be skipped only where GitHub's own records of the commits and the
+  runs prove it: the pushed commit has the tree of the head of a merged pull request, and this
+  workflow passed that head on `pull_request`. Its log names that run and that head, and the
+  jobs it skips report success. Every other push runs in full, and so does one whose lookup
+  fails. Nothing a pull request's author writes (its title, body, branch name or commit
+  messages) is read. Pull requests run as before, each in full.
+
+Where a workflow cannot be changed this way without changing what it does (one job both checks
+the change and acts on the push), or the CI runs somewhere other than GitHub Actions, leave it as
+it is and say in the report what does not meet the requirement.
 
 ## 4. v3 leftovers
 

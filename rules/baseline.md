@@ -96,6 +96,13 @@ The owner starts the work and expects it finished. Do not stop to ask what you c
   review in one sitting. Work that is larger is a stack of them, one on top of the other
   (`/plan` splits it, `/implement` builds it). A commit message says what changed and why.
 
+## CI
+
+Where a project has CI, it runs every check it should and nothing nobody reads: every tree that
+lands on the default branch has passed the project's full CI, a newer push to a pull request
+stops the run on its older head, and no tree is run in full twice. `/adopt` sets a project's CI
+up for this where it can, and says where it cannot.
+
 ## Live systems
 
 When the work is a running system instead of a repository (a server, a database, a cloud account):
