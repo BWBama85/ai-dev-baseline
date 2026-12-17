@@ -66,6 +66,7 @@ part of adoption.
 - Merge: auto
 - PR review: codex
 - Release: none
+- Setup: 1
 
 ### Lessons
 
@@ -94,6 +95,11 @@ part of adoption.
   documented release script): name that file and leave it exactly as it is. Write `tag` when
   it has version tags (`git tag --list 'v[0-9]*' '[0-9]*.[0-9]*'`) and no procedure of its own. Write `none`
   when a merge is how it ships.
+- `Setup` records which setup `/adopt` last wrote: write the number the template above shows,
+  on an adoption and on every refresh. A release that changes what `/adopt` puts in a project
+  raises that number, and `baseline ready` and `/next` then tell every project with a lower one,
+  or none, to run `/adopt` again. A refresh of a project that is current in everything else
+  changes only this line.
 - The `Issues` line says whether the project's issues have been planned, and step 6 sets it.
   A project with no tracker (no remote, or a host without issues) has none to plan: write
   `- Issues: none` after the `Release` line here, in place of any other value, and leave step 6
@@ -152,7 +158,9 @@ it is not loaded). Then set the block's `Issues` line to `- Issues: planned`, ad
 the `Release` line where it is missing, and where that changed the block, land it as a second
 change, as step 5 lands the first. Where the adoption waits for the owner to merge it
 (`Merge: manual`), stop before this step, and say in the report that `/adopt`, run again once
-the adoption has merged, plans the issues.
+the adoption has merged, plans the issues. A refresh that changed only the `Setup` line, in a
+block that already says `Issues: planned`, leaves this step out: `/next` offers any issue still
+to plan.
 
 ## 7. Report
 

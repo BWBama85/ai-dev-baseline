@@ -142,6 +142,7 @@ sees the project is not set up and runs `/adopt`, which adds one block to `AGENT
 - PR review: codex
 - Release: none
 - Issues: planned
+- Setup: 1
 
 ### Lessons
 
@@ -160,6 +161,10 @@ full check runs before the first round and on the commit that ships.
 Once the adoption has merged, `/adopt` runs `/plan` over the project's open issues, so that each is sized
 for a stacked pull request before anything builds it, and then adds the `Issues: planned` line
 as a second small change. A project with no tracker gets `Issues: none` straight away.
+
+`Setup` records which version of the setup `/adopt` wrote. When a release changes what `/adopt`
+puts in a project, `baseline ready` and `/next` tell every project set up before it to run
+`/adopt` again, which brings it up to date. Work can go on meanwhile.
 
 **Who reviews.** Codex, unless one of two things names the reviewers. Each is a full list:
 `codex,gemini` is Gemini beside Codex, and `gemini` alone is Gemini in its place.

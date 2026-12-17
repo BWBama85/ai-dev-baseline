@@ -1668,8 +1668,26 @@ cmd_answer() {
 
 # --- ready and doctor -------------------------------------------------------------------------
 
+# The setup version the installed /adopt writes: the Setup line of the block its skill shows. A
+# release that changes what /adopt puts in a project raises it there.
+setup_want() { sed -n 's/^- Setup: \([0-9][0-9]*\)$/\1/p' "$ROOT/skills/adopt/SKILL.md" | head -n 1; }
+
+# Why the baseline block on stdin is behind what /adopt now writes; fails where it is not, and
+# where there is no block, which is no adoption at all. A block that records no setup version was
+# set up before there was one, so it is behind too.
+setup_behind() {
+  local want block have
+  want=$(setup_want)
+  block=$(cat)
+  [ -n "$want" ] && [ -n "$block" ] || return 1
+  have=$(printf '%s\n' "$block" | sed -n 's/^- Setup:[[:space:]]*\([0-9][0-9]*\)[[:space:]]*$/\1/p' | head -n 1)
+  if [ -z "$have" ]; then echo "its block records no setup version, and this release's /adopt writes setup $want"
+  elif [ "$((10#$have))" -lt "$want" ]; then echo "its block records setup $have, and this release's /adopt writes setup $want"
+  else return 1; fi
+}
+
 project_line() {
-  local top want missing="" v3
+  local top want missing="" v3 why
   top=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "note     this directory is not a git repository: NOT SET UP. Do the /adopt steps before any other work here."; return 0; }
   # Claude reads the block when CLAUDE.md imports AGENTS.md, or when the two are one file.
   if grep -q 'baseline:start' "$top/AGENTS.md" 2>/dev/null &&
@@ -1678,7 +1696,12 @@ project_line() {
     for want in Check Versions Merge "PR review" Release Issues; do
       ( cd "$top" && project_block ) | grep -q "^- $want:" || missing="$missing, $want"
     done
-    if [ -z "$missing" ]; then echo "ok       project $top: set up"
+    if [ -z "$missing" ]; then
+      echo "ok       project $top: set up"
+      # Not a refusal: an older setup costs time or money, never correctness.
+      if why=$(cd "$top" && project_block | setup_behind); then
+        echo "note     project $top: its setup is older than what /adopt now writes: $why. /adopt, run again as a refresh, brings it up to date. Work can go on meanwhile."
+      fi
     else echo "note     project $top: NOT SET UP as this release expects (its block has no line for: ${missing#, }). Do the /adopt steps, as a refresh, before any other work here."; fi
   elif ( cd "$top" && project_block > /dev/null ); then
     echo "note     project $top: NOT SET UP as this release expects (the block belongs in AGENTS.md, imported by CLAUDE.md). Do the /adopt steps, as a refresh, before any other work here."
@@ -1806,6 +1829,9 @@ NEXT_QUERY='query($owner: String!, $name: String!, $endCursor: String) {
   repository(owner: $owner, name: $name) {
     nameWithOwner hasIssuesEnabled
     defaultBranchRef { name }
+    agents: object(expression: "HEAD:AGENTS.md") { ... on Blob { text } }
+    claude: object(expression: "HEAD:CLAUDE.md") { ... on Blob { text } }
+    root: object(expression: "HEAD:") { ... on Tree { entries { name mode } } }
     milestones(states: OPEN, first: 100) { nodes { title } }
     issues(states: OPEN, first: 50, after: $endCursor, orderBy: {field: CREATED_AT, direction: ASC}) {
       pageInfo { hasNextPage endCursor }
@@ -1878,7 +1904,11 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
     | ([$u.key] + [$w[].key] | min) as $k
     | . + {key: $k, own: $u.key, for: (if $k == $u.key then null else [$w[] | select(.key == $k) | .n][0] end),
            action: (if .blockers != [] then "blocked" elif .marked | not then "plan" else "implement" end)})) as $work
-| ($work | map(select(.action != "blocked")) | sort_by(.key, .own)) as $ready
+# A setup older than what /adopt now writes is refreshed after started work and before new work.
+| ($work | map(select(.action != "blocked"))
+   + (if $setup == "" then [] else [{action: "adopt", key: [0.5], own: [0.5],
+       title: "The project'"'"'s setup is older than what /adopt now writes"}] end)
+   | sort_by(.key, .own)) as $ready
 | ($goals[0]) as $g
 | ($release != "none" and $release != "" and $g != null and $ahead > 0
    and ([$open[] | select(.milestone.title == $g)] | length) == 0
@@ -1887,11 +1917,12 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
    elif $due then {action: "release"}
    elif ($ready | length) > 0 then $ready[0]
    else {action: "nothing"} end) as $rec
-| def cmd: if .action == "plan" then "/plan \((.unmarked // [])[0] // .n)" else "/implement \(.n)" end;
+| def cmd: if .action == "adopt" then "/adopt" elif .action == "plan" then "/plan \((.unmarked // [])[0] // .n)" else "/implement \(.n)" end;
   def why:
     if .action == "release" and $last == "" then "The current release goal, \($g), has no open issue, and nothing has been released yet."
     elif .action == "release" then "The current release goal, \($g), has no open issue, and \($ahead) commit(s) have merged since \($last)."
     elif .action == "nothing" then "Nothing is ready to build or plan, and no release is due."
+    elif .action == "adopt" then "The project'"'"'s setup is older than what /adopt now writes: \($setup)."
     elif .action == "plan" and .layers != null then "Layer #\(.unmarked[0]) of #\(.n) has not been planned, and no layer of a stack is built before /plan has sized it."
     elif .action == "plan" then "It has not been planned, and nothing is built before /plan has sized it."
     elif .for != null then "It holds up #\(.for), which would come first."
@@ -1902,7 +1933,7 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
   ("next:      " + (if $rec.action == "release" then "/release \($g)" elif $rec.action == "nothing" then "nothing" else ($rec | cmd) end)),
   ("why:       " + ($rec | why)),
   ($rec.layers // [] | .[] | "layer:     #\(.n) \(.status)"),
-  ($ready[] | select(.n != $rec.n) | "ready:     \(cmd)  \(if .action == "plan" and .layers != null then $by["\(.unmarked[0])"].title else .title end)"),
+  ($ready[] | select(. != $rec) | "ready:     \(cmd)  \(if .action == "plan" and .layers != null then $by["\(.unmarked[0])"].title else .title end)"),
   ($work[] | select(.action == "blocked") | "blocked:   #\(.n) \(.title)  (by \([.blockers[].ref] | join(", ")))"),
   ($open[] | select(any(.subIssues.nodes[]; .repository.nameWithOwner != $me)) | "elsewhere: \([.subIssues.nodes[]
     | select(.repository.nameWithOwner != $me) | ref] | join(", ")), a sub-issue of #\(.number) in another repository, is left out"),
@@ -1912,20 +1943,47 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
   ($open[] | select(.subIssues.nodes != [] and all(.subIssues.nodes[]; .state != "OPEN"))
     | "close:     #\(.number) \(.title)  (every sub-issue is closed)")'
 
+# The baseline block on the default branch as the host holds it, from the pages of NEXT_QUERY:
+# AGENTS.md, then CLAUDE.md, a tracked symlink followed as project_block follows one. Prints
+# nothing where there is no block; fails where a lookup fails or a link points to no file.
+host_block() {
+  local f key text
+  for f in AGENTS.md CLAUDE.md; do
+    key=agents; [ "$f" = AGENTS.md ] || key=claude
+    text=$(printf '%s\n' "$1" | jq -rs --arg k "$key" '.[0].data.repository[$k].text // empty') || return 1
+    # A symlink's blob holds the path it points to, which is read from the same branch.
+    if [ -n "$text" ] && printf '%s\n' "$1" | jq -es --arg f "$f" 'any(.[0].data.repository.root.entries[]?; .name == $f and .mode == 40960)' > /dev/null; then
+      text=$(gh api graphql -F owner='{owner}' -F name='{repo}' -f expr="HEAD:$text" \
+        -f query='query($owner: String!, $name: String!, $expr: String!) { repository(owner: $owner, name: $name) { object(expression: $expr) { ... on Blob { text } } } }') &&
+        text=$(printf '%s\n' "$text" | jq -er '.data.repository.object.text | strings') || return 1
+    fi
+    case "$text" in *baseline:start*) printf '%s\n' "$text" | sed -n '/baseline:start/,/baseline:end/p'; return 0 ;; esac
+  done
+}
+
 # What to work on next here, read from the tracker and changed nowhere.
 cmd_next() {
-  local pages release last="" ahead=0 branches default merged="" top
+  local pages release last="" ahead=0 branches default merged="" top setup ref block
   [ $# -eq 0 ] || die "next: unknown argument '$1'"
   top=$(git rev-parse --show-toplevel 2>/dev/null) && cd "$top" || die "next: this directory is not in a git work tree"
   case "$(git config --get remote.origin.url 2>/dev/null)" in
     *github.com*) ;;
-    *) printf 'next:      unknown\nwhy:       There is no tracker here to read: the project has no GitHub remote. The plan file /plan wrote is the list of work.\n'
+    *) # With no host, the setup is read from the local default branch, which /adopt moves on.
+       for ref in main master ""; do [ -z "$ref" ] || ! git rev-parse -q --verify "refs/heads/$ref" > /dev/null || break; done
+       setup=$(project_block $ref 2>/dev/null | setup_behind) || setup=""
+       printf 'next:      unknown\nwhy:       There is no tracker here to read: the project has no GitHub remote. The plan file /plan wrote is the list of work.\n'
+       [ -z "$setup" ] || printf "ready:     /adopt  The project's setup is older than what /adopt now writes: %s.\n" "$setup"
        return 0 ;;
   esac
   pages=$(gh api graphql --paginate -F owner='{owner}' -F name='{repo}' -f query="$NEXT_QUERY" 2>&1) ||
     { printf 'baseline next: the tracker could not be read: %s\n' "$pages" >&2; return 1; }
+  # The setup is read from the default branch on the host, not from this checkout, which may be
+  # on any branch and is not where a refresh lands.
+  block=$(host_block "$pages") || { printf 'baseline next: the instructions on the default branch could not be read\n' >&2; return 1; }
+  setup=$(printf '%s' "$block" | setup_behind) || setup=""
   if [ "$(printf '%s\n' "$pages" | jq -rs '.[0].data.repository.hasIssuesEnabled')" = false ]; then
     printf 'next:      unknown\nwhy:       There is no tracker here to read: the repository has its issues turned off. The plan file /plan wrote is the list of work.\n'
+    [ -z "$setup" ] || printf "ready:     /adopt  The project's setup is older than what /adopt now writes: %s.\n" "$setup"
     return 0
   fi
   default=$(printf '%s\n' "$pages" | jq -rs '.[0].data.repository.defaultBranchRef.name // empty')
@@ -1946,7 +2004,7 @@ cmd_next() {
   branches=$(git for-each-ref ${merged:+--no-merged="$merged"} --format='%(refname)' refs/heads refs/remotes/origin |
     sed -e 's|^refs/heads/||' -e 's|^refs/remotes/origin/||')
   printf '%s\n' "$pages" | jq -rs --arg branches "$branches" --arg last "$last" --argjson ahead "$ahead" \
-    --arg release "$release" "$NEXT_JQ"
+    --arg release "$release" --arg setup "$setup" "$NEXT_JQ"
 }
 
 # What the reviews on this machine used over the last $days local days, from the record.

@@ -21,18 +21,19 @@ It reads the open issues with their sub-issues, blocking links, `/plan`'s mark, 
 (open milestones named for a version), pull requests and branches, the block's `Release` line,
 and what has merged since the last release. Every line it prints starts with its kind:
 
-- `next:` the command to run (`/implement <issue>`, `/plan <issue>`, `/release <version>`), or
-  `nothing`; `why:` the reason, in a sentence.
+- `next:` the command to run (`/implement <issue>`, `/plan <issue>`, `/release <version>`,
+  `/adopt`), or `nothing`; `why:` the reason, in a sentence.
 - `layer:` for a stack, each layer bottom first: merged, a pull request, a branch, or not started.
 - `ready:` what else can be taken up, in order; `blocked:` what waits, and on which issues.
 - `elsewhere:` a sub-issue in another repository, left out as `/implement` leaves it out.
 - `close:` a parent whose sub-issues are all closed, ready to close.
 
 The order it follows: work that is started and unfinished comes first, then a release that is
-due, then the current release goal's issues (the open milestone with the lowest version above
-the last release), later goals in version order, and issues in no goal, the oldest first within
-each. A parent whose open sub-issues are its layers is one piece of work, offered as the parent.
-An issue that blocks another is offered no later than the one it blocks. An issue without
+due, then `/adopt` where the setup on the default branch is older than what `/adopt` now
+writes, then the current release goal's issues (the open milestone with the lowest version
+above the last release), later goals in version order, and issues in no goal, the oldest first
+within each. A parent whose open sub-issues are its layers is one piece of work, offered as the
+parent. An issue that blocks another is offered no later than the one it blocks. An issue without
 `/plan`'s mark is offered to plan, not to build, and so is a stack with a layer without it, as
 `/plan <that layer>`. Work that waits on an open issue outside it is not offered until that
 issue is closed. So is a stack with a layer that has sub-issues of its own, since a stack is
@@ -42,7 +43,8 @@ still has a layer to merge.
 
 - Exit 1: the tracker could not be read. Say so, with what it printed.
 - `next: unknown`: there is no tracker to read here. Where `/plan` wrote a plan file, its first
-  layer not yet merged is next; where there is none, say that nothing is recorded.
+  layer not yet merged is next; where there is none, say that nothing is recorded. A `ready:`
+  line for `/adopt` there comes after a layer already started and before one that is not.
 
 ## 2. Report
 
