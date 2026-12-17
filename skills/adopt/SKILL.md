@@ -131,7 +131,9 @@ page adds (the `concurrency` and the job `tested` below, and the `needs` and con
 - Its triggers are `pull_request` with no settings, and `push` with `branches: [<the default
   branch>]` alone, or no `push` at all.
 - Every job checks the change (tests, lint, a build): none deploys, publishes or otherwise acts
-  on a push, and none has an `if`, an `environment` or a `concurrency`.
+  on a push, and none has `needs`, an `if`, an `environment` or a `concurrency`. (A job that
+  needs another is skipped when any job above it is, so it could not run on a pull request
+  once the first job needs `tested`.)
 - Nothing in it refers to the event or the ref that started it, or to what a pull request from a
   fork is not given: no `github.` in an expression but `github.token`, `github.repository` and
   `github.workspace`, no `secrets.` or `vars.`, no step with an `if`, and no `GITHUB_` variable
@@ -158,9 +160,8 @@ adoption and on every refresh, in the adoption's pull request. On a refresh, wha
 
 - It runs on a push to the default branch too: add that trigger where it lacks one, so that a
   tree no pull request's run covered is tested where it lands. Add the job `tested` below,
-  exactly as written, and give each job with no `needs` `needs: tested` and the condition
-  `if: ${{ !cancelled() && needs.tested.outputs.skip != 'true' }}`. Every other job needs one of
-  those, directly or through others, and is skipped with them.
+  exactly as written, and give every other job `needs: tested` and the condition
+  `if: ${{ !cancelled() && needs.tested.outputs.skip != 'true' }}`.
 
   ```yaml
     tested:
