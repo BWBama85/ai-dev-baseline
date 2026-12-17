@@ -110,7 +110,7 @@ exactly as it is and do this task in a separate git worktree. Name a branch afte
   ```
 
   `gh stack` must never be left to ask a question: always name the branch, and pass `--json` to
-  `view`, `--auto` to `submit` and `--yes` to `merge`.
+  `view` and `--auto` to `submit`.
 
   A stack is started where a branch of any of its layers exists here or on the remote
   (`git fetch`, then `git branch -a --list '<layer number>-*' '*/<layer number>-*'` for each

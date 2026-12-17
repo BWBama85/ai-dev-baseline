@@ -13,7 +13,8 @@ request for the release it reaches.
 
 ## 0. Ready
 
-Run this first, exactly as written, with nothing else in the call:
+Run this first, exactly as written, with nothing else in the call but `--reviewers` where the
+request gave it:
 
 ```bash
 ~/.claude/baseline/bin/baseline ready

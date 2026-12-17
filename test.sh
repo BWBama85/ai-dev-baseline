@@ -2357,6 +2357,12 @@ t "the commit to tag is the last release pull request's merge" says "$REL_SKILL"
 t "and a second manual run takes the last to merge" says "$REL_SKILL" 'If you were given a version whose `Release <version>` pull request has already merged and which has no tag, the preparation is done (this is the second run under `Merge: manual`): go to step 5 with that pull request, or, where more than one of that title has merged, with the last to merge.'
 t "nothing tells a release to correct the description after the tag" not says "$REL_SKILL" 'correct it afterwards the same way'
 
+# A skill line no longer contradicts another line of the same skill (#817).
+t "/release runs ready with nothing else but the request's --reviewers" says "$REL_SKILL" 'Run this first, exactly as written, with nothing else in the call but `--reviewers` where the request gave it:'
+t "and no line of its step 0 forbids the --reviewers it requires" not says "$REL_SKILL" 'with nothing else in the call:'
+t "/implement asks gh stack no question, and names no gh stack merge" says "$IMPL_SKILL" '`gh stack` must never be left to ask a question: always name the branch, and pass `--json` to `view` and `--auto` to `submit`.'
+t "and tells no one to pass --yes to the merge it forbids" not says "$IMPL_SKILL" '`--yes` to `merge`'
+
 # Every command baseline help lists is in the README's list of them, and help lists them all.
 help_in_readme() { # help_in_readme <readme>: every command `baseline help` lists is in the README's row for baseline
   local row c n=0
