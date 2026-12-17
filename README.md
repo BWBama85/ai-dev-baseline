@@ -56,6 +56,20 @@ The outcome of a review is `PASS` or `FAIL`. A reviewer that gives an unusable r
 again, three times. If it still cannot answer, that is a `FAIL` with its cause named, to be fixed
 like any other failure. It is never counted as a pass.
 
+**What reviews use.** Every reviewer asked in a round adds one line to a record kept on your
+machine, outside every project: `.git/baseline-usage.jsonl` in the clone your install points at.
+The line holds the time, the project, the branch, the round, the size of the prompt, the tokens
+the reviewer's CLI reported, how long it took, its verdict, the number of findings and the
+attempts, and where the CLI says how its tokens divide (Codex does), the input, cached input,
+output and reasoning tokens as well. It holds no code and no finding text. Each round ends with
+what its review has used so far, and `baseline usage` prints the rounds and tokens by day and by
+project, over the last seven days or `--days <n>`. Once the reviews on your machine have used
+2,000,000 tokens in a local day, counted from that record, a round asks no reviewer: it says what
+the day used and by which projects, and that goes to you. The cap lifts at midnight, local time.
+Only you set another cap, for every day or for one day:
+`git config --global baseline.dailyTokens 3000000`, or
+`git config --global baseline.2026-12-16.dailyTokens 3000000`.
+
 ## What gets installed
 
 | Piece | Where | What it is |
@@ -68,7 +82,7 @@ like any other failure. It is never counted as a pass.
 | `/adopt` | `~/.claude/skills/adopt` | Sets a project up |
 | `/release` | `~/.claude/skills/release` | Cuts a release of a project that has them |
 | `/next` | `~/.claude/skills/next` | Says what to do next: the issue to build, a release, or nothing |
-| `baseline` | `~/.claude/baseline/bin/baseline` | `ready`, `review`, `approved`, `pr`, `answer`, `next`, `update`, `doctor` |
+| `baseline` | `~/.claude/baseline/bin/baseline` | `ready`, `review`, `approved`, `pr`, `usage`, `answer`, `next`, `update`, `doctor`, `version` |
 | Settings | `~/.claude/settings.json` | One update hook, and the entries that let `baseline` run with no prompt |
 
 The files are symlinks into one clone of this repository. Nothing is installed for Codex or
