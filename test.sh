@@ -2701,9 +2701,13 @@ jq '.data.repository |= (.agents.text = "docs/instructions.md" | .claude.text = 
 nxt
 t "a block behind a tracked symlink is read from the file it points to" has "$STUB/gh.calls" "expr=HEAD:docs/instructions.md"
 t "and with an older setup there, /adopt is offered" says_next "next:      /adopt"
+echo '{"data": {"repository": {"object": null}}}' > "$STUB/gh.linked"
+t "a link to no file on that branch: exit 1" rc_is 1 nxt
+t "saying so"                           has "$T/next.out" "the instructions on the default branch could not be read"
+echo '{"data": {"repository": {"object": {"text": ""}}}}' > "$STUB/gh.linked"
+t "a link to an empty file is no block, and no failure" nxt
 rm "$STUB/gh.linked"
 t "a link that cannot be followed: exit 1" rc_is 1 nxt
-t "saying so"                           has "$T/next.out" "the instructions on the default branch could not be read"
 setup_line() { # setup_line <version, or empty for none>: the Setup line of the block, after its Issues line
   awk -v v="$1" '/^- Setup: / { next } { print } /^- Issues: / && v != "" { print "- Setup: " v }' "$NX/AGENTS.md" > "$NX/AGENTS.md.new" &&
     mv "$NX/AGENTS.md.new" "$NX/AGENTS.md"

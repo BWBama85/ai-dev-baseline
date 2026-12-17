@@ -1945,7 +1945,7 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
 
 # The baseline block on the default branch as the host holds it, from the pages of NEXT_QUERY:
 # AGENTS.md, then CLAUDE.md, a tracked symlink followed as project_block follows one. Prints
-# nothing where there is no block; fails only where a lookup fails.
+# nothing where there is no block; fails where a lookup fails or a link points to no file.
 host_block() {
   local f key text
   for f in AGENTS.md CLAUDE.md; do
@@ -1954,8 +1954,8 @@ host_block() {
     # A symlink's blob holds the path it points to, which is read from the same branch.
     if [ -n "$text" ] && printf '%s\n' "$1" | jq -es --arg f "$f" 'any(.[0].data.repository.root.entries[]?; .name == $f and .mode == 40960)' > /dev/null; then
       text=$(gh api graphql -F owner='{owner}' -F name='{repo}' -f expr="HEAD:$text" \
-        -f query='query($owner: String!, $name: String!, $expr: String!) { repository(owner: $owner, name: $name) { object(expression: $expr) { ... on Blob { text } } } }' \
-        --jq '.data.repository.object.text // empty') || return 1
+        -f query='query($owner: String!, $name: String!, $expr: String!) { repository(owner: $owner, name: $name) { object(expression: $expr) { ... on Blob { text } } } }') &&
+        text=$(printf '%s\n' "$text" | jq -er '.data.repository.object.text | strings') || return 1
     fi
     case "$text" in *baseline:start*) printf '%s\n' "$text" | sed -n '/baseline:start/,/baseline:end/p'; return 0 ;; esac
   done
