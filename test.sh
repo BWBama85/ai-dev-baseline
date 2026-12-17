@@ -2270,6 +2270,9 @@ t "/implement keeps done to what the issue says" says "$SRC/skills/implement/SKI
 
 # /implement builds only what /plan has marked, and says what it planned on the way.
 IMPL_SKILL="$SRC/skills/implement/SKILL.md"
+t "/implement takes a layer with sub-issues, open or closed, as split" says "$IMPL_SKILL" 'A layer that has sub-issues of its own, open or closed, was split by `/plan`: the same command without `select(.state == "open")` lists them all.'
+t "and builds its open ones in its place" says "$IMPL_SKILL" 'Its open ones are built in its place, bottom first, as layers of the same stack, and so is any of them that was split in turn.'
+t "and closes it, not builds it"        says "$IMPL_SKILL" 'The split layer itself is not built: it is closed as the parent is (step 6), once all its own are closed, which may already be so.'
 t "/implement builds only a planned issue" says "$IMPL_SKILL" "Every issue whose change you would build, each sub-issue of a parent and each of several numbers included, carries \`/plan\`'s mark: the label \`planned\` (\`gh issue view <n> --json labels --jq '.labels[].name'\`), or on a host without labels the last line \`Planned by /plan.\`"
 t "an unmarked one is planned first, and what comes out is built" says "$IMPL_SKILL" "One that does not is planned first: follow \`/plan\` for that issue, which sizes it as its step 5 says, and build what comes out of it in its place: the issue itself once it carries the mark, the layers it was split into, or the issues it names for its parts, one that was open already included, each of which carries the mark or is planned first."
 t "one /plan closed or left unmarked is not built" says "$IMPL_SKILL" "One that \`/plan\` closed, or left unmarked as not work to build, is not built: say so."
@@ -3041,6 +3044,37 @@ nx '[i(2), (i(1) | by(2) | .subIssues.nodes = [sub(11; "OPEN")]), i(11)]'
 nxt
 t "a stack whose parent is blocked waits as well" says_next "blocked:   #1 issue 1  (by #2)"
 
+# A layer split into layers of its own is built through them, in its place, and so is one of those.
+# Branches 13-, 14- and 16- exist in this project by now, so those numbers are not used here.
+nx '[(i(10) | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN"), sub(19; "OPEN")]), i(11), (i(19) | by(12)),
+     (i(12) | by(11) | .subIssues.nodes = [(sub(15; "CLOSED") | .closedByPullRequestsReferences.nodes = [{number: 25, state: "MERGED"}]), sub(17; "OPEN")]),
+     (i(17) | .closedByPullRequestsReferences.nodes = [{number: 26, state: "OPEN"}] | .subIssues.nodes = [sub(18; "OPEN")]), (i(18) | by(17))]'
+nxt
+t "a stack with a split layer is offered to build" says_next "next:      /implement 10"
+t "with that layer's own layers in its place, bottom first" sh -c 'grep "^layer:" "$1" | tr -s " " | paste -s -d "|" - | grep -qx "layer: #11 not started|layer: #15 merged in #25|layer: #18 not started|layer: #19 not started"' _ "$T/next.out"
+t "and nothing in the stack is blocked by its own layers" not grep -q '^blocked:' "$T/next.out"
+nx '[i(3), (i(10) | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), i(11), (i(12) | .subIssues.nodes = [sub(17; "OPEN"), sub(18; "OPEN")]),
+     (i(17) | by(11)), (i(18) | by(17) | by(3))]'
+nxt
+t "one of a split layer's own layers blocked from outside holds the stack, its blocker first" says_next "next:      /implement 3"
+t "the stack is listed as blocked by that issue" says_next "blocked:   #10 issue 10  (by #3)"
+nx '[i(2), (i(10) | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), i(11), (i(12) | by(2) | .subIssues.nodes = [sub(17; "OPEN")]), i(17)]'
+nxt
+t "and so does the split layer blocked from outside" says_next "blocked:   #10 issue 10  (by #2)"
+nx '[(i(10) | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), i(11), (i(12) | unmarked | .subIssues.nodes = [sub(17; "OPEN")]), (i(17) | unmarked)]'
+nxt
+t "a split layer's own layer without the mark is offered to plan, by that layer" says_next "next:      /plan 17"
+nx '[(i(10) | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), i(11), (i(12) | .subIssues.nodes = [sub(17; "CLOSED")])]'
+nxt
+t "a stack whose split layer has all its own layers closed is built on" says_next "next:      /implement 10"
+t "the closed one standing in its place" sh -c 'grep "^layer:" "$1" | tr -s " " | paste -s -d "|" - | grep -qx "layer: #11 not started|layer: #17 closed"' _ "$T/next.out"
+t "and the split layer is ready to close" says_next "close:     #12 issue 12  (every sub-issue is closed)"
+nx '[(i(10) | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), i(11),
+     (i(12) | .subIssues.nodes = [sub(17; "OPEN"), {number: 3, state: "OPEN", repository: {nameWithOwner: "example/other"}}]), i(17)]'
+nxt
+t "a split layer's own layer in another repository is left out of the stack" sh -c 'grep "^layer:" "$1" | tr -s " " | paste -s -d "|" - | grep -qx "layer: #11 not started|layer: #17 not started"' _ "$T/next.out"
+t "and named"                           says_next "elsewhere: example/other#3, a sub-issue of #12 in another repository, is left out"
+
 nx '[(i(30) | .subIssues.nodes = [{number: 3, state: "OPEN", repository: {nameWithOwner: "example/other"}}]), (i(31) | .subIssues.nodes = [sub(32; "CLOSED")])]'
 nxt
 t "a sub-issue in another repository is named and left out" says_next "elsewhere: example/other#3, a sub-issue of #30 in another repository, is left out"
@@ -3080,9 +3114,8 @@ t "nor while a started stack has a layer to merge" says_next "next:      /implem
 nx '[(i(20) | goal("v1.2.0")), (i(10) | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), i(11), (i(12) | .subIssues.nodes = [sub(17; "CLOSED")]),
      (i(40) | .subIssues.nodes = [sub(41; "OPEN")]), (i(41) | .subIssues.nodes = [{number: 3, state: "OPEN", repository: {nameWithOwner: "example/other"}}])]' "v1.1.0 v1.2.0"; release_stubs
 nxt
-t "nor while a stack has a layer split into layers of its own, which is not offered to build" says_next "next:      /implement 20"
-t "it waits on that layer"              says_next "blocked:   #10 issue 10  (by #12, split into layers of its own)"
-t "whichever repository the split layer's own layers are in" says_next "blocked:   #40 issue 40  (by #41, split into layers of its own)"
+t "nor while a stack whose split layer has merged a layer of its own has a layer to merge" says_next "next:      /implement 10"
+t "a stack whose split layer has its own layers only elsewhere has nothing to build here" not grep -q '#40' "$T/next.out"
 t "a split layer whose layers are closed is ready to close" says_next "close:     #12 issue 12  (every sub-issue is closed)"
 t "and a layer's sub-issue elsewhere is named" says_next "elsewhere: example/other#3, a sub-issue of #41 in another repository, is left out"
 nx '[(i(6) | .parent = {number: 2, state: "OPEN", repository: {nameWithOwner: "example/other"}}), i(7),
@@ -3141,7 +3174,7 @@ t "/next asks the one command"           says "$NEXT_SKILL" 'The answer comes fr
 t "it says the order the command follows" says "$NEXT_SKILL" 'The order it follows: work that is started and unfinished comes first, then a release that is due, then `/adopt` where the setup on the default branch is older than what `/adopt` now writes, then the current release goal'"'"'s issues (the open milestone with the lowest version above the last release), later goals in version order, and issues in no goal, the oldest first within each.'
 t "an unmarked one is offered to plan"  says "$NEXT_SKILL" 'An issue without `/plan`'"'"'s mark is offered to plan, not to build, and so is a stack with a layer without it, as `/plan <that layer>`.'
 t "and blocked work waits"              says "$NEXT_SKILL" 'Work that waits on an open issue outside it is not offered until that issue is closed.'
-t "and so does a stack with a split layer" says "$NEXT_SKILL" 'So is a stack with a layer that has sub-issues of its own, since a stack is built one level down.'
+t "and a split layer is built through its own layers" says "$NEXT_SKILL" 'A layer that has sub-issues of its own, open or closed, was split: its own layers stand in its place, bottom first, with their marks, blocking links and progress.'
 t "and when a release is due"           says "$NEXT_SKILL" 'A release is due where the project'"'"'s `Release` line is not `none`, the current goal has no open issue, changes have merged since the last release, and no started stack still has a layer to merge.'
 t "with no tracker, the plan file"      says "$NEXT_SKILL" '- `next: unknown`: there is no tracker to read here. Where `/plan` wrote a plan file, its first layer not yet merged is next; where there is none, say that nothing is recorded. A `ready:` line for `/adopt` there comes after a layer already started and before one that is not.'
 t "and it starts nothing"               says "$NEXT_SKILL" 'Do not start the work: the owner runs the command.'
