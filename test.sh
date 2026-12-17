@@ -1861,6 +1861,16 @@ t "asked of GitHub's comparison of that base and the head" has "$STUB/ci.calls" 
 ci t1 t1 '"2026-01-01T00:00:00Z"' '[{"html_url": "https://example.invalid/run/5", "pull_requests": []}]'
 tested
 t "and a run that records no base"       has "$T/ci.output" "skip=false"
+# The baseline's own CI is in the form /adopt writes.
+CI_YML="$SRC/.github/workflows/ci.yml"
+awk '/^    tested:$/ { on = 1 } on && /^  ```$/ { exit } on { sub(/^  /, ""); print }' "$ADOPT_SKILL" > "$T/tested.skill"
+awk '/^  tested:$/ { on = 1 } on && /^  [a-z]/ && !/^  tested:$/ { exit } on { print }' "$CI_YML" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' > "$T/tested.ci"
+t "this repository's CI has the tested job exactly as /adopt writes it" sh -c 'test -s "$1" && cmp -s "$1" "$2"' _ "$T/tested.skill" "$T/tested.ci"
+awk '/^  concurrency:$/ { on = 1 } on && /^  ```$/ { exit } on { sub(/^  /, ""); print }' "$ADOPT_SKILL" > "$T/conc.skill"
+awk '/^concurrency:$/ { on = 1 } on && /^$/ { exit } on { print }' "$CI_YML" > "$T/conc.ci"
+t "and its concurrency"                 sh -c 'test -s "$1" && cmp -s "$1" "$2"' _ "$T/conc.skill" "$T/conc.ci"
+t "with its one suite gated on it"      sh -c 'grep -qxF "    needs: tested" "$1" && grep -qxF "    if: \${{ !cancelled() && needs.tested.outputs.skip != '"'"'true'"'"' }}" "$1"' _ "$CI_YML"
+t "and it runs on a push to main as well as on pull requests" sh -c 'grep -qx "  pull_request:" "$1" && grep -qx "    branches: \[main\]" "$1"' _ "$CI_YML"
 t "/adopt is told to remove one on a refresh" sh -c 'grep -q "may hold a .Reviewers:. line" "$1" && grep -q "Remove the line on a refresh" "$1"' _ "$SRC/skills/adopt/SKILL.md"
 t "/implement takes a run's bound and --reviewers, in a header that is one quoted string" grep -qxF 'argument-hint: "<issue number(s) | what to do | milestone <name>> [--continue <n>] [--reviewers <names>]"' "$SRC/skills/implement/SKILL.md"
 t "and so does /peer-review"            grep -qxF 'argument-hint: "[what the change is for] [--reviewers <names>]"' "$SRC/skills/peer-review/SKILL.md"

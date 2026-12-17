@@ -9,11 +9,61 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.event_name == 'pull_request' && github.workflow_ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  tested:
+    # On a push to the default branch: has this workflow already passed this exact tree, on the
+    # head of the pull request that merged it? Only a proven yes skips the suites.
+    if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      skip: ${{ steps.find.outputs.skip }}
+    steps:
+      - id: find
+        continue-on-error: true
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          RUN: ${{ github.run_id }}
+        run: |
+          skip=false
+          if tree=$(gh api "repos/$REPO/commits/$SHA" --jq .commit.tree.sha) && [ -n "$tree" ] &&
+             wf=$(gh api "repos/$REPO/actions/runs/$RUN" --jq .workflow_id) && [ -n "$wf" ] &&
+             heads=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '.[] | select(.merged_at != null) | .head.sha'); then
+            for head in $heads; do
+              [ "$(gh api "repos/$REPO/commits/$head" --jq .commit.tree.sha)" = "$tree" ] || continue
+              # A run tests the head merged into its base: where the head holds that base, the
+              # merge had the head's tree. A run that records no base proves nothing.
+              runs=$(gh api "repos/$REPO/actions/workflows/$wf/runs?event=pull_request&status=success&head_sha=$head" \
+                --jq '.workflow_runs[] | "\(.html_url) \(.pull_requests[0].base.sha // "")"') || continue
+              passed=""
+              while read -r url base; do
+                [ -n "$base" ] || continue
+                [ "$(gh api "repos/$REPO/compare/$base...$head" --jq .behind_by)" = 0 ] || continue
+                passed=$url
+                break
+              done <<< "$runs"
+              [ -n "$passed" ] || continue
+              echo "The tree of $SHA is the tree of pull request head $head, which this workflow passed in $passed. The suites do not run again."
+              skip=true
+              break
+            done
+          fi
+          [ "$skip" = true ] || echo "No passed run of this workflow covers the tree of $SHA: the suites run in full."
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+
   test:
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
