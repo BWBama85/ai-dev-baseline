@@ -14,8 +14,8 @@ under, and on the next round of a review given `--base`.
   records what the layer adds to its base: each file's header and the lines it removes and adds,
   in order, with no context or line numbers. When the layer below moves and `gh stack rebase
   --upstack` carries a layer onto it, `baseline approved` passes that layer where it adds exactly
-  the patch that passed, and says so. Where a conflict was resolved or the layer was edited, its
-  patch changed and it is reviewed again; where it is not yet on top of the layer below,
+  the patch that passed, and says so. Where resolving a conflict or an edit changed its patch, it
+  is reviewed again; where it is not yet on top of the layer below,
   `approved` says to rebase it first. `/implement` reviews again only the layers `approved` no
   longer passes. The lowest layer, a branch in no stack, and a pass recorded before this release
   are reviewed again as before.

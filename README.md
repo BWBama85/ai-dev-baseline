@@ -261,8 +261,8 @@ something different every round and the review does not settle. So larger work i
   is closed.
 - A fix to a lower layer is made on that layer. `gh stack` then rebases the layers above it and
   force-pushes them with a lease, which is the one force push the rules allow. A layer above that
-  still adds exactly the patch that passed keeps its pass; one whose own patch changed with the
-  rebase, a resolved conflict for instance, is reviewed again.
+  still adds exactly the patch that passed keeps its pass; one whose own patch changed, as
+  resolving a conflict can change it, is reviewed again.
 
 On a host without stacked pull requests the layers land one at a time.
 
