@@ -674,6 +674,7 @@ t "a round of rulings alone sends no patch" not has "$STUB/agy.prompt" "BEGIN PA
 t "nor an empty delta"                  not has "$STUB/codex.prompt" "BEGIN DELTA"
 t "and says nothing changed"            has "$STUB/codex.prompt" "Nothing: the files are as they were in the last round"
 t "PASS names what the majority dropped" has "$T/review.out" "dropped by majority"
+t "with each one's case"                sh -c 'grep -A1 "^     R1-codex-1 from codex: counts wrong\$" "$1" | grep -qx "       case: on every run"' _ "$T/review.out"
 
 fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
 ruling R1-codex-1 ISSUE > "$STUB/codex.reply"; ruling R1-codex-1 ISSUE > "$STUB/agy.reply"
@@ -1444,10 +1445,12 @@ t "it says the review stopped"          has "$T/review.out" "== result: STOPPED"
 t "what the review cost"                grep -qx "What it cost: 5 rounds, on a change of [0-9]* changed lines." "$T/review.out"
 t "where the findings kept landing"     has "$T/review.out" "  11  app.txt"
 t "the blocking findings still open"    has "$T/review.out" "  R5-codex-1  app.txt:2  still counts wrong"
+t "each with its case"                  sh -c 'grep -A1 "^  R5-codex-1  app.txt:2  still counts wrong\$" "$1" | grep -qx "    case: on every run"' _ "$T/review.out"
 t "and what to do next"                 has "$T/review.out" "Next: split the change with /plan, or remove the part the findings keep landing on."
 t "keeping the review's own base and reviewers" says "$T/review.out" "with --restart --task <file>, and the --base and --reviewers this review was started with, where it had them."
 body=$(sed -n "s/^Put \(.*\) on the change's issue as a comment\.\$/\1/p" "$T/review.out")
 t "a comment for the change's issue holds the open findings" has "$body" '- R5-codex-1 `app.txt:2`: still counts wrong'
+t "each with its case"                  has "$body" '- R5-codex-1 `app.txt:2`: still counts wrong (case: on every run)'
 t "and says how many rounds"            has "$body" "stopped after 5 rounds without a pass"
 git -C "$PROJ" commit -q -am "what the stopped review saw"
 t "the branch is not approved: exit 1"  rc_is 1 approved

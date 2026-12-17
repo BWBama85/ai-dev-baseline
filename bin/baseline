@@ -921,7 +921,8 @@ stop_review() {
     "Where the findings landed:\n", (.files[] | "- `\(.file)`: \(.n)"),
     (if (.open | length) == 0 then "\nNo blocking finding was open." else
       "\nBlocking findings still open, which the review that replaces this one is shown:\n",
-      (.open[] | "- \(.id) `\(.file):\(.line)`: \(.problem | gsub("\\s+"; " "))") end)' > "$body" ||
+      (.open[] | "- \(.id) `\(.file):\(.line)`: \(.problem | gsub("\\s+"; " "))"
+        + (if (.case // "") | test("\\S") then " (case: \(.case | gsub("\\s+"; " ")))" else "" end)) end)' > "$body" ||
     die "could not write $body"
   rm -f "$A.rounds"; new_gen
   [ "$(cat "$S/branch" 2>/dev/null)" != "$branch" ] || rm -rf "${S:?}"
@@ -936,7 +937,8 @@ stop_review() {
   printf 'The findings kept landing on:\n'
   printf '%s' "$stop" | jq -r '.files[] | "  \(.n)  \(.file)"'
   printf '%s' "$stop" | jq -r '.open | if length == 0 then empty else "Still open, and kept for the review that replaces this one:",
-    (.[] | "  \(.id)  \(.file):\(.line)  \(.problem | gsub("\\s+"; " "))") end'
+    (.[] | "  \(.id)  \(.file):\(.line)  \(.problem | gsub("\\s+"; " "))"
+      + (if (.case // "") | test("\\S") then "\n    case: \(.case | gsub("\\s+"; " "))" else "" end)) end'
   printf '\nPut %s on the change'"'"'s issue as a comment.\n' "$body"
   if [ "$k" -ge 2 ]; then
     printf '\nThis is review %s of %s to stop: the one before it stopped too, and its change was made smaller.\n' "$k" "$branch"
@@ -1454,7 +1456,7 @@ cmd_review() {
   printf '\n== result: PASS (round %s, every reviewer)\n' "$round"
   jq -r '[.[] | select(.status == "dismissed")] | if length == 0 then empty else
       "   dropped by majority during this review (a reviewer lesson if the same kind comes back):",
-      (.[] | "     \(.id) from \(.by): \(.problem)") end' "$S.last/ledger.json"
+      (.[] | "     \(.id) from \(.by): \(.problem)" + (if (.case // "") | test("\\S") then "\n       case: \(.case)" else "" end)) end' "$S.last/ledger.json"
   printf '   approved tree: %s\n   base: %s\n   record: %s\n' "$(cat "$S.last/tree")" "$base" "$S.last"
   [ ! -e "$A.notes" ] || jq -r '[.notes[] | select(.outcome == null)] | if length == 0 then empty else
       "\n== notes on this branch with no outcome yet: give each one before it ships (/peer-review step 4)",
