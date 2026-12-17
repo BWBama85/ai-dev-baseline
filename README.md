@@ -73,6 +73,10 @@ the day used and by which projects, and that goes to you. The cap lifts at midni
 Only you set another cap, for every day or for one day:
 `git config --global baseline.dailyTokens 3000000`, or
 `git config --global baseline.2026-12-16.dailyTokens 3000000`.
+A review's own files, the prompts, replies and logs of its rounds, are kept after the branch's
+next review passes, or the review stops or starts over: in `baseline-review.kept` in the
+project's git directory, until a later review there finds them kept more than 14 days ago and
+removes them.
 
 ## What gets installed
 

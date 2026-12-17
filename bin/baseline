@@ -47,6 +47,9 @@
 #       `git config --global baseline.dailyTokens 3000000`, `git config --global
 #       baseline.2026-12-16.dailyTokens 3000000`. A reviewer whose CLI answers that its quota is
 #       used up is not asked again in that call.
+#       A review's own files (its prompts, replies and logs) are kept, once the branch's next
+#       review passes or the review stops or starts over, in baseline-review.kept in the
+#       project's git directory, and a later review there removes them 14 days after they were kept.
 #       Every reviewer asked in a round adds one line to this machine's record of what reviews used,
 #       .git/baseline-usage.jsonl in the install: the time, the project, the branch, the round, the
 #       prompt's size, the tokens its CLI reported, how long it took, its verdict, the number of
@@ -864,6 +867,23 @@ cap_room() {
 new_gen() { printf '%s-%s-%s\n' "$(date +%s)" "$$" "$RANDOM" > "$A.gen"; }
 gen_now() { cat "$A.gen" 2>/dev/null || true; }
 
+# A review's own files (its prompts, replies and logs) outlast it: once the branch's next review
+# passes or the review stops or starts over, the session's directory is kept in the project's git
+# directory, shared by its worktrees, and removed by a later review there once it was kept 14 days ago.
+kept_dir() { local c; c=$(cd "$(git rev-parse --git-common-dir)" && pwd -P) || return 1; printf '%s/baseline-review.kept\n' "$c"; }
+# Keep the session directory $1. Where it cannot be kept it is removed, as before.
+keep_review() {
+  local k d
+  [ -d "$1" ] || return 0
+  k=$(kept_dir) && mkdir -p "$k" && d="$k/$(date -u +%Y%m%dT%H%M%SZ)-$$-$RANDOM" && mv "$1" "$d" && touch "$d" && return 0
+  rm -rf "${1:?}"
+}
+prune_kept() {
+  local k
+  k=$(kept_dir) && [ -d "$k" ] || return 0
+  find "$k" -mindepth 1 -maxdepth 1 -mmin +20160 -exec rm -rf {} + 2>/dev/null
+}
+
 # The five files the findings landed on most, from the branch's record, each line "  <n>  <file>".
 landed_on() {
   jq -r '.files // {} | to_entries | sort_by(-.value) | .[0:5][] | "  \(.value)  \(.key)"' "$A.rounds" 2>/dev/null
@@ -925,7 +945,7 @@ stop_review() {
         + (if (.case // "") | test("\\S") then " (case: \(.case | gsub("\\s+"; " ")))" else "" end)) end)' > "$body" ||
     die "could not write $body"
   rm -f "$A.rounds"; new_gen
-  [ "$(cat "$S/branch" 2>/dev/null)" != "$branch" ] || rm -rf "${S:?}"
+  [ "$(cat "$S/branch" 2>/dev/null)" != "$branch" ] || keep_review "$S"
   n=$(printf '%s' "$stop" | jq -r '.rounds')
   if printf '%s' "$stop" | jq -e '.halt.round != null' > /dev/null; then
     printf '%s' "$stop" | jq -r '.halt | "baseline review: stopped. This review has gone \(.round) rounds without a pass, and round \(.round) left \(.left)\nblocking findings to fix, no fewer than the \(.before_left) round \(.before) left: the fixes were making as many problems as they closed."'
@@ -987,6 +1007,7 @@ cmd_review() {
   take_lock || die "a review is already running in this worktree (process $(lock_owner "$LOCK")). If none is, remove $LOCK and $LOCK.reclaim."
   W=""
   trap '[ "$(lock_owner "$LOCK")" != "$$" ] || rm -f "${LOCK:?}"; [ -z "$W" ] || rm -rf "${W:?}"' EXIT
+  prune_kept
 
   # The full name is read and trimmed, since the short form changes when a tag has the same name.
   branch=$(git symbolic-ref --quiet HEAD 2>/dev/null) && branch=${branch#refs/heads/} || branch="(detached)"
@@ -998,10 +1019,10 @@ cmd_review() {
   [ "$rset" -eq 0 ] || reviewers=$(reviewers_named "$named") || exit 3
   [ -z "$task" ]     || { [ -f "$task" ] && [ -r "$task" ] && [ -s "$task" ]; } || die "the task must be a readable file that is not empty: $task"
   [ -z "$disputes" ] || { [ -f "$disputes" ] && [ -r "$disputes" ]; } || die "cannot read the disputes file $disputes"
-  if [ -d "$S" ] && { [ "$restart" -eq 1 ] || [ "$(cat "$S/branch" 2>/dev/null)" != "$branch" ]; }; then rm -rf "$S"; fi
+  if [ -d "$S" ] && { [ "$restart" -eq 1 ] || [ "$(cat "$S/branch" 2>/dev/null)" != "$branch" ]; }; then keep_review "$S"; fi
   # A session carries on only in the generation of the branch it was made in. A pass or a stop of
   # the branch, which may have come in another worktree, starts a new one and ends the session.
-  if [ -d "$S" ] && [ -e "$S/gen" ] && [ "$(gen_now)" != "$(cat "$S/gen")" ]; then rm -rf "$S"; fi
+  if [ -d "$S" ] && [ -e "$S/gen" ] && [ "$(gen_now)" != "$(cat "$S/gen")" ]; then keep_review "$S"; fi
 
   # A session whose first round never reached the reviewers holds nothing: it starts over from
   # the arguments. Once a round has been sent to them the review is in progress, even if that
@@ -1444,7 +1465,7 @@ cmd_review() {
   # The pass goes on record for every worktree only once this review's own record is saved.
   # The pass names itself, so that only the record of this very pass can carry it on later.
   git rev-parse "$snap^{tree}" > "$S/tree" && [ -s "$S/tree" ] &&
-    printf '%s-%s-%s\n' "$(date +%s)" "$$" "$RANDOM" > "$S/pass" && rm -rf "$S.last" && mv "$S" "$S.last" &&
+    printf '%s-%s-%s\n' "$(date +%s)" "$$" "$RANDOM" > "$S/pass" && keep_review "$S.last" && mv "$S" "$S.last" &&
     mkdir -p "$(dirname "$A")" && printf '%s\n%s\n%s\n%s\n' "$(cat "$S.last/tree")" "$base" "$parent" "$(cat "$S.last/pass")" > "$A" || {
     printf '\n== result: FAIL. Every reviewer passed, but the result could not be saved in %s.\n   Free the space or fix the permissions, then run %s review again.\n' "$S" "$SELF"
     review_totals

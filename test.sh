@@ -661,6 +661,32 @@ git -C "$PROJ" switch -q work; git -C "$PROJ" reset -q --hard "$w0"; git -C "$PR
 t "/peer-review says a change after a pass is reviewed without --task" grep -qF 'run step 2'"'"'s call again without `--task`' "$SRC/skills/peer-review/SKILL.md"
 t "and no longer says to start a new review after every change" not grep -qF -- 'start a **new** review from step 2' "$SRC/skills/peer-review/SKILL.md"
 
+# --- review: a review's own files are kept for 14 days ---------------------------------------------
+
+KEPT="$PROJ/.git/baseline-review.kept"
+# kept_review <id>: a review of that id is kept with its first round's reply.
+kept_review() { for d in "$KEPT"/*/; do [ "$(cat "$d/id" 2>/dev/null)" = "$1" ] && [ -s "$d/r1/codex/reply.json" ] && return 0; done; return 1; }
+fresh; review --task "$T/task"; git -C "$PROJ" commit -q -am "what was reviewed"
+id1=$(cat "$PROJ/.git/baseline-review.last/id")
+echo keep-edit >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "an edit after the pass"; stubs
+review --restart --task "$T/task"
+t "a review is kept when the branch's next review passes" kept_review "$id1"
+t "and the review that passed is the record" test "$(cat "$PROJ/.git/baseline-review.last/id")" != "$id1"
+echo keep-edit-2 >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "another edit"
+finding "counts wrong" > "$STUB/codex.reply"; review --restart --task "$T/task"
+id2=$(cat "$PROJ/.git/baseline-review/id")
+t "a review in progress is not kept while it goes on" not kept_review "$id2"
+stubs; review --restart --task "$T/task"
+t "a review is kept when a review starts over" kept_review "$id2"
+old="$KEPT/old" recent="$KEPT/recent"
+mkdir -p "$old" "$recent"
+touch -t "$(jq -nr '(now - 15 * 86400) | strflocaltime("%Y%m%d%H%M.%S")')" "$old"
+touch -t "$(jq -nr '(now - 13 * 86400) | strflocaltime("%Y%m%d%H%M.%S")')" "$recent"
+review
+t "files kept more than 14 days ago are removed by the next review" not test -e "$old"
+t "and files kept less than 14 days ago stay" test -d "$recent"
+t "as do the reviews kept today"        kept_review "$id2"
+
 fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
 echo "R1-codex-1: the task asks for exactly this" > "$T/disputes"
 ruling R1-codex-1 ISSUE > "$STUB/codex.reply"; ruling R1-codex-1 NOT_AN_ISSUE > "$STUB/agy.reply"
