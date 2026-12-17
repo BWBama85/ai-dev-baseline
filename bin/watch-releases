@@ -67,7 +67,14 @@ if [ -n "$open" ]; then
 $new" > /dev/null || { echo "watch-releases: could not add to issue $open" >&2; exit 1; }
   echo "watch-releases: added to issue $open"
 else
-  gh issue create --title "$TITLE" --body "New stable releases of the CLIs this workflow drives. For each one, read the release notes for anything that changes what the baseline relies on, update the machine, and run \`baseline doctor --probe\`. \`/implement\` with this issue's number does that. Close the issue when they have been looked at.
+  gh issue create --title "$TITLE" --body "New stable releases of the CLIs this workflow drives. For each one, read the release notes, update the machine, and run \`baseline doctor --probe\`. Then put each release in one of four classes:
+
+- Break: something the baseline relies on changed or is gone.
+- Default shift: a default the baseline runs under changed: a model, a mode, a flag's value.
+- Candidate: something new the baseline could use.
+- Noise: nothing here depends on it.
+
+A Break and a Default shift are handled before this issue is closed: the baseline is changed for each, or an issue is filed for the change. One Candidate is on trial at a time, as an issue of its own filed the way \`/plan\` files one, with a title that starts \`trial:\`. While such an issue is open, further Candidates are named in the closing comment and not filed. The comment that closes this issue gives each release its class. \`/implement\` with this issue's number does all of this.
 
 $new" || { echo "watch-releases: could not open the issue" >&2; exit 1; }
 fi
