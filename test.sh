@@ -337,7 +337,7 @@ cat > "$BIN/codex" <<'EOF'
 #!/bin/bash
 # The health check asks for a pass with one note: a stub gives it in place of an empty list.
 probe() { grep -q 'health check of a review harness' "$1" && [ ! -f "$STUB/nonote" ] &&
-  sed 's/"findings":\[\]/"findings":[{"file":"note.txt","line":1,"severity":"note","problem":"probe","fix":"none"}]/' || cat; }
+  sed 's/"findings":\[\]/"findings":[{"file":"note.txt","line":1,"severity":"note","problem":"probe","case":"","fix":"none"}]/' || cat; }
 [ "$1" != "--version" ] || { cat "$STUB/codex.version" 2>/dev/null || echo "codex-stub 1"; exit 0; }
 printf '%s\n' "$*" > "$STUB/codex.args"
 out=""; dir=""
@@ -374,7 +374,7 @@ cat > "$BIN/agy" <<'EOF'
 #!/bin/bash
 # The health check asks for a pass with one note: a stub gives it in place of an empty list.
 probe() { grep -q 'health check of a review harness' "$1" && [ ! -f "$STUB/nonote" ] &&
-  sed 's/"findings":\[\]/"findings":[{"file":"note.txt","line":1,"severity":"note","problem":"probe","fix":"none"}]/' || cat; }
+  sed 's/"findings":\[\]/"findings":[{"file":"note.txt","line":1,"severity":"note","problem":"probe","case":"","fix":"none"}]/' || cat; }
 [ "$1" != "--version" ] || { cat "$STUB/agy.version" 2>/dev/null || echo "agy-stub 1"; exit 0; }
 : > "$STUB/agy.args"
 while [ $# -gt 1 ]; do
@@ -394,7 +394,7 @@ cat > "$BIN/pi" <<'EOF2'
 #!/bin/bash
 # The health check asks for a pass with one note: a stub gives it in place of an empty list.
 probe() { grep -q 'health check of a review harness' "$1" && [ ! -f "$STUB/nonote" ] &&
-  sed 's/"findings":\[\]/"findings":[{"file":"note.txt","line":1,"severity":"note","problem":"probe","fix":"none"}]/' || cat; }
+  sed 's/"findings":\[\]/"findings":[{"file":"note.txt","line":1,"severity":"note","problem":"probe","case":"","fix":"none"}]/' || cat; }
 [ "$1" != "--version" ] || { cat "$STUB/pi.version" 2>/dev/null || echo "pi-stub 1"; exit 0; }
 # Its sign-in check answers as Pi does: a JSON object with a status, and an exit status to match.
 if [ "$1 $2" = "auth check" ]; then
@@ -430,12 +430,12 @@ done
 rm -f "$SYS/codex" "$SYS/agy" "$SYS/gemini" "$SYS/pi" "$SYS/gh"
 
 PASS='{"verdict":"PASS","findings":[],"rulings":[]}'
-finding() { printf '{"verdict":"FINDINGS","findings":[{"file":"app.txt","line":2,"severity":"blocking","problem":"%s","fix":"count properly"}],"rulings":[]}\n' "$1"; }
-note()    { printf '{"verdict":"PASS","findings":[{"file":"app.txt","line":3,"severity":"note","problem":"%s","fix":"say so"}],"rulings":[]}\n' "$1"; }
+finding() { printf '{"verdict":"FINDINGS","findings":[{"file":"app.txt","line":2,"severity":"blocking","problem":"%s","case":"on every run","fix":"count properly"}],"rulings":[]}\n' "$1"; }
+note()    { printf '{"verdict":"PASS","findings":[{"file":"app.txt","line":3,"severity":"note","problem":"%s","case":"on every run","fix":"say so"}],"rulings":[]}\n' "$1"; }
 ruling()  { printf '{"verdict":"PASS","findings":[],"rulings":[{"id":"%s","ruling":"%s","reason":"because"}]}\n' "$1" "$2"; }
 blocking() { # blocking <n> <problem>: n blocking findings, on app.txt from line 2
   jq -nc --argjson n "$1" --arg p "$2" '{verdict: "FINDINGS", rulings: [],
-    findings: [range($n) | {file: "app.txt", line: (. + 2), severity: "blocking", problem: $p, fix: "count properly"}]}'
+    findings: [range($n) | {file: "app.txt", line: (. + 2), severity: "blocking", problem: $p, case: "on every run", fix: "count properly"}]}'
 }
 stubs()   { find "$STUB" -type f -delete; echo "$PASS" > "$STUB/codex.reply"; echo "$PASS" > "$STUB/agy.reply"; echo "$PASS" > "$STUB/pi.reply"; }
 # A review names its reviewers only where a test sets REVIEWERS, as the owner would ask for them.
@@ -740,7 +740,7 @@ rm "$NOTES"
 t "a branch with no record of notes, as an earlier release left it, is approved" approved
 
 # A review that starts over keeps the notes the branch already has.
-fresh; printf '{"verdict":"PASS","findings":[{"file":"app.txt","line":3,"severity":"note","problem":"first","fix":"f"},{"file":"app.txt","line":4,"severity":"note","problem":"second","fix":"f"}],"rulings":[]}\n' > "$STUB/codex.reply"
+fresh; printf '{"verdict":"PASS","findings":[{"file":"app.txt","line":3,"severity":"note","problem":"first","case":"on every run","fix":"f"},{"file":"app.txt","line":4,"severity":"note","problem":"second","case":"on every run","fix":"f"}],"rulings":[]}\n' > "$STUB/codex.reply"
 review --task "$T/task" --base main; git -C "$PROJ" commit -q -am "what was reviewed"
 echo note-fixed >> "$PROJ/app.txt"; git -C "$PROJ" commit -q -am "fix the first note"
 echo "N1: fixed $(git -C "$PROJ" rev-parse HEAD)" > "$T/outcomes"; approved --notes "$T/outcomes"; stubs
@@ -754,7 +754,7 @@ echo "N2: left out of scope" > "$T/outcomes"
 t "until it has an outcome"             approved --notes "$T/outcomes"
 t "and the record holds both, the first one's fix included" has "$T/approved.out" "(N1): fixed in"
 
-fresh; printf '{"verdict":"FINDINGS","findings":[{"file":"app.txt","line":2,"severity":"blocking","problem":"counts wrong","fix":"f"},{"file":"app.txt","line":3,"severity":"note","problem":"an aside","fix":"f"}],"rulings":[]}\n' > "$STUB/codex.reply"
+fresh; printf '{"verdict":"FINDINGS","findings":[{"file":"app.txt","line":2,"severity":"blocking","problem":"counts wrong","case":"on every run","fix":"f"},{"file":"app.txt","line":3,"severity":"note","problem":"an aside","case":"on every run","fix":"f"}],"rulings":[]}\n' > "$STUB/codex.reply"
 t "a blocking finding beside a note: exit 1" rc_is 1 review --task "$T/task"
 t "only the blocking one is to fix"     sh -c 'grep -qx "   to fix: R1-codex-1" "$1"' _ "$T/review.out"
 echo "R1-codex-2: only an aside" > "$T/disputes"
@@ -774,6 +774,66 @@ t "by the count of both kinds"          has "$T/review.out" "1 of 3 say it is no
 t "every reviewer could rule NOTE"      has "$STUB/codex.prompt" "NOTE if it is real but only a note"
 t "and the pass lists it as a note"     has "$T/review.out" "   N1  app.txt:2  counts wrong"
 t "the rules no longer say every finding is fixed before a pass" not grep -qF "no shipping with a finding open" "$SRC/rules/baseline.md"
+
+# --- review: a blocking finding names the case in which it fails --------------------------------
+
+t "the reply's shape requires a case on every finding" jq -e '.properties.findings.items.required | index("case")' "$SRC/prompts/reply.schema.json"
+fresh; finding "counts wrong" > "$STUB/codex.reply"
+t "a blocking finding with its case: exit 1" rc_is 1 review --task "$T/task"
+t "the reviewers were told what goes in the case" says "$STUB/codex.prompt" 'The `case` is the input, the state or the sequence of steps in which the change gives a wrong result, reached the way the project is used.'
+t "and what becomes of a blocking finding without one" says "$STUB/codex.prompt" 'a blocking finding whose `case` is empty is recorded as a note.'
+t "the case is shown with the finding to fix" sh -c 'grep -A2 "^R1-codex-1  app.txt:2$" "$1" | grep -qx "    case: on every run"' _ "$T/review.out"
+stubs; echo four >> "$PROJ/app.txt"
+t "once it is fixed the review passes"  review
+t "a later round shows the case under what was fixed" sh -c 'sed -n "/the author says fixed/,/^### What changed/p" "$1" | grep -qx "  case: on every run"' _ "$STUB/codex.prompt"
+fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
+echo "R1-codex-1: nobody counts an empty file" > "$T/disputes"
+ruling R1-codex-1 ISSUE > "$STUB/codex.reply"; ruling R1-codex-1 ISSUE > "$STUB/agy.reply"
+review --disputes "$T/disputes"
+t "and under what is disputed"          sh -c 'sed -n "/you must rule on every one/,/the author answers/p" "$1" | grep -qx "  case: on every run"' _ "$STUB/agy.prompt"
+
+caseless() { # caseless <case>: one blocking finding, on app.txt line 2, whose case is <case>
+  jq -nc --arg c "$1" '{verdict: "FINDINGS", rulings: [],
+    findings: [{file: "app.txt", line: 2, severity: "blocking", problem: "the name reads oddly", case: $c, fix: "rename it"}]}'
+}
+fresh; caseless "" > "$STUB/codex.reply"
+t "a blocking finding with an empty case does not fail the round: exit 0" review --task "$T/task"
+t "the round names it as turned into a note" has "$T/review.out" "N1  app.txt:2  (note: marked blocking, but it names no case in which it fails)"
+t "it is on the branch's record of notes" jq -e '.notes | length == 1 and .[0].id == "N1" and .[0].problem == "the name reads oddly"' "$NOTES"
+t "and listed with the pass, to be answered" has "$T/review.out" "   N1  app.txt:2  the name reads oddly"
+git -C "$PROJ" commit -q -am "what was reviewed"
+t "so the pass is not approved before it has an outcome: exit 1" rc_is 1 approved
+echo "N1: left the name is the one the task uses" > "$T/outcomes"
+t "and is approved once it has one, like any note" approved --notes "$T/outcomes"
+fresh; jq -nc '{verdict: "FINDINGS", rulings: [], findings: [
+    {file: "app.txt", line: 2, severity: "blocking", problem: "counts wrong", case: "an empty file", fix: "f"},
+    {file: "app.txt", line: 3, severity: "blocking", problem: "could be more robust", case: " \n\t ", fix: "f"}]}' > "$STUB/codex.reply"
+t "a blocking finding whose case is white space, beside one with a case: exit 1" rc_is 1 review --task "$T/task"
+t "only the one with a case is to fix"  sh -c 'grep -qx "   to fix: R1-codex-1" "$1"' _ "$T/review.out"
+t "the other is named as turned into a note" has "$T/review.out" "N1  app.txt:3  (note: marked blocking, but it names no case in which it fails)"
+echo "R1-codex-2: no reason" > "$T/disputes"
+t "and cannot be disputed, as a note cannot: exit 3" rc_is 3 review --disputes "$T/disputes"
+fresh; caseless "" > "$STUB/codex.reply"; caseless "  " > "$STUB/agy.reply"
+t "a round whose only blocking findings name no case passes: exit 0" review --task "$T/task"
+t "with both of them notes"             jq -e '[.notes[].id] == ["N1", "N2"]' "$NOTES"
+t "/peer-review says a blocking finding needs its case" says "$SRC/skills/peer-review/SKILL.md" "A blocking finding needs its case: the input, the state or the sequence of steps in which the change gives a wrong result."
+t "and what becomes of one without"     says "$SRC/skills/peer-review/SKILL.md" "One that names none is recorded as a note, and the round says so."
+t "the README says both"                says "$SRC/README.md" "A blocking finding names its case, the input, state or steps in which the change goes wrong, in a field of its own: one that leaves it empty is recorded as a note."
+
+# A review in flight whose record was written before a finding had a case carries on.
+fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
+jq 'map(del(.case))' "$PROJ/.git/baseline-review/ledger.json" > "$T/ledger.old" &&
+  mv "$T/ledger.old" "$PROJ/.git/baseline-review/ledger.json"
+stubs; echo four >> "$PROJ/app.txt"
+t "a review whose record holds a finding with no case carries on: exit 0" review
+t "and shows that finding as before"    sh -c 'grep -qx -- "- R1-codex-1  \`app.txt:2\`  counts wrong" "$1"' _ "$STUB/codex.prompt"
+fresh; finding "counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
+jq 'map(del(.case))' "$PROJ/.git/baseline-review/ledger.json" > "$T/ledger.old" &&
+  mv "$T/ledger.old" "$PROJ/.git/baseline-review/ledger.json"
+echo "R1-codex-1: nobody counts an empty file" > "$T/disputes"
+ruling R1-codex-1 ISSUE > "$STUB/codex.reply"; ruling R1-codex-1 ISSUE > "$STUB/agy.reply"
+t "and one disputed then is ruled on: exit 1" rc_is 1 review --disputes "$T/disputes"
+t "upheld as before"                    has "$T/review.out" "R1-codex-1  UPHELD: fix it"
 
 # --- review: a reviewer that cannot answer ----------------------------------------------------
 
@@ -804,25 +864,30 @@ stubs
 REVIEWERS="Gemini, codex" t "the same reviewers in another order and spelling are the same: the round goes on" review
 
 export BASELINE_REVIEW_ATTEMPTS=1
-fresh; printf '{"verdict":"PASS","findings":[{"file":"a","line":1,"severity":"blocking","problem":"p","fix":"f"}],"rulings":[]}' > "$STUB/agy.reply"
+fresh; printf '{"verdict":"PASS","findings":[{"file":"a","line":1,"severity":"blocking","problem":"p","case":"on every run","fix":"f"}],"rulings":[]}' > "$STUB/agy.reply"
 t "PASS with a blocking finding is not a usable reply: exit 2" rc_is 2 review --task "$T/task"
-fresh; printf '{"verdict":"FINDINGS","findings":[{"file":"a","line":1,"severity":"note","problem":"p","fix":"f"}],"rulings":[]}' > "$STUB/agy.reply"
+fresh; printf '{"verdict":"FINDINGS","findings":[{"file":"a","line":1,"severity":"note","problem":"p","case":"on every run","fix":"f"}],"rulings":[]}' > "$STUB/agy.reply"
 t "nor is FINDINGS with notes alone: exit 2" rc_is 2 review --task "$T/task"
-fresh; printf '{"verdict":"FINDINGS","findings":[{"file":"a","line":1,"problem":"p","fix":"f"}],"rulings":[]}' > "$STUB/codex.reply"
+fresh; printf '{"verdict":"FINDINGS","findings":[{"file":"a","line":1,"problem":"p","case":"on every run","fix":"f"}],"rulings":[]}' > "$STUB/codex.reply"
 t "a finding that does not say whether it blocks is refused: exit 2" rc_is 2 review --task "$T/task"
 t "and it says what is missing"         has "$T/review.out" "a severity of blocking or note"
-fresh; printf '{"verdict":"FINDINGS","findings":[{"file":"a","line":1,"severity":"minor","problem":"p","fix":"f"}],"rulings":[]}' > "$STUB/codex.reply"
+fresh; printf '{"verdict":"FINDINGS","findings":[{"file":"a","line":1,"severity":"blocking","problem":"p","fix":"f"}],"rulings":[]}' > "$STUB/codex.reply"
+t "a finding with no case is refused: exit 2" rc_is 2 review --task "$T/task"
+t "and it says a case is part of the shape" has "$T/review.out" "a problem, a case and a fix"
+fresh; printf '{"verdict":"FINDINGS","findings":[{"file":"a","line":1,"severity":"blocking","problem":"p","case":null,"fix":"f"}],"rulings":[]}' > "$STUB/codex.reply"
+t "nor one whose case is not text: exit 2" rc_is 2 review --task "$T/task"
+fresh; printf '{"verdict":"FINDINGS","findings":[{"file":"a","line":1,"severity":"minor","problem":"p","case":"on every run","fix":"f"}],"rulings":[]}' > "$STUB/codex.reply"
 t "nor one with another severity: exit 2" rc_is 2 review --task "$T/task"
 fresh; printf '  \n' > "$STUB/codex.reply"
 t "a blank reply is not a pass: exit 2" rc_is 2 review --task "$T/task"
 t "and it says what was wrong"          has "$T/review.out" "not exactly one JSON object"
 fresh; { echo "$PASS"; finding "second object"; } > "$STUB/codex.reply"
 t "two objects in one reply are refused: exit 2" rc_is 2 review --task "$T/task"
-fresh; printf '{"verdict":"FINDINGS","findings":[{"file":"a","severity":"blocking","problem":"p","fix":"f"}],"rulings":[]}' > "$STUB/codex.reply"
+fresh; printf '{"verdict":"FINDINGS","findings":[{"file":"a","severity":"blocking","problem":"p","case":"on every run","fix":"f"}],"rulings":[]}' > "$STUB/codex.reply"
 t "a finding with no line is refused: exit 2" rc_is 2 review --task "$T/task"
 fresh; ruling R1-codex-1 NOT_AN_ISSUE > "$STUB/codex.reply"
 t "a ruling on something that is not disputed is refused: exit 2" rc_is 2 review --task "$T/task"
-fresh; printf '{"verdict":"FINDINGS","findings":[{"file":"a","line":1.5,"severity":"blocking","problem":"p","fix":"f"}],"rulings":[]}' > "$STUB/codex.reply"
+fresh; printf '{"verdict":"FINDINGS","findings":[{"file":"a","line":1.5,"severity":"blocking","problem":"p","case":"on every run","fix":"f"}],"rulings":[]}' > "$STUB/codex.reply"
 t "a line number that is not whole is refused: exit 2" rc_is 2 review --task "$T/task"
 fresh; printf '{"verdict":"PASS","findings":[],"rulings":[],"note":"extra"}' > "$STUB/codex.reply"
 t "a field the schema does not allow is refused: exit 2" rc_is 2 review --task "$T/task"
@@ -1468,7 +1533,7 @@ t "naming round 3"                      has "$T/review.out" "Round 4 without a p
 fresh; blocking 2 "still counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
 fixed 1; review
 printf '%s\n' "R2-codex-1: true only of an empty file" > "$T/disputes"
-jq -nc '{verdict: "FINDINGS", findings: [{file: "app.txt", line: 2, severity: "blocking", problem: "still counts wrong", fix: "count properly"}],
+jq -nc '{verdict: "FINDINGS", findings: [{file: "app.txt", line: 2, severity: "blocking", problem: "still counts wrong", case: "on every run", fix: "count properly"}],
   rulings: [{id: "R2-codex-1", ruling: "NOT_AN_ISSUE", reason: "because"}]}' > "$STUB/codex.reply"
 t "a round whose vote drops one of two findings, leaving one new: exit 1" rc_is 1 review --disputes "$T/disputes"
 t "counts only what is left to fix: fewer than round 2" has "$T/review.out" "Round 3 left 1 blocking finding to fix, fewer than the 2 round 2 left."
@@ -1476,7 +1541,7 @@ t "counts only what is left to fix: fewer than round 2" has "$T/review.out" "Rou
 fresh; blocking 2 "still counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
 fixed 1; review
 printf '%s\n' "R2-codex-1: does not block" > "$T/disputes"
-jq -nc '{verdict: "FINDINGS", findings: [{file: "app.txt", line: 2, severity: "blocking", problem: "still counts wrong", fix: "count properly"}],
+jq -nc '{verdict: "FINDINGS", findings: [{file: "app.txt", line: 2, severity: "blocking", problem: "still counts wrong", case: "on every run", fix: "count properly"}],
   rulings: [{id: "R2-codex-1", ruling: "NOTE", reason: "because"}]}' > "$STUB/codex.reply"
 t "a round whose vote keeps one of two findings as a note: exit 1" rc_is 1 review --disputes "$T/disputes"
 t "does not count the note: fewer than round 2" has "$T/review.out" "Round 3 left 1 blocking finding to fix, fewer than the 2 round 2 left."
@@ -1553,7 +1618,7 @@ git -C "$PROJ" reset -q --hard; git -C "$PROJ" switch -q work; git -C "$PROJ" st
 t "and back on the branch that went the limit, the review stops: exit 4" rc_is 4 review --task "$T/task"
 t "with the findings still open"        has "$T/review.out" "  R2-codex-1  app.txt:2  still counts wrong"
 
-fresh; printf '{"verdict":"FINDINGS","findings":[{"file":"parser.c","line":1,"severity":"blocking","problem":"a","fix":"f"},{"file":"parser.c","line":2,"severity":"blocking","problem":"b","fix":"f"}],"rulings":[]}\n' > "$STUB/codex.reply"
+fresh; printf '{"verdict":"FINDINGS","findings":[{"file":"parser.c","line":1,"severity":"blocking","problem":"a","case":"on every run","fix":"f"},{"file":"parser.c","line":2,"severity":"blocking","problem":"b","case":"on every run","fix":"f"}],"rulings":[]}\n' > "$STUB/codex.reply"
 review --task "$T/task"; finding "still counts wrong" > "$STUB/codex.reply"; review --restart --task "$T/task"
 t "after a restart, the stop: exit 4"   rc_is 4 review
 t "names where the findings landed before the restart too, the most first" sh -c 'grep -A1 "^The findings kept landing on:" "$1" | grep -qx "  2  parser.c"' _ "$T/review.out"

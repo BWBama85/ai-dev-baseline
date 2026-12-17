@@ -24,8 +24,10 @@ you ──▶ Claude: ready ▶ understand ▶ build ▶ check ──▶ Codex �
    from a copy of the tracked files, and replies in a fixed JSON shape: `PASS`, or a list of
    findings. Each finding is **blocking** (a wrong result, a crash or lost data in normal use, a
    security hole, a part of the task not done, a broken project rule) or a **note** (anything
-   else that is real), and only a blocking one stops a pass. Another reviewer takes part, beside
-   Codex or in its place, only where you name it (see "Who reviews").
+   else that is real), and only a blocking one stops a pass. A blocking finding names its case,
+   the input, state or steps in which the change goes wrong, in a field of its own: one that
+   leaves it empty is recorded as a note. Another reviewer takes part, beside Codex or in its
+   place, only where you name it (see "Who reviews").
 4. **Claude fixes or disputes.** A blocking finding Claude agrees with is fixed. One Claude
    believes is wrong is disputed, and then every reviewer rules on it, including one who did not
    raise it. It is dropped only when a majority of all agents says it is not an issue: with Codex

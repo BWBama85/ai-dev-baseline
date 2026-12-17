@@ -9,12 +9,13 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["file", "line", "severity", "problem", "fix"],
+        "required": ["file", "line", "severity", "problem", "case", "fix"],
         "properties": {
           "file": { "type": "string" },
           "line": { "type": "integer" },
           "severity": { "type": "string", "enum": ["blocking", "note"] },
           "problem": { "type": "string" },
+          "case": { "type": "string" },
           "fix": { "type": "string" }
         }
       }
