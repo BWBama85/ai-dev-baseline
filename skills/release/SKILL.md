@@ -77,7 +77,8 @@ In this order, since each can change the answer to the next:
 
 If you were given a version whose `Release <version>` pull request has already merged and which
 has no tag, the preparation is done (this is the second run under `Merge: manual`): go to step 5
-with that pull request. Otherwise, first read the project's description for its users: its
+with that pull request, or, where more than one of that title has merged, with the last to merge.
+Otherwise, first read the project's description for its users: its
 README, and the documentation the README links to inside the repository. Read it against what
 this release holds beyond the last one, the merged pull requests and the diff as step 3 reads
 them, and note each place where that made it untrue or left it out: a command, an option, a
@@ -103,9 +104,9 @@ nothing to prepare: go to step 5. Otherwise:
 
 ## 5. Tag the exact commit
 
-- The commit to tag is the merge of step 4's pull request
-  (`gh pr view <n> --json mergeCommit --jq .mergeCommit.oid`), or the candidate when step 4 had
-  nothing to prepare. Fetch, so that the commit is here, and confirm it is on the default branch
+- The commit to tag is the merge of the last `Release <version>` pull request to merge, step 4's
+  or the correction below (`gh pr view <n> --json mergeCommit --jq .mergeCommit.oid`), or the
+  candidate when step 4 had nothing to prepare. Fetch, so that the commit is here, and confirm it is on the default branch
   (`git merge-base --is-ancestor <commit> origin/<default>`).
 - Read again what it holds beyond the last release, as in step 2: that is this release,
   including anything that merged while it was being prepared.
@@ -113,9 +114,9 @@ nothing to prepare: go to step 5. Otherwise:
     that miss something are no reason to stop, since step 6 writes the published notes from what
     this commit holds; complete the changelog file afterwards through an ordinary change.
   - The description for users no longer describes it (something merged since step 4 changed what
-    it says): do not tag yet. Correct it as step 4 does, in a pull request of its own that goes
-    through the check and `/peer-review`, merge that the way step 4 merges, and take this step
-    again from its start, with that merge as the commit to tag.
+    it says): do not tag yet. Correct it as step 4 does, in a pull request of its own, also titled
+    `Release <version>`, that goes through the check and `/peer-review`. Merge that the way step 4
+    merges, and take this step again from its start, with that merge as the commit to tag.
   - The version no longer fits it (a breaking change landed under a patch number): do not tag.
     That version is given up, which costs nothing since it has no tag. Start again at step 2,
     choosing the version afresh and not the one you were given. In step 4 the given-up version's

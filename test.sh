@@ -2344,7 +2344,11 @@ t "the correction is made so the tag describes the release" says "$REL_SKILL" '-
 t "in the release's pull request, through the check and the review" says "$REL_SKILL" 'The correction is part of the `Release <version>` pull request, so it goes through the check and `/peer-review` with the rest.'
 t "and with nothing to correct it is left" says "$REL_SKILL" 'With nothing to correct, the description is left as it is.'
 t "a release is not tagged while the description is untrue of it" says "$REL_SKILL" '- The description for users no longer describes it (something merged since step 4 changed what it says): do not tag yet.'
-t "the correction is reviewed and merged, then tagged" says "$REL_SKILL" 'Correct it as step 4 does, in a pull request of its own that goes through the check and `/peer-review`, merge that the way step 4 merges, and take this step again from its start, with that merge as the commit to tag.'
+t "a release goes on only while both still fit" says "$REL_SKILL" '- The version still fits it, and the description for users still describes it: go on.'
+t "the correction is reviewed, under the release's own title" says "$REL_SKILL" 'Correct it as step 4 does, in a pull request of its own, also titled `Release <version>`, that goes through the check and `/peer-review`.'
+t "and merged, then tagged"             says "$REL_SKILL" 'Merge that the way step 4 merges, and take this step again from its start, with that merge as the commit to tag.'
+t "the commit to tag is the last release pull request's merge" says "$REL_SKILL" '- The commit to tag is the merge of the last `Release <version>` pull request to merge, step 4'"'"'s or the correction below (`gh pr view <n> --json mergeCommit --jq .mergeCommit.oid`), or the candidate when step 4 had nothing to prepare.'
+t "and a second manual run takes the last to merge" says "$REL_SKILL" 'If you were given a version whose `Release <version>` pull request has already merged and which has no tag, the preparation is done (this is the second run under `Merge: manual`): go to step 5 with that pull request, or, where more than one of that title has merged, with the last to merge.'
 t "nothing tells a release to correct the description after the tag" not says "$REL_SKILL" 'correct it afterwards the same way'
 
 # Every command baseline help lists is in the README's list of them, and help lists them all.
