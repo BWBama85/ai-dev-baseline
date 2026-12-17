@@ -548,15 +548,15 @@ snapshot() {
 own_patch() {
   local d gd
   gd=$(git rev-parse --absolute-git-dir) && d=$(mktemp -d "${TMPDIR:-/tmp}/baseline-own.XXXXXX") || return 1
-  if ( cd "$d" && GIT_DIR="$gd" GIT_INDEX_FILE="$d/index" git -c core.attributesFile=/dev/null --work-tree="$d" \
+  if ( cd "$d" && GIT_DIR="$gd" GIT_INDEX_FILE="$d/index" GIT_ATTR_NOSYSTEM=1 git -c core.attributesFile=/dev/null --work-tree="$d" \
          diff-tree -p -r -U0 --no-renames --no-ext-diff --no-textconv --no-color --binary "$1" "$2" ) > "$d/patch" &&
-     awk 'function out() { printf "%s", m; printf "%s", p; m = p = "" }
+     awk 'function out(  i) { for (i = 1; i <= nm; i++) print m[i]; for (i = 1; i <= np; i++) print p[i]; nm = np = 0 }
           /^diff --git / { out(); h = 1 }
           /^@@ / { h = 0; next }
           h { if ($0 !~ /^index /) print; next }
-          /^-/ { m = m $0 "\n"; w = "m"; next }
-          /^\+/ { p = p $0 "\n"; w = "p"; next }
-          /^\\/ { if (w == "m") m = m $0 "\n"; else p = p $0 "\n"; next }
+          /^-/ { m[++nm] = $0; w = "m"; next }
+          /^\+/ { p[++np] = $0; w = "p"; next }
+          /^\\/ { if (w == "m") m[++nm] = $0; else p[++np] = $0; next }
           { print }
           END { out() }' "$d/patch" > "$d/own" && git hash-object "$d/own"; then
     rm -rf "$d"
