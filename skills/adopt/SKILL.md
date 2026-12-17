@@ -140,10 +140,13 @@ Where the CI is GitHub Actions, change each workflow under `.github/workflows/` 
   ```
 
 - Where the whole workflow checks the change and does the same whatever started it, it also
-  runs on a push to the default branch and is gated whole. That is: every job checks the change
-  (tests, lint, a build) and none deploys, publishes or otherwise acts on a push, and nothing in
-  it as it stands reads which event started it or what only one event has (`github.event_name`,
-  `github.event`, `github.head_ref`, `github.base_ref`). Add the push trigger for the default
+  runs on a push to the default branch and is gated whole. That is, leaving out what this page
+  adds (the `concurrency` above, the job `tested`, and the `needs` and condition it gives other
+  jobs): every job checks the change (tests, lint, a build) and none deploys, publishes or
+  otherwise acts on a push; nothing reads which event started it or what only one event has
+  (`github.event_name`, `github.event`, `github.head_ref`, `github.base_ref`); and no job runs
+  whatever its needs did (an `if` with `always()`, `!cancelled()` or `failure()`). On a refresh,
+  what an earlier `/adopt` added is brought in line with this page. Add the push trigger for the default
   branch where it lacks one, so that a tree no pull request's run covered is tested where it
   lands. Add the job `tested` below, exactly as written, and give each job with no `needs`
   `needs: tested` and the condition `!cancelled() && needs.tested.outputs.skip != 'true'`,
