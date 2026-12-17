@@ -3,6 +3,26 @@
 Installs follow the newest `v*` tag, so each entry here reaches every project the next time work
 starts there.
 
+## 4.9.0
+
+A stack whose layer was split is built again, and two skills no longer contradict themselves.
+
+### Changed
+
+- **A split stack layer no longer holds its stack.** Where `/plan` has split a layer of a stack
+  into sub-issues of its own, open or closed, those sub-issues stand in its place, bottom first,
+  and so does any of them that was split in turn. `/next` offers the stack with them as its
+  layers, by their own marks, blocking links and progress, where it used to hold the whole stack
+  back, and `/implement` builds them as layers of the same stack. The split layer itself is not
+  built: it is closed, as the parent is, once all its own sub-issues are closed.
+
+### Fixed
+
+- **`/release` step 0** runs `baseline ready` with `--reviewers` where the request named
+  reviewers, as its own later line already asked, and as `/implement` step 0 does.
+- **`/implement` step 2** no longer tells Claude to pass `--yes` to `gh stack merge`, a command
+  step 6 of the same skill forbids. A stack still merges through GitHub's `merge-async` call.
+
 ## 4.8.0
 
 A run can carry a whole release goal to its release, reviews cost what they need and no more, and
