@@ -109,10 +109,13 @@ nothing to prepare: go to step 5. Otherwise:
   (`git merge-base --is-ancestor <commit> origin/<default>`).
 - Read again what it holds beyond the last release, as in step 2: that is this release,
   including anything that merged while it was being prepared.
-  - The version still fits it: go on. Notes that miss something are no reason to stop, since
-    step 6 writes the published notes from what this commit holds; complete the changelog file
-    afterwards through an ordinary change. A description for users that something merged since
-    step 4 made untrue is no reason to stop either: correct it afterwards the same way.
+  - The version still fits it, and the description for users still describes it: go on. Notes
+    that miss something are no reason to stop, since step 6 writes the published notes from what
+    this commit holds; complete the changelog file afterwards through an ordinary change.
+  - The description for users no longer describes it (something merged since step 4 changed what
+    it says): do not tag yet. Correct it as step 4 does, in a pull request of its own that goes
+    through the check and `/peer-review`, merge that the way step 4 merges, and take this step
+    again from its start, with that merge as the commit to tag.
   - The version no longer fits it (a breaking change landed under a patch number): do not tag.
     That version is given up, which costs nothing since it has no tag. Start again at step 2,
     choosing the version afresh and not the one you were given. In step 4 the given-up version's

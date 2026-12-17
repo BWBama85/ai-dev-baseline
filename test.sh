@@ -2343,7 +2343,9 @@ t "no README goes unread on the way to step 5" not says "$REL_SKILL" 'A project 
 t "the correction is made so the tag describes the release" says "$REL_SKILL" '- Correct the description for its users at each place the reading above noted, so that what is published at the tag describes this release.'
 t "in the release's pull request, through the check and the review" says "$REL_SKILL" 'The correction is part of the `Release <version>` pull request, so it goes through the check and `/peer-review` with the rest.'
 t "and with nothing to correct it is left" says "$REL_SKILL" 'With nothing to correct, the description is left as it is.'
-t "something merged since is corrected afterwards" says "$REL_SKILL" 'A description for users that something merged since step 4 made untrue is no reason to stop either: correct it afterwards the same way.'
+t "a release is not tagged while the description is untrue of it" says "$REL_SKILL" '- The description for users no longer describes it (something merged since step 4 changed what it says): do not tag yet.'
+t "the correction is reviewed and merged, then tagged" says "$REL_SKILL" 'Correct it as step 4 does, in a pull request of its own that goes through the check and `/peer-review`, merge that the way step 4 merges, and take this step again from its start, with that merge as the commit to tag.'
+t "nothing tells a release to correct the description after the tag" not says "$REL_SKILL" 'correct it afterwards the same way'
 
 # Every command baseline help lists is in the README's list of them, and help lists them all.
 help_in_readme() { # help_in_readme <readme>: every command `baseline help` lists is in the README's row for baseline
