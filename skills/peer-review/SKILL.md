@@ -163,9 +163,7 @@ before the round that passes and the reviewers have seen it.
 
 Keep going until `PASS` or the stop (exit 4). Do not stop to ask the owner, and never ship with a
 blocking finding open. From the third round without a pass, a failed round says how the review
-stands, and you follow what it says before any fix or dispute. Where it says the review stops
-here, because the round left no fewer blocking findings to fix than the round before, fix nothing
-on this change: run the review once more, which asks no reviewer and ends with exit 4.
+stands, and you follow what it says before any fix or dispute.
 
 **Keeping the lessons short enough to be read every time:**
 
