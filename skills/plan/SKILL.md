@@ -54,6 +54,11 @@ reviewer would want to judge separately, using these rules:
 - **Small enough to hold in mind.** Aim for under about 300 changed lines, not counting generated
   files, lockfiles and pure moves. A layer that will pass about 1,000 is split again:
   `baseline review` refuses a change over 1,000 before any reviewer sees it, and says so over 300.
+- **Few enough files to hold in mind.** A layer that must touch six or more files is split too,
+  however few its lines. Files count as the lines do: a test file counts, and generated files,
+  lockfiles and pure moves do not. A layer that cannot be split, because the project would not
+  work after one of its parts without the others, has under `Done means` at least one line for
+  each part of it.
 - **The project works after every layer.** Its check passes with that layer and the ones below
   it, without the ones above. Tests travel with the code they test.
 - **Ordered by what depends on what.** What the rest builds on goes at the bottom: a data shape
@@ -152,7 +157,8 @@ give it one outcome:
 
 - **It is one layer already**, by the rules of step 2: add the mark and its release goal, and add
   the sections of step 3 that it lacks under its own text, which stays as it is. The lines it
-  adds under `Done means` take the form step 3 gives them.
+  adds under `Done means` take the form step 3 gives them. Where it must touch six or more files
+  and cannot be split, they include a line for each part of it that has none.
 - **It is too large, or holds several concerns** that depend on each other: it becomes a parent,
   and its layers are filed under it as for an issue you were asked to split.
 - **It holds parts that do not depend on each other:** file each part as its own issue, naming

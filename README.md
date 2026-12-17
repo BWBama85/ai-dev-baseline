@@ -218,8 +218,9 @@ A reviewer shown one small change finds what is wrong with it. Shown a large one
 something different every round and the review does not settle. So larger work is split first.
 
 - **`/plan`** turns a request into issues sized for review: one concern each, under about 300
-  changed lines, each leaving the project's check passing, ordered by what depends on what. More
-  than one layer gets a parent issue with the layers as its sub-issues, each blocked by the one
+  changed lines, each leaving the project's check passing, ordered by what depends on what. A
+  layer that must touch six or more files is split too, or, where it cannot be, its issue says
+  what done means for each part of it. More than one layer gets a parent issue with the layers as its sub-issues, each blocked by the one
   before. Every issue it files carries its mark, the label `planned`, and, where the project
   cuts releases, goes in a release goal: an open milestone named for a version. Asked for the project's existing issues, it goes through
   every open one and sizes it, splits it, closes it or lists it. `/implement` runs it for you when

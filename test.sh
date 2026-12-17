@@ -2347,6 +2347,13 @@ t "the report names what went to no layer" says "$PLAN_SKILL" 'Where you split a
 t "/implement points to it for an issue whose branch is too large" says "$IMPL_SKILL" 'So is an issue whose branch already exists and is too large: `/plan` step 3 says how that branch becomes a stack, and when its old pull request is closed.'
 t "the report gives every outcome and the order to build in" says "$PLAN_SKILL" 'The report lists every issue with its outcome, then the order to build in: release goal by version, then issues in no release goal, the oldest first within each, and an issue blocked by another always after it, with the `/implement` command for each piece of work as step 4 writes it.'
 
+# A layer is sized by its files as well as its lines (#782).
+t "/plan splits a layer that touches six or more files" says "$PLAN_SKILL" '- **Few enough files to hold in mind.** A layer that must touch six or more files is split too, however few its lines.'
+t "counting files as the lines are counted" says "$PLAN_SKILL" 'Files count as the lines do: a test file counts, and generated files, lockfiles and pure moves do not.'
+t "or says what done means for each part" says "$PLAN_SKILL" 'A layer that cannot be split, because the project would not work after one of its parts without the others, has under `Done means` at least one line for each part of it.'
+t "an existing issue is sized by the same rule" says "$PLAN_SKILL" 'Where it must touch six or more files and cannot be split, they include a line for each part of it that has none.'
+t "and the README says so"              says "$SRC/README.md" 'A layer that must touch six or more files is split too, or, where it cannot be, its issue says what done means for each part of it.'
+
 # A Done-means line names what shows it, and the reviewers are given what the check printed (#781).
 t "the issue template asks each Done-means line for what shows it" has "$PLAN_SKILL" '- Each line names what to run, open or read, and what it shows when the layer is done.'
 t "and no longer for something a reviewer can check" not has "$PLAN_SKILL" '- Each line is something a reviewer can check.'
