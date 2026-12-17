@@ -2197,6 +2197,15 @@ PROJ=$LINKED; stubs
 t "a block reached through a tracked symlink is used by a review" review --task "$T/task" --base HEAD
 t "and by Codex alone"                  not test -e "$STUB/agy.prompt"
 t "and its lessons reach the reviewer"  has "$STUB/codex.prompt" "Project-lesson-marker"
+# A block may say what the project is for, in an optional Goal line as its first line (#797).
+GOALP="$T/goalp"; project "$GOALP"
+sed -i.bak 's/^- Check: /- Goal: Goal-line-marker: a ledger for small shops, which saves them an accountant.\
+&/' "$GOALP/AGENTS.md"; rm -f "$GOALP/AGENTS.md.bak"
+git -C "$GOALP" commit -q -am "a goal"; echo three >> "$GOALP/app.txt"
+PROJ=$GOALP; stubs; ready
+t "a block with a Goal line is set up"  has "$T/ready.out" "goalp: set up"
+t "a review of it is passed"            review --task "$T/task" --base HEAD
+t "and its Goal line reaches the reviewer" grep -qxF -- "- Goal: Goal-line-marker: a ledger for small shops, which saves them an accountant." "$STUB/codex.prompt"
 PROJ=$PROJ_KEEP
 jq '.permissions.defaultMode = "default"' "$S" > "$T/settings.tmp" && cat "$T/settings.tmp" > "$S"
 t "ready refuses a permission mode that can prompt: exit 1" rc_is 1 ready
@@ -2299,6 +2308,14 @@ t "or locally after approved and before push" says "$SRC/skills/implement/SKILL.
 t "the rules say the same"              says "$SRC/rules/baseline.md" 'A fix made during a review runs only the tests of what it touched and the project'"'"'s lint: the full check runs again on the commit that ships, not after each round (`/implement` step 4 says how).'
 t "/adopt documents the optional Check changed line" says "$SRC/skills/adopt/SKILL.md" 'A project can also have a `Check changed` line, after the `Check` line: `- Check changed: <command>`.'
 t "and keeps it on a refresh"           says "$SRC/skills/adopt/SKILL.md" 'Keep the line as it is on a refresh, and do not write such a command as part of adoption.'
+t "/adopt documents the optional Goal line, first in the block" says "$SRC/skills/adopt/SKILL.md" 'A block can hold a `Goal` line, written `- Goal: <text>` as the first line of the block, before `Check`.'
+t "and what it says"                    says "$SRC/skills/adopt/SKILL.md" 'Its text says what the project is for, who it is for, and how it earns or saves money where it does.'
+t "and what it is not"                  says "$SRC/skills/adopt/SKILL.md" 'It is a sentence or two, and never a description of the code.'
+t "and that it is optional"             says "$SRC/skills/adopt/SKILL.md" 'The line is optional.'
+t "/adopt writes it only in the owner's words" says "$SRC/skills/adopt/SKILL.md" '`/adopt` writes it only where the request that started it says what the project is for, in the owner'"'"'s words, and otherwise leaves it out.'
+t "and keeps it on a refresh"           says "$SRC/skills/adopt/SKILL.md" 'On a refresh, keep the line exactly as it is.'
+t "the README names the Goal line"      says "$SRC/README.md" 'A block can also start with a `- Goal: <text>` line: what the project is for, who it is for, and how it earns or saves money where it does, in a sentence or two and never a description of the code.'
+t "and that it is optional, and from whom" says "$SRC/README.md" 'It is optional: `/adopt` writes it only where your request says what the project is for, in your words, and keeps it exactly as it is on a refresh.'
 t "a check or a lesson is in the tree before the round that passes" says "$PR_SKILL" 'A check or a lesson goes in the commit that fixes its finding, so that it is in the tree before the round that passes and the reviewers have seen it.'
 
 # A lesson list changes one line at a time and is never merged; a new lesson says when it applies

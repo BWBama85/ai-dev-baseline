@@ -191,6 +191,10 @@ What `/plan` then does in the project's tracker, below, stays there.
 A project with a command that runs only the tests of what changed can add
 `- Check changed: <command>` after `Check`: a fix made during a review then runs that, and the
 full check runs before the first round and on the commit that ships.
+A block can also start with a `- Goal: <text>` line: what the project is for, who it is for, and
+how it earns or saves money where it does, in a sentence or two and never a description of the
+code. It is optional: `/adopt` writes it only where your request says what the project is for, in
+your words, and keeps it exactly as it is on a refresh.
 
 Once the adoption has merged, `/adopt` runs `/plan` over the project's open issues, so that each is sized
 for a stacked pull request before anything builds it, and then adds the `Issues: planned` line
