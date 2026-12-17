@@ -74,6 +74,12 @@ part of adoption.
 <!-- baseline:end -->
 ```
 
+- A block can hold a `Goal` line, written `- Goal: <text>` as the first line of the block, before
+  `Check`. Its text says what the project is for, who it is for, and how it earns or saves money
+  where it does. It is a sentence or two, and never a description of the code. The line is
+  optional. `/adopt` writes it only where the request that started it says what the project is
+  for, in the owner's words, and otherwise leaves it out. On a refresh, keep the line exactly as
+  it is.
 - A block from an earlier release may hold a `Reviewers:` line. Nothing reads it any more.
   Remove the line on a refresh.
 - Who reviews is no part of the block. It is a setting the owner makes for the project on their
