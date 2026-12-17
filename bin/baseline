@@ -19,9 +19,10 @@
 #       nothing did, and lets a reviewer raise only a finding said to be fixed that is not, or a
 #       defect in what changed or caused by it.
 #       After a pass, the next review of the branch carries that review on as its next round, over
-#       what changed since the tree that passed, and needs no --task, when neither review was
-#       given --base and the base comes out the same. Otherwise, or with --restart, a new review
-#       starts at round 1. A finding the author
+#       what changed since the tree that passed, and needs no --task, when it is not given --base
+#       and the base still holds: a worked-out base comes out the same, and a base the first round
+#       was given is still in the branch, off a stack, with the default branch not brought in
+#       since. Otherwise, or with --restart, a new review starts at round 1. A finding the author
 #       disputes (a line "ID: reason" in the disputes file) is ruled on by every reviewer, and is
 #       dropped only when a majority of all agents, the author included, says it is not an issue.
 #       A change over 1,000 changed lines (left-out files not counted, a moved file counted as a
@@ -715,6 +716,17 @@ vgit() {
       ${ATTRS:+-c core.attributesFile="$ATTRS"} --work-tree="$VIEW" "$@" )
 }
 
+# The merge-base of HEAD with the default branch, or nothing where no default branch is found here.
+default_base() {
+  local c
+  for c in "$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)" \
+           origin/main origin/master main master "$(git config --get init.defaultBranch)"; do
+    [ -n "$c" ] || continue
+    git merge-base "$c" HEAD 2>/dev/null && return 0
+  done
+  return 0
+}
+
 # The object id a --base argument names: a branch of that name first, then any commit, then a tree.
 resolve_base() {
   git rev-parse --verify --quiet "refs/heads/$1^{commit}" || git rev-parse --verify --quiet "$1^{commit}" ||
@@ -1004,7 +1016,7 @@ stop_review() {
 }
 
 cmd_review() {
-  local base="" parent="" task="" disputes="" reviewers="" restart=0 large=0 size retask=0 passed="" pbase pparent ppass given followup="" OLD OLDD GD ORDER ATTRS S R A round names r cand snap prev now must voters branch d bad tofix left_out pid mark why LIMIT stopped named rset=0 rid fixit
+  local base="" parent="" task="" disputes="" reviewers="" restart=0 large=0 size retask=0 passed="" pbase pparent ppass given followup="" OLD OLDD GD ORDER ATTRS S R A round names r cand snap prev now must voters branch d bad same tofix left_out pid mark why LIMIT stopped named rset=0 rid fixit
   while [ $# -gt 0 ]; do
     case "$1" in
       --base)     [ $# -ge 2 ] || die "--base needs a ref";      base=$2;     shift 2 ;;
@@ -1111,28 +1123,36 @@ cmd_review() {
         git merge-base --is-ancestor "$base" HEAD ||
           die "this layer is not on top of '$cand' as it is now. Run gh stack rebase --upstack from '$cand', then review again."
       fi
-      [ -n "$base" ] || for cand in "$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)" \
-                  origin/main origin/master main master "$(git config --get init.defaultBranch)"; do
-        [ -n "$cand" ] || continue
-        base=$(git merge-base "$cand" HEAD 2>/dev/null) && break
-        base=""
-      done
+      [ -n "$base" ] || base=$(default_base)
       [ -n "$base" ] || die "cannot tell what this change is based on: no main or master branch here. Pass --base <ref>."
     fi
     # A change made after a pass is reviewed as what changed since the tree that passed: the review
-    # that passed carries on as its next round when the command worked out the base, both then and
-    # now, and it comes out the same, and the files now differ from what passed. A base that moved
-    # starts a new review, and so does any review whose base was given with --base.
+    # that passed carries on as its next round when this review is not given --base, the base the
+    # pass was on still holds, and the files now differ from what passed. A worked-out base holds
+    # when it comes out the same. A base the first round was given (HEAD, main, a commit id) holds,
+    # off a stack, while the branch contains it and its merge-base with the default branch is the
+    # one it had at the pass: a name can move with the branch, and a fixed id stays under it after
+    # the default branch is brought in, so that merge-base is what tells. Otherwise, a moved base
+    # or --base given now, a new review starts.
+    same=0
     if [ -n "$passed" ]; then
       snap=$(snapshot) || die "git could not snapshot the working tree. Check that user.name and user.email are set."
+      if [ -z "$given" ] && [ -f "$S.last/base-arg" ]; then
+        if [ -z "$(cat "$S.last/base-arg")" ]; then
+          [ "$pbase" != "$base" ] || same=1
+        elif [ -z "$parent" ] && [ -z "$pparent" ] && [ -n "$base" ] && [ -n "$pbase" ] &&
+             [ "$(cat "$S.last/default-base" 2>/dev/null)" = "$base" ] &&
+             { ! git rev-parse --verify --quiet "$pbase^{commit}" > /dev/null || git merge-base --is-ancestor "$pbase" HEAD; }; then
+          same=1
+        fi
+      fi
     fi
     # Who reviews is settled as the review starts, and kept for all of it. A pass is carried on
     # only by the reviewers it would have now.
     choose_reviewers "$reviewers" || exit 3
     names=$NAMES
-    if [ -n "$passed" ] && [ "$pbase" = "$base" ] && [ "$pparent" = "$parent" ] &&
+    if [ -n "$passed" ] && [ "$same" -eq 1 ] && [ "$pparent" = "$parent" ] &&
        [ -n "$ppass" ] && [ "$(cat "$S.last/pass" 2>/dev/null)" = "$ppass" ] &&
-       [ -z "$given" ] && [ -f "$S.last/base-arg" ] && [ -z "$(cat "$S.last/base-arg")" ] &&
        git cat-file -e "$(cat "$S.last/snap" 2>/dev/null)^{commit}" 2>/dev/null &&
        [ "$(git rev-parse "$snap^{tree}")" != "$passed" ]; then
       # Other reviewers than the pass had are a new review, which only --restart starts.
@@ -1146,7 +1166,7 @@ cmd_review() {
       followup=$(cat "$S/round")
     else
       [ -z "$disputes" ] || die "there is no review in progress to dispute"
-      [ -n "$task" ] || die "the first round needs --task <file>: what was asked and what done means. '$branch' passed a review that cannot carry on here: it compared against another base or was given --base, the files are what it passed, or its record is not in this worktree."
+      [ -n "$task" ] || die "the first round needs --task <file>: what was asked and what done means. '$branch' passed a review that cannot carry on here: its base has moved (the default branch was brought in, or the layer below changed), this review was given --base, the files are what it passed, or its record is not in this worktree."
       mkdir -p "$S" || die "cannot create $S"
       printf '%s\n' "$branch" > "$S/branch"; printf '%s\n' "$base" > "$S/base"; echo 0 > "$S/round"; echo '[]' > "$S/ledger.json"
       printf '%s\n' "$parent" > "$S/parent"; printf '%s\n' "$names" > "$S/reviewers"; printf '%s\n' "$FROM" > "$S/from"
@@ -1494,10 +1514,12 @@ cmd_review() {
   # PASS is for one tree, and is announced only once that is on record. `baseline approved`
   # holds the commit that ships to it.
   # The pass goes on record for every worktree only once this review's own record is saved.
-  # The pass names itself, so that only the record of this very pass can carry it on later.
+  # The pass names itself, so that only the record of this very pass can carry it on later, and
+  # keeps the merge-base with the default branch, by which a base given by name is still the one meant.
   # The record ends with what the change adds to its base (own_patch), by which a layer keeps its
   # pass when only the layer below has moved.
   git rev-parse "$snap^{tree}" > "$S/tree" && [ -s "$S/tree" ] && own_patch "$base" "$snap" > "$S/own" && [ -s "$S/own" ] &&
+    default_base > "$S/default-base" &&
     printf '%s-%s-%s\n' "$(date +%s)" "$$" "$RANDOM" > "$S/pass" && keep_review "$S.last" && mv "$S" "$S.last" &&
     mkdir -p "$(dirname "$A")" && printf '%s\n%s\n%s\n%s\n%s\n' "$(cat "$S.last/tree")" "$base" "$parent" "$(cat "$S.last/pass")" "$(cat "$S.last/own")" > "$A" || {
     printf '\n== result: FAIL. Every reviewer passed, but the result could not be saved in %s.\n   Free the space or fix the permissions, then run %s review again.\n' "$S" "$SELF"
