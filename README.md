@@ -293,11 +293,11 @@ Most requests need no research: the request and the code are enough, and `/plan`
 Use `/research <what is wanted>`, or ask `/plan` to research as well, when they are not: when the
 answer depends on what the official documentation says today, or on what others have measured.
 
-Claude reads the project first and then looks outside it, writes down each finding with its
-source and the words it rests on, and lists the ways the request could be built, with what speaks
+Claude reads the project first and looks outside it only for what the project cannot answer. It
+writes down each finding with its source and the words it rests on, and lists the ways the request could be built, with what speaks
 for and against each. It and every reviewer then choose one, none seeing another's choice. Where
-all chose the same, that way goes to `/plan`. Where they differ, the work is planned on Claude's
-choice, and the issue says who chose otherwise and why. What was found is in the issue, under
+all chose the same, that way goes to `/plan`. Where they differ, or cannot tell, the work is
+planned on Claude's choice, and the issue says what each of the others chose and why. What was found is in the issue, under
 `## Research`.
 
 Research answers how to build what you asked for, not whether to: where the evidence says a
