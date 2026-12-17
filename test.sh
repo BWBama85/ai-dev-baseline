@@ -1254,6 +1254,11 @@ t "answers that leave a question out are refused: exit 3" rc_is 3 ask_all --ques
 t "by the question"                      has "$T/research.out" "it gave no answer to i13"
 jq -c '.answers[1].id = "i99"' "$MINE" > "$T/bad-mine.json"
 t "and answers to one not asked: exit 3" rc_is 3 ask_all --questions "$Q" --answers "$T/bad-mine.json"
+cp "$MINE" "$PROJ/mine.json"; git -C "$PROJ" add mine.json
+t "and answers tracked in the project, which the reviewers' copy would hold: exit 3" rc_is 3 ask_all --questions "$Q" --answers mine.json
+ln -s "$PROJ/mine.json" "$T/mine-link.json"
+t "by a link to them as well: exit 3"               rc_is 3 ask_all --questions "$Q" --answers "$T/mine-link.json"
+t "and says why"                         has "$T/research.out" "is tracked in this project, so the reviewers could read it in their copy"
 t "and nobody was asked in any of them"  not test -e "$STUB/codex.n"
 
 outcomes() { sed -n 's/^   the outcomes, as JSON: //p' "$T/research.out"; }

@@ -76,7 +76,8 @@
 #       a result and not a failure: nobody is asked again, and it exits 0. The outcomes are also
 #       written as JSON to a file the command names. The answers file holds the author's choice and
 #       reason for every question, in the shape of a reviewer's reply. The call is refused without
-#       it, and no reviewer is shown it. The questions file is one JSON object, {"questions": [...]}: each question an id, the
+#       it, and where it is tracked in the project, whose copy the reviewers read: no reviewer is
+#       shown it. The questions file is one JSON object, {"questions": [...]}: each question an id, the
 #       question, the answers to choose from, what it is about (an issue or a request) and its
 #       findings, each an id, the claim, the source, the words quoted from it, the day it was read
 #       (YYYY-MM-DD) and its kind: project, official, measured or opinion. A file in any other
@@ -1635,7 +1636,7 @@ research_problem() {
 }
 
 cmd_research() {
-  local questions="" answers="" mine named="" rset=0 reviewers="" why REPO D R snap names r bad rid round=1 branch n
+  local questions="" answers="" mine named="" rset=0 reviewers="" why held REPO D R snap names r bad rid round=1 branch n
   while [ $# -gt 0 ]; do
     case "$1" in
       --questions) [ $# -ge 2 ] || die "--questions needs a file"; questions=$2; shift 2 ;;
@@ -1656,6 +1657,7 @@ cmd_research() {
   [ -z "$why" ] || die "the answers file $answers cannot be used, read as a reply: $why. Nothing was asked."
   # Held here, and written beside the replies only once every reviewer has answered.
   mine=$(cat "$answers") || die "cannot read the answers file $answers"
+  held=$(git hash-object "$answers" 2>/dev/null) || die "research needs a git repository"
   [ "$rset" -eq 0 ] || reviewers=$(reviewers_named "$named") || exit 3
   TIMEOUT=${BASELINE_REVIEW_TIMEOUT:-900}
   case "$TIMEOUT" in ''|*[!0-9]*) die "BASELINE_REVIEW_TIMEOUT must be a number of seconds" ;; esac
@@ -1677,6 +1679,9 @@ cmd_research() {
 
   # The reviewers are pointed at a copy of the tracked files, as in a review.
   snap=$(snapshot) || die "git could not snapshot the working tree. Check that user.name and user.email are set."
+  # That copy must not hold the author's answers, whatever path they were given by.
+  [ -z "$(git ls-tree -r "$snap" | awk -v id="$held" '$3 == id')" ] ||
+    die "the answers file $answers is tracked in this project, so the reviewers could read it in their copy. Keep it outside the project. Nothing was asked."
   # The copy's directory is global, so that the trap that removes it can read it at exit.
   W=$(mktemp -d "${TMPDIR:-/tmp}/baseline-research.XXXXXX") || die "cannot create a temporary directory"
   W=$(cd "$W" && pwd -P)
