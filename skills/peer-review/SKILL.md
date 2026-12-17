@@ -134,13 +134,20 @@ has come back `UPHELD` (below). For each blocking finding:
   lock, a lease, a retry scheme, a parser): where a fix would need it, dispute the finding, or
   remove the part of the change it lands on, or file the work as an issue the way `/plan` writes
   one and dispute the finding as outside the task. Then make the mistake hard to repeat, in the
-  commit that fixes it. Where a test, a lint rule, a type or an assertion can catch this class
-  of mistake, add it. Where none can, and the same kind of mistake
-  could happen in this project again, add one line under `### Lessons` in the project's baseline
-  block, written as "Keeping the lessons short" below says: the rule for the class of mistake,
-  not the story of this one ("In a `$wpdb` query, escape user input (#412)", not "the search
-  form had an injection bug"). A one-off slip with no general rule teaches nothing: write
-  nothing.
+  commit that fixes it. The first time a kind of mistake is caught, that is a test of the
+  behaviour that was wrong, where the project has tests; a type or an assertion that is part of
+  the fix stays in it. A lint rule, a static check, a hook or any other check of a whole class of
+  mistake is written only when that class has come up in the project before: a lesson in its
+  list names it, or its issues and pull requests show an earlier finding of the same kind. Look
+  no further than those. Before writing such a rule, turn on the one the project's installed
+  linter already has, where it has one; a rule written by hand fails with a message that says
+  what to do instead. Every check is code that needs its own tests and upkeep, and one written
+  for a mistake made once guards against something that may never come back. Where no test or
+  check is written, and the same kind of mistake could happen in this project again, add one
+  line under `### Lessons` in the project's baseline block, written as "Keeping the lessons
+  short" below says: the rule for the class of mistake, not the story of this one ("In a
+  `$wpdb` query, escape user input (#412)", not "the search form had an injection bug"). A
+  one-off slip with no general rule teaches nothing: write nothing.
 - **You believe it is wrong, or outside the task.** Do not change the code. Add a line
   `ID: your reason` to a disputes file. In the next round every reviewer rules on it, including
   the one who did not raise it. You count as one vote for "not an issue". It is dropped only when
