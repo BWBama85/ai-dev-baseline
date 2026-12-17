@@ -37,7 +37,8 @@ spelling (Pi's is `/skill:implement`), use that spelling in anything you tell th
    reason. After the first round a reviewer is shown what changed
    since the round before, and raises only an earlier finding that is not fixed or a defect in
    what changed or caused by it elsewhere. The loop runs until every reviewer passes, or until the
-   review has gone five rounds without one. Then it stops, and the change is made smaller (split
+   review stops: at five rounds without a pass, or from the third round at one that leaves no
+   fewer blocking findings to fix than the round before it. Then the change is made smaller (split
    with `/plan`, or the part the findings keep landing on removed) and reviewed again. Nothing
    ships with a blocking finding open or a note unanswered.
 5. **Learn from it.** A mistake that a reviewer, a failed check or the owner had to catch is a
@@ -54,7 +55,7 @@ The owner starts the work and expects it finished. Do not stop to ask what you c
   Diagnose it, fix it, carry on.
 - Stop for the owner in three cases only. Going on would destroy something that cannot be restored
   and the request did not ask for that. Or the fix needs something only a person has: signing in
-  to an account, a payment, a physical action. Or a review stopped for too many rounds, and the
+  to an account, a payment, a physical action. Or a review stopped without a pass, and the
   smaller change that replaced it stopped as well. Say exactly what is needed and what to run.
 
 ## Current by default

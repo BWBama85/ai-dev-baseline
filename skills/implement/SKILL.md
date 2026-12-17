@@ -350,7 +350,7 @@ to take, only a piece that stops for the owner ends it:
   still has work), the run ends there and says what `/next` offered instead.
 - Nothing is left: `/next` says `nothing`, or every command it prints is passed over.
 - The command it would take is the one the run has just carried out.
-- A piece stops for the owner: a review stopped at its round limit and the smaller change that
+- A piece stops for the owner: a review stopped without a pass and the smaller change that
   replaced it stopped as well, the day's review tokens reached the machine's cap, a reviewer's
   quota is used up, a pull request waits for the owner (`Merge: manual`), a release step needs a
   person, or any other cause the rules send to the owner.

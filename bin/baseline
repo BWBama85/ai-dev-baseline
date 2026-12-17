@@ -29,13 +29,16 @@
 #       this review through with --large; over 300 the round says it is larger than a layer should be.
 #       A finding is blocking or a note, and only a blocking one fails the round. A note is not
 #       disputed: it goes on the branch's record of notes, to be given an outcome (see approved).
-#       A review that has gone five rounds without a pass stops: the next call asks no reviewer,
+#       A review that has gone five rounds without a pass stops, and so does one whose third or
+#       later round left no fewer blocking findings to fix than the round before it (a finding
+#       dropped or kept as a note is not counted, and a round that left none to fix is not
+#       compared). The next call asks no reviewer,
 #       prints what the review cost and where its findings landed, and keeps the blocking findings
 #       still open on the branch's record, for the change's issue and for the review that
 #       replaces it. That review starts only on a change smaller than the one that stopped. The
 #       count is the branch's: neither --restart nor a review of another branch starts it over,
-#       and only a pass or a stop does. A round a reviewer could not answer does not count. Only
-#       the owner sets another number, for the machine:
+#       and only a pass or a stop does. A round a reviewer could not answer does not count, and is
+#       not compared. Only the owner sets another number, for the machine:
 #       `git config --global baseline.maxRounds 7`.
 #       Once the reviews on this machine have used the day's cap on tokens (2,000,000 a local day,
 #       counted from the record above), a round asks no reviewer, says what the day used and by
@@ -53,7 +56,7 @@
 #       by usage, are the ones above, not these. It holds no code and no finding text. A round
 #       ends with what the review has used so far.
 #       Exit 0 PASS · 1 FAIL, findings to fix · 2 FAIL, a reviewer could not answer · 3 usage or refused
-#       · 4 STOPPED, too many rounds without a pass.
+#       · 4 STOPPED, too many rounds without a pass, or blocking findings that did not fall.
 #       On a layer of a stack of pull requests (gh stack) the base is the layer below.
 #       Who reviews is a full list of names, from one of two places. --reviewers names them for
 #       the review that starts with it (`codex,gemini`, or `gemini` alone). Otherwise the
@@ -734,13 +737,23 @@ unpassed() { jq -r '.n // 0' "$A.rounds" 2>/dev/null || echo 0; }
 
 # Count round $round of session $S, which has just been recorded, on the branch's record: the round,
 # the files its findings landed on, the size of the change, and the blocking findings now open.
+# A round that leaves blocking findings to fix keeps their number (.left, the last two such rounds).
+# From the third round without a pass, short of the limit, one that leaves no fewer than the round
+# before it marks the review to stop (.halt): the next call stops it as it stops one at the limit.
 count_round() {
-  { cat "$A.rounds" 2>/dev/null || echo '{}'; } | jq --slurpfile l "$S/ledger.json" --argjson round "$round" --argjson size "$size" '
+  { cat "$A.rounds" 2>/dev/null || echo '{}'; } | jq --slurpfile l "$S/ledger.json" --argjson round "$round" --argjson size "$size" --argjson limit "$LIMIT" '
     .n = ((.n // 0) + 1) | .size = $size
     | .files = reduce ($l[0][] | select(.round == $round) | .file) as $f (.files // {}; .[$f] += 1)
-    | .open = [$l[0][] | select(.status == "open" or .status == "upheld") | {id, file, line, problem, fix}]' \
+    | .open = [$l[0][] | select(.status == "open" or .status == "upheld") | {id, file, line, problem, fix}]
+    | (.open | length) as $c
+    | .left = ((.left // []) + (if $c > 0 then [{round: .n, n: $c}] else [] end) | .[-2:])
+    | if .n >= 3 and .n < $limit and $c > 0 and (.left | length) == 2 and .left[1].n >= .left[0].n
+      then .halt = {round: .n, left: $c, before: .left[0].round, before_left: .left[0].n} else . end' \
     > "$A.rounds.next" && mv "$A.rounds.next" "$A.rounds"
 }
+
+# Has a round of branch $A marked its review to stop, the blocking findings to fix not having fallen?
+halted() { jq -e '.halt.round != null' "$A.rounds" > /dev/null 2>&1; }
 
 # The machine's record of what reviews used, in the install's git directory: outside every project,
 # kept across updates, and readable only by the owner. One JSON object a line, one line for each
@@ -855,18 +868,35 @@ landed_on() {
   jq -r '.files // {} | to_entries | sort_by(-.value) | .[0:5][] | "  \(.value)  \(.key)"' "$A.rounds" 2>/dev/null
 }
 
-# From the third round without a pass, a failed round says so, and what to do instead of patching.
+# From the third round without a pass, a failed round says so. Where it left fewer blocking findings
+# to fix than the round before, it says that and goes on; where it left no fewer, it says the review
+# stops; where there is nothing to compare, it says what to do instead of patching.
 past_rounds() {
   local n
   n=$(unpassed)
   [ "$n" -ge 3 ] || return 0
+  if halted; then
+    jq -r '.halt | "\n== the review stops here. Round \(.round) without a pass left \(.left) blocking finding\(if .left == 1 then "" else "s" end) to fix, and round \(.before) left \(.before_left):",
+      "   the fixes are making as many problems as they close. The change has to be made smaller."' "$A.rounds"
+    return 0
+  fi
+  if jq -e '(.left // []) as $l | ($l | length) == 2 and $l[1].round == .n and $l[1].n < $l[0].n' "$A.rounds" > /dev/null 2>&1; then
+    jq -r '.left as $l | "\n== this review has gone \(.n) rounds without a pass. Round \(.n) left \($l[1].n) blocking finding\(if $l[1].n == 1 then "" else "s" end) to fix, fewer than the \($l[0].n) round \($l[0].round) left."' "$A.rounds"
+    if [ "$n" -ge "$LIMIT" ]; then
+      printf '   At %s rounds without a pass the review stops, and the change has to be made smaller.\n' "$LIMIT"
+    else
+      printf '   So it goes on. It stops at the first round that leaves no fewer than the round before, or at %s rounds without a pass.\n' "$LIMIT"
+    fi
+    return 0
+  fi
   printf '\n== this review has gone %s rounds without a pass, and a change of the right size passes in one to three.\n' "$n"
   printf '   Stop patching: simplify or remove the part the findings keep landing on, then review again. They landed on:\n'
   landed_on | sed 's/^/ /'
   printf '   At %s rounds without a pass the review stops, and the change has to be made smaller.\n' "$LIMIT"
 }
 
-# Stop the review of the branch, which has gone $LIMIT rounds without a pass: no reviewer is asked.
+# Stop the review of the branch, which has gone $LIMIT rounds without a pass, or whose last round left
+# no fewer blocking findings to fix than the round before (.halt): no reviewer is asked.
 # The stop goes on the branch's record ($A.stopped), with the blocking findings still open, and the
 # count and any session of the branch in this worktree end. The review that replaces it is shown
 # those findings, and starts only on a smaller change. A comment for the change's issue is written
@@ -874,7 +904,7 @@ past_rounds() {
 stop_review() {
   local n stop k body
   stop=$(jq -c --arg branch "$branch" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
-    {branch: $branch, rounds: .n, size: .size, at: $at, open: (.open // []),
+    {branch: $branch, rounds: .n, size: .size, at: $at, open: (.open // []), halt: .halt,
      files: (.files // {} | to_entries | sort_by(-.value) | .[0:5] | map({file: .key, n: .value}))}' "$A.rounds") ||
     die "the record of this branch's rounds, $A.rounds, cannot be read, so the review cannot be stopped cleanly"
   { cat "$A.stopped" 2>/dev/null || echo '[]'; } | jq --argjson s "$stop" '. + [$s]' > "$A.stopped.next" &&
@@ -882,7 +912,9 @@ stop_review() {
   k=$(jq 'length' "$A.stopped")
   body="$A.stopped-$k.md"
   printf '%s' "$stop" | jq -r --arg limit "$LIMIT" '
-    "The review of `\(.branch)` stopped after \(.rounds) rounds without a pass (the limit is \($limit)). "
+    "The review of `\(.branch)` stopped after \(.rounds) rounds without a pass "
+    + (if .halt.round == null then "(the limit is \($limit)). "
+       else "(the limit is \($limit)), because round \(.halt.round) left \(.halt.left) blocking findings to fix and round \(.halt.before) left \(.halt.before_left): the fixes were making as many problems as they closed. " end)
     + "The change was \(.size // "an unrecorded number of") changed lines when the reviewers last saw it. "
     + "It is to be made smaller, or the part the findings kept landing on removed, and reviewed again.\n",
     "Where the findings landed:\n", (.files[] | "- `\(.file)`: \(.n)"),
@@ -893,7 +925,11 @@ stop_review() {
   rm -f "$A.rounds"; new_gen
   [ "$(cat "$S/branch" 2>/dev/null)" != "$branch" ] || rm -rf "${S:?}"
   n=$(printf '%s' "$stop" | jq -r '.rounds')
-  printf 'baseline review: stopped. This review has gone %s rounds without a pass, and a review stops at %s.\n' "$n" "$LIMIT"
+  if printf '%s' "$stop" | jq -e '.halt.round != null' > /dev/null; then
+    printf '%s' "$stop" | jq -r '.halt | "baseline review: stopped. This review has gone \(.round) rounds without a pass, and round \(.round) left \(.left)\nblocking findings to fix, no fewer than the \(.before_left) round \(.before) left: the fixes were making as many problems as they closed."'
+  else
+    printf 'baseline review: stopped. This review has gone %s rounds without a pass, and a review stops at %s.\n' "$n" "$LIMIT"
+  fi
   printf 'No reviewer was asked. The change does not pass: nothing on %s is approved.\n\n' "$branch"
   printf 'What it cost: %s rounds, on a change of %s changed lines.\n' "$n" "$(printf '%s' "$stop" | jq -r '.size // "an unrecorded number of"')"
   printf 'The findings kept landing on:\n'
@@ -952,10 +988,10 @@ cmd_review() {
   # The full name is read and trimmed, since the short form changes when a tag has the same name.
   branch=$(git symbolic-ref --quiet HEAD 2>/dev/null) && branch=${branch#refs/heads/} || branch="(detached)"
   A=$(approval_of "$branch") && [ -n "$A" ] || die "cannot find the git directory"
-  # A branch that has gone the limit of rounds without a pass stops here, whatever this call asks,
-  # --restart included.
+  # A branch that has gone the limit of rounds without a pass, or whose last round marked its review
+  # to stop, stops here, whatever this call asks, --restart included.
   LIMIT=$(max_rounds) || exit 3
-  [ "$(unpassed)" -lt "$LIMIT" ] || { stop_review; return 4; }
+  { [ "$(unpassed)" -lt "$LIMIT" ] && ! halted; } || { stop_review; return 4; }
   [ "$rset" -eq 0 ] || reviewers=$(reviewers_named "$named") || exit 3
   [ -z "$task" ]     || { [ -f "$task" ] && [ -r "$task" ] && [ -s "$task" ]; } || die "the task must be a readable file that is not empty: $task"
   [ -z "$disputes" ] || { [ -f "$disputes" ] && [ -r "$disputes" ]; } || die "cannot read the disputes file $disputes"
@@ -1379,7 +1415,11 @@ cmd_review() {
   if [ -n "$tofix" ]; then
     past_rounds
     printf '\n== result: FAIL\n   to fix: %s\n' "$tofix"
-    printf '   Fix each one, or dispute one with a line "ID: reason" in a file passed as --disputes. Then run %s review again.\n' "$SELF"
+    if halted; then
+      printf '   Do not fix them on this change: run %s review again, which asks no reviewer, records the stop and says what comes next.\n' "$SELF"
+    else
+      printf '   Fix each one, or dispute one with a line "ID: reason" in a file passed as --disputes. Then run %s review again.\n' "$SELF"
+    fi
     review_totals
     return 1
   fi
