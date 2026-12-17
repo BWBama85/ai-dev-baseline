@@ -59,7 +59,9 @@ Work is tracked as issues, and one issue is one layer: one branch, one pull requ
   first, in the order the host lists them:
   `gh api --paginate "repos/{owner}/{repo}/issues/<n>/sub_issues" --jq '.[] | select(.state == "open") | "\(.number) \(.repository_url)"'`
   A sub-issue that belongs to another repository is not built here: say which, and carry on with
-  the rest.
+  the rest. A layer that has open sub-issues of its own was split by `/plan`: those are built in
+  its place, bottom first, as layers of the same stack, read with the same command, and so is any
+  of them that was split in turn. It is closed as the parent is (step 6), once its own are.
 - **Several numbers:** the layers, bottom first, in the order given. Read each one and confirm
   it describes this repository, as for a single issue.
 - **Plain text:** follow `/plan` first (read `~/.claude/skills/plan/SKILL.md` if it is not

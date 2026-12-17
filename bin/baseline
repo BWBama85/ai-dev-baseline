@@ -1948,27 +1948,31 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
   def waits_on($members): [.blockedBy.nodes[]? | select(.state == "OPEN")
       | select(.repository.nameWithOwner != $me or (.number as $b | $members | index($b) | not))
       | {n: .number, ref: ref, here: (.repository.nameWithOwner == $me)}];
+  # The layers of a stack here, bottom first. An open layer with sub-issues of its own was split: its
+  # own layers are built in its place, and it is named as {split: <its number>}.
+  def own_layers: .subIssues.nodes[] | select(.repository.nameWithOwner == $me)
+    | ($by["\(.number)"].subIssues.nodes // []) as $s
+    | if .state == "OPEN" and $s != [] then {split: .number}, ($by["\(.number)"] | own_layers) else . end;
   # An issue with a parent is a layer, built with its stack and never alone.
   ([$open[] | select(.parent != null) | .number]) as $layers
 | [$open[] | select(.number as $n | $layers | index($n) | not)
-   | [.subIssues.nodes[] | select(.repository.nameWithOwner == $me)] as $subs
+   | [own_layers] as $all
+   | [$all[] | select(has("split") | not)] as $subs
+   | [$all[] | select(has("split")) | .split] as $splits
    | {n: .number, title, created: .createdAt, ms: .milestone.title}
      + if (.subIssues.nodes | length) == 0 then
          {members: [.number], marked: marked, blockers: waits_on([.number]), status: progress, layers: null}
        else
-         ([.number] + [$subs[] | select(.state == "OPEN") | .number]) as $members
-         | [$members[1:][] | $by["\(.)"] // {number: .}] as $openl
-         | {members: $members, close: all(.subIssues.nodes[]; .state != "OPEN"), nothing: (($members | length) == 1),
+         ([.number] + [$subs[] | select(.state == "OPEN") | .number]) as $built
+         | [$built[1:][] | $by["\(.)"] // {number: .}] as $openl
+         | ($built + $splits) as $members
+         | {members: $members, close: all(.subIssues.nodes[]; .state != "OPEN"), nothing: (($built | length) == 1),
             unmarked: [$openl[] | select(marked | not) | .number],
-            # A stack is built one level down, so a layer with sub-issues of its own holds it.
-            blockers: ([., $openl[] | waits_on($members)[]]
-              + [$openl[] | select((.subIssues.nodes // []) != [])
-                 | {n: .number, ref: "#\(.number), split into layers of its own", here: false}] | unique_by(.ref)),
+            blockers: ([., $openl[], ($splits[] | $by["\(.)"]) | waits_on($members)[]] | unique_by(.ref)),
             layers: [$subs[] | if .state == "OPEN" then {n: .number, status: (($by["\(.number)"] // {number: .number}) | progress)}
                              else {n: .number, status: done} end]}
          | .marked = (.unmarked == [])
-         | .status = (if any(.layers[]; .status != "not started") or any($openl[]; (.subIssues.nodes // []) != [])
-                      then "partly built" else "not started" end)
+         | .status = (if any(.layers[]; .status != "not started") then "partly built" else "not started" end)
        end
    | .started = (.status != "not started")
    | .key = [(if .started then 0 else 1 end), ((.ms as $m | $goals | index($m)) // ($goals | length)), .created, .n]]

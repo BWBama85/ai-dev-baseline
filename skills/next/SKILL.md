@@ -36,8 +36,8 @@ within each. A parent whose open sub-issues are its layers is one piece of work,
 parent. An issue that blocks another is offered no later than the one it blocks. An issue without
 `/plan`'s mark is offered to plan, not to build, and so is a stack with a layer without it, as
 `/plan <that layer>`. Work that waits on an open issue outside it is not offered until that
-issue is closed. So is a stack with a layer that has sub-issues of its own, since a stack is
-built one level down. A release is due where the project's `Release` line is not `none`, the
+issue is closed. A layer that has open sub-issues of its own was split: its own layers stand in
+its place, bottom first, with their marks, blocking links and progress. A release is due where the project's `Release` line is not `none`, the
 current goal has no open issue, changes have merged since the last release, and no started stack
 still has a layer to merge.
 
