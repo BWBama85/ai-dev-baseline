@@ -284,8 +284,8 @@ anything outdated, deprecated or superseded.
 ## Learning
 
 - **From Claude's mistakes.** For each finding it fixed, Claude adds a test of the behaviour
-  that was wrong, where the project has tests, and otherwise one line under `Lessons` in the
-  project's block. A lint rule or any other check of a whole class of mistake waits until that
+  that was wrong, where the project has tests. Otherwise, where the same kind of mistake could
+  happen again, it adds one line under `Lessons` in the project's block. A lint rule or any other check of a whole class of mistake waits until that
   class comes up a second time, since every check is code to test and keep up. Then a rule the
   project's linter already has is turned on before one is written, and a rule written by hand
   says what to do instead.
