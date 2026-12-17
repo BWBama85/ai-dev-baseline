@@ -871,10 +871,12 @@ gen_now() { cat "$A.gen" 2>/dev/null || true; }
 # passes or the review stops or starts over, the session's directory is kept in the project's git
 # directory, shared by its worktrees, and removed by a later review there once it was kept 14 days ago.
 kept_dir() { local c; c=$(cd "$(git rev-parse --git-common-dir)" && pwd -P) || return 1; printf '%s/baseline-review.kept\n' "$c"; }
-# Keep the session directory $1. Where it cannot be kept it is removed, as before.
+# Keep the session directory $1. One that never reached a reviewer (not sent, or a copy made to
+# carry on a pass) holds nothing of theirs, and is removed; so is one that cannot be kept.
 keep_review() {
   local k d
   [ -d "$1" ] || return 0
+  { [ -e "$1/sent" ] && [ ! -e "$1/carried" ]; } || { rm -rf "${1:?}"; return; }
   k=$(kept_dir) && mkdir -p "$k" && d="$k/$(date -u +%Y%m%dT%H%M%SZ)-$$-$RANDOM" && mv "$1" "$d" && touch "$d" && return 0
   rm -rf "${1:?}"
 }
