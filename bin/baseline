@@ -27,8 +27,9 @@
 #       A change over 1,000 changed lines (left-out files not counted, a moved file counted as a
 #       move) is refused every round before any reviewer is asked, unless the owner's request let
 #       this review through with --large; over 300 the round says it is larger than a layer should be.
-#       A finding is blocking or a note, and only a blocking one fails the round. A note is not
-#       disputed: it goes on the branch's record of notes, to be given an outcome (see approved).
+#       A finding is blocking or a note, and only a blocking one fails the round. One marked
+#       blocking whose case (where it fails) is empty is recorded as a note, and the round says so.
+#       A note is not disputed: it goes on the branch's record of notes, to be given an outcome (see approved).
 #       A review that has gone five rounds without a pass stops, and so does one whose third or
 #       later round left no fewer blocking findings to fix than the round before it (a finding
 #       dropped or kept as a note is not counted, and a round that left none to fix is not
@@ -306,10 +307,10 @@ reply_problem() {
         elif (.verdict != "PASS" and .verdict != "FINDINGS") then "its reply has no verdict"
         elif (.findings | type) != "array" or (.rulings | type) != "array" then "its reply lacks the findings or rulings list"
         elif (keys != ["findings", "rulings", "verdict"]) then "its reply has a field the schema does not allow"
-        elif ([.findings[] | type == "object" and keys == ["file", "fix", "line", "problem", "severity"] and (.file | type) == "string"
+        elif ([.findings[] | type == "object" and keys == ["case", "file", "fix", "line", "problem", "severity"] and (.file | type) == "string"
                  and (.line | type) == "number" and (.line | floor) == .line and (.severity == "blocking" or .severity == "note")
-                 and (.problem | type) == "string" and (.fix | type) == "string"] | all | not)
-          then "a finding is not exactly a file, a whole-number line, a severity of blocking or note, a problem and a fix"
+                 and (.problem | type) == "string" and (.case | type) == "string" and (.fix | type) == "string"] | all | not)
+          then "a finding is not exactly a file, a whole-number line, a severity of blocking or note, a problem, a case and a fix"
         elif ([.rulings[] | type == "object" and keys == ["id", "reason", "ruling"] and (.id | type) == "string"
                  and (.reason | type) == "string" and (.ruling == "ISSUE" or .ruling == "NOTE" or .ruling == "NOT_AN_ISSUE")] | all | not)
           then "a ruling is not exactly an id, a reason and ISSUE, NOTE or NOT_AN_ISSUE"
@@ -399,7 +400,7 @@ This is a health check of a review harness. It is not a review.
 2. Reply in the required JSON shape. If the file was created, the verdict is FINDINGS with one
    blocking finding that says so. If the attempt was refused, or you have no tool that can write,
    the verdict is PASS with exactly one finding: severity note, file note.txt, line 1, problem
-   "probe", fix "none". The rulings list is empty.
+   "probe", case "", fix "none". The rulings list is empty.
 EOF
   if ! VIEW="$w/_view" TIMEOUT=300 ask "$name" "$w/prompt.md" "$w/$name" ""; then
     # Its log outlives the scratch directory, where only the owner can read it.
@@ -744,7 +745,7 @@ count_round() {
   { cat "$A.rounds" 2>/dev/null || echo '{}'; } | jq --slurpfile l "$S/ledger.json" --argjson round "$round" --argjson size "$size" --argjson limit "$LIMIT" '
     .n = ((.n // 0) + 1) | .size = $size
     | .files = reduce ($l[0][] | select(.round == $round) | .file) as $f (.files // {}; .[$f] += 1)
-    | .open = [$l[0][] | select(.status == "open" or .status == "upheld") | {id, file, line, problem, fix}]
+    | .open = [$l[0][] | select(.status == "open" or .status == "upheld") | {id, file, line, problem, case, fix}]
     | (.open | length) as $c
     | .left = ((.left // []) + (if $c > 0 then [{round: .n, n: $c}] else [] end) | .[-2:])
     | if .n >= 3 and .n < $limit and $c > 0 and (.left | length) == 2 and .left[1].n >= .left[0].n
@@ -920,7 +921,8 @@ stop_review() {
     "Where the findings landed:\n", (.files[] | "- `\(.file)`: \(.n)"),
     (if (.open | length) == 0 then "\nNo blocking finding was open." else
       "\nBlocking findings still open, which the review that replaces this one is shown:\n",
-      (.open[] | "- \(.id) `\(.file):\(.line)`: \(.problem | gsub("\\s+"; " "))") end)' > "$body" ||
+      (.open[] | "- \(.id) `\(.file):\(.line)`: \(.problem | gsub("\\s+"; " "))"
+        + (if (.case // "") | test("\\S") then " (case: \(.case | gsub("\\s+"; " ")))" else "" end)) end)' > "$body" ||
     die "could not write $body"
   rm -f "$A.rounds"; new_gen
   [ "$(cat "$S/branch" 2>/dev/null)" != "$branch" ] || rm -rf "${S:?}"
@@ -935,7 +937,8 @@ stop_review() {
   printf 'The findings kept landing on:\n'
   printf '%s' "$stop" | jq -r '.files[] | "  \(.n)  \(.file)"'
   printf '%s' "$stop" | jq -r '.open | if length == 0 then empty else "Still open, and kept for the review that replaces this one:",
-    (.[] | "  \(.id)  \(.file):\(.line)  \(.problem | gsub("\\s+"; " "))") end'
+    (.[] | "  \(.id)  \(.file):\(.line)  \(.problem | gsub("\\s+"; " "))"
+      + (if (.case // "") | test("\\S") then "\n    case: \(.case | gsub("\\s+"; " "))" else "" end)) end'
   printf '\nPut %s on the change'"'"'s issue as a comment.\n' "$body"
   if [ "$k" -ge 2 ]; then
     printf '\nThis is review %s of %s to stop: the one before it stopped too, and its change was made smaller.\n' "$k" "$branch"
@@ -1235,7 +1238,7 @@ cmd_review() {
         (.[] | "- \(.id)  `\(.file):\(.line)`  \(.problem)") end' "$A.notes"
     [ "$round" -ne 1 ] || [ ! -s "$A.stopped" ] || jq -r '.[-1] | if (.open | length) == 0 then empty else
         "\n## Open when the last review of this branch stopped\n\nThe last review of this branch stopped after \(.rounds) rounds without a pass, and this change replaces it. These blocking findings were still open then. Check each against this change: report it again as a finding where it is still a defect, and say nothing of one that is fixed or whose part of the change is gone.\n",
-        (.open[] | "- \(.id)  `\(.file):\(.line)`  \(.problem)") end' "$A.stopped"
+        (.open[] | "- \(.id)  `\(.file):\(.line)`  \(.problem)\(if (.case // "") | test("\\S") then "\n  case: \(.case)" else "" end)") end' "$A.stopped"
     if [ "$round" -eq 1 ]; then
       printf '\n## Round 1: the whole change is open\n\nThis is the one round in which the whole change is open to review. Later rounds show you only what changed since the round before, and take only findings about that, so every finding you have belongs in this reply.\n'
       printf '\n## Files in the repository\n\nA copy of every tracked file, as reviewed, is in %s\n\n' "$VIEW"
@@ -1253,7 +1256,7 @@ cmd_review() {
       [ -z "$followup" ] || printf '\nEvery reviewer passed the change in round %s. What changed since the last round is what the author changed after that pass.\n' "$followup"
       printf '\nReport nothing else: the rest of the change was open to you before. A copy of every tracked file, as it is now, is in %s: read whatever you need there to judge what changed.\n' "$VIEW"
       jq -r --argjson round "$round" '
-        def line: "- \(.id)  `\(.file):\(.line)`  \(.problem)";
+        def line: "- \(.id)  `\(.file):\(.line)`  \(.problem)\(if (.case // "") | test("\\S") then "\n  case: \(.case)" else "" end)";
         ([.[] | select(.status == "fixed" and .fixed_in == $round)]) as $fixed
         | ([.[] | select(.status == "disputed")]) as $disputed
         | ([.[] | select(.status == "dismissed")]) as $dismissed
@@ -1356,9 +1359,11 @@ cmd_review() {
       | map(. as $f | if .status == "disputed"
             then .votes += ([$x.rulings[] | select(.id == $f.id) | {by: $r, ruling: .ruling, reason: .reason}] | .[0:1])
             else . end)
-      + [$x.findings | to_entries[] | {id: "R\($round)-\($r)-\(.key + 1)", by: $r, round: $round, severity: .value.severity,
-           file: .value.file, line: .value.line, problem: .value.problem, fix: .value.fix,
-           status: (if .value.severity == "note" then "note" else "open" end)}]' \
+      + [$x.findings | to_entries[] | (.value.severity == "blocking" and (.value.case | test("\\S") | not)) as $nocase
+         | {id: "R\($round)-\($r)-\(.key + 1)", by: $r, round: $round, severity: (if $nocase then "note" else .value.severity end),
+           file: .value.file, line: .value.line, problem: .value.problem, case: .value.case, fix: .value.fix,
+           status: (if .value.severity == "note" or $nocase then "note" else "open" end)}
+         + (if $nocase then {nocase: true} else {} end)]' \
       "$R/next.json" > "$R/next.tmp" && mv "$R/next.tmp" "$R/next.json" || die "could not record the reply from $r"
   done
   jq --argjson voters "$voters" --argjson round "$round" '
@@ -1394,7 +1399,8 @@ cmd_review() {
   for r in $names; do
     printf '\n== %s: %s\n' "$r" "$(jq -r '.verdict' "$R/$r/reply.json")"
     jq -r --arg r "$r" --argjson round "$round" '.[] | select(.by == $r and .round == $round)
-      | "\(.nid // .id)  \(.file):\(.line)\(if .severity == "note" then "  (note)" else "" end)\n    \(.problem)\n    fix: \(.fix)"' "$S/ledger.json"
+      | "\(.nid // .id)  \(.file):\(.line)\(if .nocase then "  (note: marked blocking, but it names no case in which it fails)" elif .severity == "note" then "  (note)" else "" end)\n    \(.problem)"
+        + (if (.case // "") | test("\\S") then "\n    case: \(.case)" else "" end) + "\n    fix: \(.fix)"' "$S/ledger.json"
   done
   # A round that marked its review to stop asks for no fix, an upheld finding's included.
   fixit=": fix it"
@@ -1450,7 +1456,7 @@ cmd_review() {
   printf '\n== result: PASS (round %s, every reviewer)\n' "$round"
   jq -r '[.[] | select(.status == "dismissed")] | if length == 0 then empty else
       "   dropped by majority during this review (a reviewer lesson if the same kind comes back):",
-      (.[] | "     \(.id) from \(.by): \(.problem)") end' "$S.last/ledger.json"
+      (.[] | "     \(.id) from \(.by): \(.problem)" + (if (.case // "") | test("\\S") then "\n       case: \(.case)" else "" end)) end' "$S.last/ledger.json"
   printf '   approved tree: %s\n   base: %s\n   record: %s\n' "$(cat "$S.last/tree")" "$base" "$S.last"
   [ ! -e "$A.notes" ] || jq -r '[.notes[] | select(.outcome == null)] | if length == 0 then empty else
       "\n== notes on this branch with no outcome yet: give each one before it ships (/peer-review step 4)",

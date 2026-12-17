@@ -42,7 +42,7 @@ Each finding is one of two kinds, and only the first stops the change:
 
 - **blocking**: a wrong result, a crash or lost data on a path the change can meet in normal use;
   a security hole; a part of the task not done; a broken project rule. Name the case in which it
-  happens.
+  happens in the finding's `case`: a blocking finding whose `case` is empty is recorded as a note.
 - **note**: anything else that is real, such as an edge case nobody is likely to reach, or a
   sentence that is not exactly true in a rare case. The author answers each note before the change
   ships, and it does not hold the change up.
@@ -50,8 +50,10 @@ Each finding is one of two kinds, and only the first stops the change:
 Your reply is one JSON object in the required shape:
 
 - `findings`: one entry per defect, most serious first, each with the `file`, the `line`, the
-  `severity` (`blocking` or `note`), the `problem` (what is wrong and the concrete case in which it
-  fails) and the `fix` you suggest.
+  `severity` (`blocking` or `note`), the `problem` (what is wrong), the `case` and the `fix` you
+  suggest. The `case` is the input, the state or the sequence of steps in which the change gives a
+  wrong result, reached the way the project is used. A note may leave it empty. A finding that
+  rests on how a name reads, or on a "could be more robust", has no case.
 - `verdict`: `FINDINGS` when at least one finding is blocking, `PASS` when none is, notes or not.
   Nothing else decides it.
 - `rulings`: empty, unless this prompt has a section that asks you to rule on disputed findings.

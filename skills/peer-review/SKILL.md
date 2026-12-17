@@ -7,7 +7,9 @@ argument-hint: "[what the change is for] [--reviewers <names>]"
 # /peer-review
 
 You wrote the change. The reviewers are the quality gate. A finding is blocking or a note, and
-only a blocking one stops a pass. The loop ends when every reviewer passes, or when the review
+only a blocking one stops a pass. A blocking finding needs its case: the input, the state or the
+sequence of steps in which the change gives a wrong result. One that names none is recorded as a
+note, and the round says so. The loop ends when every reviewer passes, or when the review
 stops (exit 4 below): at five rounds without a pass, or from the third round at one that leaves no
 fewer blocking findings to fix than the round before it. Nothing ships with a blocking finding
 open.
