@@ -123,8 +123,8 @@ The rules ask this of a project with CI ("CI" in `rules/baseline.md`): every tre
 the default branch has passed the full CI, a newer push to a pull request stops the run on its
 older head, and no tree is run in full twice. Do not add CI to a project that has none.
 
-Where the CI is GitHub Actions and a workflow under `.github/workflows/` runs on `pull_request`,
-make that workflow meet it, on an adoption and on every refresh, in the adoption's pull request:
+Where the CI is GitHub Actions, change each workflow under `.github/workflows/` that runs on
+`pull_request`, on an adoption and on every refresh, in the adoption's pull request:
 
 - Its top-level `concurrency` is exactly this, in place of any it had. A newer push to a pull
   request stops the run on its older head, and a run of any other event, a push to the default
@@ -139,15 +139,15 @@ make that workflow meet it, on an adoption and on every refresh, in the adoption
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
   ```
 
-- It runs on a push to the default branch as well, so that a tree a pull request's run did not
-  cover is tested where it lands. Add that trigger where it lacks one.
-- It gets the job `tested` below, exactly as written, and its checks are gated on it. A job is
-  gated when it checks the change (tests, lint, a build) and does on a push exactly what it does
-  on a pull request: the same steps, matrix and conditions. Each gated job with no `needs` gets
-  `needs: tested` and the condition `!cancelled() && needs.tested.outputs.skip != 'true'`, joined
-  with `&&` to any `if` it had. A job that runs only on a push, or does something else there, is
-  not gated and runs as before, since no pull request's run covered it, and so is a job that
-  deploys, publishes or otherwise acts on the push.
+- Where the whole workflow checks the change and does the same whatever started it, it also
+  runs on a push to the default branch and is gated whole. That is: every job checks the change
+  (tests, lint, a build) and none deploys, publishes or otherwise acts on a push, and nothing in
+  it as it stands reads which event started it or what only one event has (`github.event_name`,
+  `github.event`, `github.head_ref`, `github.base_ref`). Add the push trigger for the default
+  branch where it lacks one, so that a tree no pull request's run covered is tested where it
+  lands. Add the job `tested` below, exactly as written, and give each job with no `needs`
+  `needs: tested` and the condition `!cancelled() && needs.tested.outputs.skip != 'true'`,
+  joined with `&&` to any `if` it had. Every other job needs one of those, directly or through others, and is skipped with them.
 
   ```yaml
     tested:
@@ -194,11 +194,9 @@ make that workflow meet it, on an adoption and on every refresh, in the adoption
   fails. Nothing a pull request's author writes (its title, body, branch name or commit
   messages) is read. Pull requests run as before, each in full.
 
-Where a workflow cannot meet this without changing what it does, leave it as it is and say in
-the report what does not meet the requirement: a job that is not gated needs a gated one,
-directly or through others (GitHub would skip it with the suites), the push trigger cannot be
-added (a job reads what only a pull request has: `github.event.pull_request`, `github.head_ref`,
-`github.base_ref`), or the CI runs somewhere other than GitHub Actions.
+A workflow that is not gated whole keeps everything else as it was: say in the report that it
+does not meet the requirement, and why. So does CI that runs somewhere other than GitHub
+Actions.
 
 ## 4. v3 leftovers
 
