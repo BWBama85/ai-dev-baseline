@@ -950,7 +950,7 @@ stop_review() {
 }
 
 cmd_review() {
-  local base="" parent="" task="" disputes="" reviewers="" restart=0 large=0 size retask=0 passed="" pbase pparent ppass given followup="" OLD OLDD GD ORDER ATTRS S R A round names r cand snap prev now must voters branch d bad tofix left_out pid mark why LIMIT stopped named rset=0 rid
+  local base="" parent="" task="" disputes="" reviewers="" restart=0 large=0 size retask=0 passed="" pbase pparent ppass given followup="" OLD OLDD GD ORDER ATTRS S R A round names r cand snap prev now must voters branch d bad tofix left_out pid mark why LIMIT stopped named rset=0 rid fixit
   while [ $# -gt 0 ]; do
     case "$1" in
       --base)     [ $# -ge 2 ] || die "--base needs a ref";      base=$2;     shift 2 ;;
@@ -1396,9 +1396,12 @@ cmd_review() {
     jq -r --arg r "$r" --argjson round "$round" '.[] | select(.by == $r and .round == $round)
       | "\(.nid // .id)  \(.file):\(.line)\(if .severity == "note" then "  (note)" else "" end)\n    \(.problem)\n    fix: \(.fix)"' "$S/ledger.json"
   done
-  jq -r --argjson round "$round" '[.[] | select(.ruled_in == $round)] | if length == 0 then empty else
+  # A round that marked its review to stop asks for no fix, an upheld finding's included.
+  fixit=": fix it"
+  ! halted || fixit=""
+  jq -r --argjson round "$round" --arg fixit "$fixit" '[.[] | select(.ruled_in == $round)] | if length == 0 then empty else
       "\n== rulings on disputed findings (the author counts as one vote for not an issue)",
-      (.[] | "\(.id)  \(if .status == "dismissed" then "DROPPED" elif .status == "note" then "NOTE: kept as note \(.nid)" else "UPHELD: fix it" end)  (\(.tally))",
+      (.[] | "\(.id)  \(if .status == "dismissed" then "DROPPED" elif .status == "note" then "NOTE: kept as note \(.nid)" else "UPHELD\($fixit)" end)  (\(.tally))",
              (.votes[] | "    \(.by): \(.ruling), \(.reason)")) end' "$S/ledger.json"
   if [ -n "$left_out" ]; then
     printf '\n== not reviewed, because untracked (git add a file to include it):\n%s\n' "$left_out"

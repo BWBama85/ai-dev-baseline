@@ -1481,6 +1481,15 @@ jq -nc '{verdict: "FINDINGS", findings: [{file: "app.txt", line: 2, severity: "b
 t "a round whose vote keeps one of two findings as a note: exit 1" rc_is 1 review --disputes "$T/disputes"
 t "does not count the note: fewer than round 2" has "$T/review.out" "Round 3 left 1 blocking finding to fix, fewer than the 2 round 2 left."
 
+fresh; finding "still counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
+fixed 1; review
+echo "R2-codex-1: true only of an empty file" > "$T/disputes"; ruling R2-codex-1 ISSUE > "$STUB/codex.reply"
+t "a round 3 that upholds the one finding round 2 left: exit 1" rc_is 1 review --disputes "$T/disputes"
+t "stops the review"                    has "$T/review.out" "== the review stops here. Round 3 without a pass left 1 blocking finding to fix, and round 2 left 1:"
+t "and gives the ruling"                has "$T/review.out" "R2-codex-1  UPHELD  ("
+t "without asking for the fix"          not has "$T/review.out" "fix it"
+t "and the review stops: exit 4"        rc_is 4 review
+
 fresh; blocking 2 "still counts wrong" > "$STUB/codex.reply"; review --task "$T/task"
 fixed 1; review; jq 'del(.left)' "$ROUNDS" > "$ROUNDS.tmp" && mv "$ROUNDS.tmp" "$ROUNDS"; fixed 2
 t "a review recorded before the comparison existed: round 3 as many as round 2: exit 1" rc_is 1 review
@@ -1607,7 +1616,7 @@ t "so does the README"                  says "$SRC/README.md" "Nothing ships wit
 t "and /peer-review"                    says "$SRC/skills/peer-review/SKILL.md" "Do not stop to ask the owner, and never ship with a blocking finding open."
 t "/peer-review documents the stop's exit code" says "$SRC/skills/peer-review/SKILL.md" "- **Exit 4, \`STOPPED\`**: the review went five rounds without a pass, or from its third round one left no fewer blocking findings to fix than the round before it, and no reviewer was asked."
 t "and when the loop ends"              says "$SRC/skills/peer-review/SKILL.md" "The loop ends when every reviewer passes, or when the review stops (exit 4 below): at five rounds without a pass, or from the third round at one that leaves no fewer blocking findings to fix than the round before it."
-t "and what a failed round from the third says" says "$SRC/skills/peer-review/SKILL.md" "From the third round without a pass, a failed round says whether it left fewer blocking findings to fix than the round before. Where it did, the review goes on. Where it did not, the round says the review stops: do not fix them on this change, but run the review once more, which asks no reviewer and ends with exit 4."
+t "and that a failed round from the third is followed as it says" says "$SRC/skills/peer-review/SKILL.md" "From the third round without a pass, a failed round says how the review stands, and you follow what it says before any fix or dispute. Where it says the review stops here, because the round left no fewer blocking findings to fix than the round before, fix nothing on this change: run the review once more, which asks no reviewer and ends with exit 4."
 t "and the rules say when a review stops" says "$SRC/rules/baseline.md" "The loop runs until every reviewer passes, or until the review stops: at five rounds without a pass, or from the third round at one that leaves no fewer blocking findings to fix than the round before it."
 t "and that the author acts on it without the owner" says "$SRC/skills/peer-review/SKILL.md" "Do what the output says, without the owner: put the comment file it names on the layer's issue (with no tracker, keep it with the plan file), then make the change smaller, split with \`/plan\` or with the part the findings keep landing on removed, and review what replaces it from step 2, with \`--restart\`."
 t "until the change that replaced it stops as well" says "$SRC/skills/peer-review/SKILL.md" "Only when the output says an earlier review of this branch stopped as well does it go to the owner, with the records it names."
