@@ -72,8 +72,8 @@
 #       at any time, a line each: "ID: fixed <commit>", "ID: filed <issue number>" or "ID: left
 #       <reason>", and prints the lines for the pull request's "Review notes".
 #       A layer of a stack whose layer below has moved since its pass is approved where it is on
-#       top of the layer below and adds to it the same lines, added and removed in the same files
-#       in the same order, wherever they now sit, as the patch that passed. It says which it found.
+#       top of the layer below and removes and adds the same lines in the same files, each in the
+#       same order, wherever they now sit, as the patch that passed. It says which it found.
 #       Exit 0 yes · 1 no · 3 usage.
 #   baseline pr <number> [--again]
 #       Wait for the pull request's own reviewer (the `PR review:` line of the project's block) to
@@ -539,20 +539,29 @@ snapshot() {
   else git commit-tree "$tree" -p HEAD -m "baseline review snapshot"; fi
 }
 
-# What commit $2 adds to $1, without where: one id for the lines it adds and removes in each file,
-# in order, with no context, no hunk headers and no blob ids. A layer of a stack brought onto a
-# layer below that moved has the same id as before when it adds and removes the same lines.
-# Rendered by plumbing, which runs no converter or external tool, binary files as their data, and
-# with no attributes but the repository's own info/attributes: none from whatever is checked out.
+# What commit $2 adds to $1, without where: one id for each file's header, the lines it removes in
+# their order and the lines it adds in theirs, with no context, hunk headers or blob ids. A layer of
+# a stack brought onto a layer below that moved has the same id as before when it removes and adds
+# the same lines, however git now groups them into hunks. Rendered by plumbing, which runs no
+# converter or external tool, binary files as their data, and from an empty worktree and index, so
+# that no .gitattributes of whatever is checked out applies: only the repository's info/attributes.
 own_patch() {
-  local f
-  f=$(mktemp "${TMPDIR:-/tmp}/baseline-own.XXXXXX") || return 1
-  if git -c attr.tree="$(git hash-object -t tree /dev/null)" -c core.attributesFile=/dev/null \
-       diff-tree -p -r -U0 --no-renames --no-ext-diff --no-textconv --no-color --binary "$1" "$2" > "$f" &&
-     sed -e '/^@@ /d' -e '/^index /d' "$f" > "$f.n" && git hash-object "$f.n"; then
-    rm -f "$f" "$f.n"
+  local d gd
+  gd=$(git rev-parse --absolute-git-dir) && d=$(mktemp -d "${TMPDIR:-/tmp}/baseline-own.XXXXXX") || return 1
+  if ( cd "$d" && GIT_DIR="$gd" GIT_INDEX_FILE="$d/index" git -c core.attributesFile=/dev/null --work-tree="$d" \
+         diff-tree -p -r -U0 --no-renames --no-ext-diff --no-textconv --no-color --binary "$1" "$2" ) > "$d/patch" &&
+     awk 'function out() { printf "%s", m; printf "%s", p; m = p = "" }
+          /^diff --git / { out(); h = 1 }
+          /^@@ / { h = 0; next }
+          h { if ($0 !~ /^index /) print; next }
+          /^-/ { m = m $0 "\n"; w = "m"; next }
+          /^\+/ { p = p $0 "\n"; w = "p"; next }
+          /^\\/ { if (w == "m") m = m $0 "\n"; else p = p $0 "\n"; next }
+          { print }
+          END { out() }' "$d/patch" > "$d/own" && git hash-object "$d/own"; then
+    rm -rf "$d"
   else
-    rm -f "$f" "$f.n"; return 1
+    rm -rf "$d"; return 1
   fi
 }
 
