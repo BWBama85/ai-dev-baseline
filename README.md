@@ -19,7 +19,10 @@ you ──▶ Claude: ready ▶ understand ▶ build ▶ check ──▶ Codex �
 1. **Ready.** Before any work, the install moves to the newest release and the reviewer is
    proven to answer and to be unable to write.
 2. **Claude** reads the task and the code, makes the smallest change that meets the goal, and
-   runs the project's check once.
+   runs the project's check once before review, giving the reviewers the last lines it printed. A
+   fix made during the review runs the tests of what it touched and the project's lint; the full
+   check runs again on the commit that ships, in the pull request's CI where the project's CI
+   runs it.
 3. **Codex** is the quality gate. It reviews the change independently and read-only, working
    from a copy of the tracked files, and replies in a fixed JSON shape: `PASS`, or a list of
    findings. Each finding is **blocking** (a wrong result, a crash or lost data in normal use, a
@@ -54,7 +57,8 @@ you ──▶ Claude: ready ▶ understand ▶ build ▶ check ──▶ Codex �
 
 The outcome of a review is `PASS` or `FAIL`. A reviewer that gives an unusable reply is asked
 again, three times. If it still cannot answer, that is a `FAIL` with its cause named, to be fixed
-like any other failure. It is never counted as a pass.
+like any other failure. Where Codex's or Gemini's CLI says its quota is used up, that reviewer
+is not asked again: that is a `FAIL` at once, and it goes to you with what the CLI said. It is never counted as a pass.
 
 **What reviews use.** Every reviewer asked in a round adds one line to a record kept on your
 machine, outside every project: `.git/baseline-usage.jsonl` in the clone your install points at.
@@ -100,9 +104,9 @@ The installer removes only the links it makes, each known by its name and exact 
 baseline v3 made. Any other link is yours, wherever it points, and is left alone.
 
 **No prompts.** The reviewers' CLIs cannot start inside Claude Code's Bash sandbox. The installer
-therefore adds `baseline ready|review|approved|pr|answer|doctor` to `sandbox.excludedCommands`
-and to `permissions.allow`, so those commands run outside the sandbox without asking, in default
-and in auto mode. Nothing else is opened up.
+therefore adds `baseline ready|review|approved|pr|answer|next|usage|doctor` to
+`sandbox.excludedCommands` and to `permissions.allow`, so those commands run outside the sandbox
+without asking, in default and in auto mode. Nothing else is opened up.
 
 The baseline cannot pre-approve a project's own commands (its check, `git push`, the host's CLI),
 because it does not know them. A run with no prompts at all therefore needs Claude Code's auto
@@ -171,8 +175,10 @@ That block, plus an `@AGENTS.md` line in `CLAUDE.md`, a `linguist-generated` mar
 footprint. `AGENTS.md` is the one instruction file Claude, Codex and Gemini all read. No config
 file, state directory, per-project hook or CI is added. Where the project already has CI on
 GitHub Actions, a workflow of a plain shape is changed so that a newer push to a pull request
-stops the run on the older head, and a merge whose exact tree a pull request's run already passed
-is not run in full again: the "CI" section of `rules/baseline.md` asks this of every project. Any
+stops the run on the older head, and a merge whose exact tree is that of a merged pull request's
+head is not run in full again, where GitHub's records show that the head held the base it was
+merged into and that the same workflow passed that head; a push those records do not cover runs
+in full: the "CI" section of `rules/baseline.md` asks this of every project. Any
 other workflow is left as it is and named in `/adopt`'s report. Removing the block, the
 `@AGENTS.md` line and any `linguist-generated` lines it added, and reverting those workflow
 changes, undoes it.
@@ -210,9 +216,10 @@ used baseline v3 also has its v3 files removed in that change (`agents.toml`,
 **Every project, every time work starts.** `/implement` begins with `baseline ready`. In a few
 seconds it fetches the newest release of the baseline and installs it, re-proves the
 reviewer if anything about it has changed or twelve hours have passed, and reports whether the
-project's setup is current. When a release adds a line to the block, this is where each project
-is found to lack it, and `/implement` refreshes the block before the task. Work in progress is not interrupted: the check happens when new work
-begins, and while a review is between rounds anywhere on the machine, a new release waits.
+project's setup is current. When a release changes what `/adopt` puts in a project, this is where
+a project set up before that release is told to run `/adopt` again, as `Setup` above says. Work
+in progress is not interrupted: the check happens when new work begins, and while a review is
+between rounds anywhere on the machine, a new release waits.
 
 `Check` is whatever tells you a change did not break this project:
 
@@ -255,8 +262,10 @@ On a host without stacked pull requests the layers land one at a time.
 
 **A run that keeps going.** `/implement <issue> --continue <n>` builds the issue, then up to `n`
 more pieces of work, each the one `/next` offers, and cuts a release when one comes up.
-`/implement milestone <name>` builds every open issue in that release goal, then cuts its
-release. Only your request starts a run. It stops at its bound, when nothing is left, or at
+`/implement --continue <n>`, with no issue, takes up to `n` pieces of work, from the first.
+`/implement milestone <name>` builds every open issue in that release goal, then cuts its release
+where `/next` offers it; where it does not (the project cuts no releases, or an earlier goal still
+has work), the run ends there and says what `/next` offered instead. Only your request starts a run. It stops at its bound, when nothing is left, or at
 anything that needs you, and says how to carry on. In T3 Code each piece after the first starts
 in a thread of its own, and the finished thread is settled once the next one is running.
 
@@ -273,11 +282,15 @@ one. The `Release:` line of its block says how:
 | `Release: see <file>` | The project has its own release procedure, and `/release` follows it. |
 
 With `tag`, `/release` checks that the default branch is green and that something has merged
-since the last tag, chooses the version from what changed, lands the version and changelog
-change through the same review as any change, tags the exact merge commit, publishes the release
-on the host with the changelog entry as its notes, and waits for whatever the tag starts (a
-build, a deploy). A tag is never moved or deleted: a release that turns out wrong is followed by
-a patch.
+since the last tag, and chooses the version from what changed. It reads the project's README, and
+the documentation the README links to inside the repository, against what the release holds, and
+lands the version, the changelog entry and the corrections the README needs through the same
+review as any change. Then it tags the exact merge commit, and only a commit the README
+describes, and waits for whatever the tag starts (a build, a deploy): a failure there is fixed in
+a new patch release. Where the host has releases and the tag has none yet, it publishes the
+release, with the changelog entry as its notes, or the pull requests merged since the last
+release where the project keeps no changelog. A tag is never moved or deleted: a release that
+turns out wrong is followed by a patch.
 
 A project whose release needs more than that (a build script, an artifact, a migration step)
 keeps its own procedure in its own repository. `/adopt` records it as `see <file>` and leaves it
@@ -325,8 +338,10 @@ anything outdated, deprecated or superseded.
 
 ## Testing, on purpose light
 
-- The project's own check runs once per task, before review. Nothing runs at the end of every
-  turn.
+- The project's own check runs once before review, and once more on the commit that ships: that
+  is the pull request's CI where the project's CI runs the check, or a local run where it does
+  not. A fix made during the review runs only the tests of what it touched and the project's
+  lint. Nothing runs at the end of every turn.
 - The baseline adds no CI to your projects. Whatever CI a project has, Claude waits for it and
   diagnoses a failure.
 - Review is done by other models, not by more test machinery. They are asked for concrete defects
@@ -349,4 +364,4 @@ command allowlist or sandbox settings and want them taken out as well, run v3's 
 
 ## Working on the baseline itself
 
-See [AGENTS.md](AGENTS.md). `./test.sh` is the whole test suite and takes a minute or two.
+See [AGENTS.md](AGENTS.md). `./test.sh` is the whole test suite and takes several minutes.
