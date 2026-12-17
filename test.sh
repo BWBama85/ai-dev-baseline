@@ -2323,6 +2323,16 @@ t "the last thread lists every thread"  says "$IMPL_SKILL" 'The last thread'"'"'
 t "and without the tools the run stays in one session" says "$IMPL_SKILL" 'Without those tools, the run carries on in the same session, as above.'
 t "/release takes a run as its go-ahead" says "$SRC/skills/release/SKILL.md" 'A run the owner asked for (`/implement` step 8) is that request for the release it reaches.'
 
+# The baseline's own release puts its rules and skills through Claude Code's prompt audit.
+t "a release of the baseline audits its rules, skills and review prompt" says "$SRC/AGENTS.md" 'Before a release of the baseline is cut, `rules/`, `skills/` and `prompts/review.md`, as they stand in the commit `/release` step 5 is to tag, are put through Claude Code'"'"'s prompt audit, which looks for instructions written for older models, references to what no longer exists, and contradictions.'
+t "which Claude runs through the claude-api skill" says "$SRC/AGENTS.md" 'Claude runs it by loading the bundled `claude-api` skill and following its prompt audit over those paths; `/doctor prompt-audit <path>` starts the same audit for a person who types it.'
+t "a release that changed none of them skips it" says "$SRC/AGENTS.md" 'A release under which none of those files changed since the last release skips the audit (`git diff --quiet <last release> <that commit> -- rules skills prompts/review.md` exits 0).'
+t "each finding is filed or left with a reason" says "$SRC/AGENTS.md" 'Each thing the audit finds is handled as any change is: filed as an issue the way `/plan` files one, or left with a reason in the release'"'"'s report.'
+t "and holds up no release"             says "$SRC/AGENTS.md" 'What it finds does not hold up the release it was found in.'
+t "the report gives the lines beside the last release's" says "$SRC/AGENTS.md" 'The release'"'"'s report gives the number of lines in `rules/` and `skills/` beside the number at the last release (`git grep -c '"''"' <ref> -- rules skills`, summed, at that commit and at the last release'"'"'s tag).'
+t "and what Claude cannot run is left for a person" says "$SRC/AGENTS.md" 'A part of the audit that Claude cannot run itself, a command only a person can type among it, is not a step of the release: the report names it, with the command, as left for a person.'
+t "and /release is not changed for it"  not says "$SRC/skills/release/SKILL.md" 'prompt audit'
+
 # /plan marks what it sizes and puts it in a release goal, and goes through existing issues.
 PLAN_SKILL="$SRC/skills/plan/SKILL.md"
 t "/plan marks every issue it files or sizes" says "$PLAN_SKILL" 'Every issue this skill files or sizes, a parent included, gets two things:'
