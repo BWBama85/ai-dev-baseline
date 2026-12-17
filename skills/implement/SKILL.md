@@ -143,6 +143,11 @@ block, or its evident test or lint command. If the project has no automated chec
 what you changed and record how. A failure is diagnosed to its cause and fixed. Do not re-run
 hoping for green.
 
+Before the first round, add to the layer's task file, under a heading `Check`, the check you ran
+and the last lines of what it printed, about twenty, or what you verified by hand and what you
+saw. The reviewers are given what the check showed, not only word that it passed. Later rounds
+do not send it again.
+
 The full check does not run between review rounds: a fix made during the review runs the tests
 of what it touched (`/peer-review` step 3). It gates the merge instead, on the commit that ships.
 Where the project's CI runs the check on the pull request, that is the run: step 6 waits for it,
