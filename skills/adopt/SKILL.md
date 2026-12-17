@@ -131,7 +131,8 @@ page adds (the `concurrency` and the job `tested` below, and the `needs` and con
 - Its triggers are `pull_request` with no settings, and `push` with `branches: [<the default
   branch>]` alone, or no `push` at all.
 - Every job checks the change (tests, lint, a build): none deploys, publishes or otherwise acts
-  on a push, and none has `needs`, an `if`, an `environment` or a `concurrency`. (A job that
+  on a push, and none has `needs`, an `if`, an `environment` or a `concurrency`, or is called
+  `tested`. (A job that
   needs another is skipped when any job above it is, so it could not run on a pull request
   once the first job needs `tested`.)
 - Nothing in it refers to the event or the ref that started it, or to what a pull request from a
@@ -192,8 +193,18 @@ adoption and on every refresh, in the adoption's pull request. On a refresh, wha
                heads=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '.[] | select(.merged_at != null) | .head.sha'); then
               for head in $heads; do
                 [ "$(gh api "repos/$REPO/commits/$head" --jq .commit.tree.sha)" = "$tree" ] || continue
-                passed=$(gh api "repos/$REPO/actions/workflows/$wf/runs?event=pull_request&status=success&head_sha=$head" \
-                  --jq '.workflow_runs[0].html_url // empty') && [ -n "$passed" ] || continue
+                # A run tests the head merged into its base: where the head holds that base, the
+                # merge had the head's tree. A run that records no base proves nothing.
+                runs=$(gh api "repos/$REPO/actions/workflows/$wf/runs?event=pull_request&status=success&head_sha=$head" \
+                  --jq '.workflow_runs[] | "\(.html_url) \(.pull_requests[0].base.sha // "")"') || continue
+                passed=""
+                while read -r url base; do
+                  [ -n "$base" ] || continue
+                  [ "$(gh api "repos/$REPO/compare/$base...$head" --jq .behind_by)" = 0 ] || continue
+                  passed=$url
+                  break
+                done <<< "$runs"
+                [ -n "$passed" ] || continue
                 echo "The tree of $SHA is the tree of pull request head $head, which this workflow passed in $passed. The suites do not run again."
                 skip=true
                 break
@@ -205,7 +216,8 @@ adoption and on every refresh, in the adoption's pull request. On a refresh, wha
 
   `tested` lets the suites be skipped only where GitHub's own records of the commits and the
   runs prove it: the pushed commit has the tree of the head of a merged pull request, and this
-  workflow passed that head on `pull_request`. Its log names that run and that head, and the
+  workflow passed that head on `pull_request` in a run whose base the head already held, so the
+  merge that run tested had that tree too. Its log names that run and that head, and the
   jobs it skips report success. Every other push runs in full, and so does one whose lookup
   fails. Nothing a pull request's author writes (its title, body, branch name or commit
   messages) is read. Pull requests run as before, each in full.
