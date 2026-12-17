@@ -2231,6 +2231,22 @@ t "the rules say the same"              says "$SRC/rules/baseline.md" 'A fix mad
 t "/adopt documents the optional Check changed line" says "$SRC/skills/adopt/SKILL.md" 'A project can also have a `Check changed` line, after the `Check` line: `- Check changed: <command>`.'
 t "and keeps it on a refresh"           says "$SRC/skills/adopt/SKILL.md" 'Keep the line as it is on a refresh, and do not write such a command as part of adoption.'
 t "a check or a lesson is in the tree before the round that passes" says "$PR_SKILL" 'A check or a lesson goes in the commit that fixes its finding, so that it is in the tree before the round that passes and the reviewers have seen it.'
+
+# A lesson list changes one line at a time and is never merged; a new lesson says when it applies
+# and where it came from (#780). Each pin is a whole sentence.
+t "a lesson list changes one line at a time" says "$PR_SKILL" 'Change a list one line at a time: add a line, change one, or delete one.'
+t "and is never rewritten, reordered or merged" says "$PR_SKILL" 'Never rewrite or reorder a list as a whole, and never merge two lessons into one: a rule made of two rules is vaguer than either.'
+t "a lesson still goes once a check enforces it" says "$PR_SKILL" 'Delete a lesson once a check enforces it, or once the code it was about is gone.'
+t "a full list loses its least specific line" says "$PR_SKILL" 'To add another, delete the least specific line: the one that names the fewest concrete things, such as a command, a file or a call.'
+t "a new lesson says when it applies and where it came from" says "$PR_SKILL" 'A new lesson says when it applies, first (after `Review:` where it has one), and names where it came from, last, in brackets: the issue or pull request, or where the project has no tracker, the commit that fixed the mistake.'
+t "and an older lesson is not rewritten" says "$PR_SKILL" 'A lesson written before this rule stays as it is.'
+t "step 3 writes a lesson that way"     says "$PR_SKILL" 'Where none can, and the same kind of mistake could happen in this project again, add one line under `### Lessons` in the project'"'"'s baseline block, written as "Keeping the lessons short" below says: the rule for the class of mistake, not the story of this one ("In a `$wpdb` query, escape user input (#412)", not "the search form had an injection bug").'
+t "the shared lessons' header agrees"   says "$SRC/rules/lessons.md" 'The list changes one line at a time: a line is added, changed or deleted, never merged with another, and at twenty the least specific line goes.'
+t "and asks a new line for when and where from" says "$SRC/rules/lessons.md" 'A new line says when it applies and ends with where it came from, in brackets.'
+t "so does the comment /adopt writes"   has "$SRC/skills/adopt/SKILL.md" '<!-- One line per lesson, twenty at most, changed one line at a time and never merged; at twenty the least specific goes. A new line says when it applies and ends with where it came from, in brackets. "Review:" lines are for the reviewers. -->'
+t "and the README"                      says "$SRC/README.md" 'Twenty lines per list, changed one line at a time: a lesson is added, changed or deleted, never merged with another, and a full list loses its least specific line.'
+t "where a new lesson says when and where from" says "$SRC/README.md" 'A new one says when it applies and where it came from.'
+t "nothing tells anyone to merge lessons" not sh -c 'cd "$1" && grep -i -E "merge a new lesson|merge or drop|lesson is merged" rules/*.md skills/*/SKILL.md README.md' _ "$SRC"
 t "/implement keeps done to what the issue says" says "$SRC/skills/implement/SKILL.md" 'Write one task file per layer (`mktemp`): the issue'"'"'s text; what "done" means, as the issue says it and no wider, since the reviewers weigh findings against it; and, under a heading `Assumptions`, every choice the issue left open and how you settled it.'
 
 # /implement builds only what /plan has marked, and says what it planned on the way.
