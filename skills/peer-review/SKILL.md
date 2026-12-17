@@ -197,8 +197,10 @@ against:**
 ## 4. Ship exactly what passed
 
 `PASS` is for one tree, which it names, and it closes the review. The pass is kept for the
-branch: its tree, and what it was reviewed against. `baseline approved <branch>` can therefore
-answer for any layer of a stack later, and says no once the branch or the layer below it changes.
+branch: its tree, what it was reviewed against, and what it adds to that, its own patch.
+`baseline approved <branch>` can therefore answer for any layer of a stack later. It says no once
+the branch changes, and once the layer below it moves, unless what the branch adds to the layer
+below is still the patch that passed.
 
 First look at what `PASS` printed under "dropped by majority". A finding dropped in this last
 round has not had its lesson considered yet: if it warrants a `Review:` lesson by the rule in
@@ -229,7 +231,8 @@ Then commit what was reviewed and check, with `--notes` where the pass had notes
 ~/.claude/baseline/bin/baseline approved --notes /full/path/to/notes-file
 ```
 
-Exit 0: the commit it names is exactly what the reviewers passed, and every note on the branch's
+Exit 0: the commit it names is exactly what the reviewers passed, or on a layer whose layer
+below has moved, adds to it exactly the patch they passed, and every note on the branch's
 record has an outcome. It then prints the "Review notes" lines: they go in the pull request's body under that
 heading, or, with no pull request, in the message of a commit of their own at the end
 (`git commit --allow-empty`): its tree is the one that passed, and every commit a note names

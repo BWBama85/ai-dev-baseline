@@ -171,7 +171,8 @@ only on `PASS`, and `PASS` is for one exact tree. What you ship is that tree:
 ```
 
 `--notes` gives the outcome of each note the pass listed (`/peer-review` step 4), and is left
-out where it listed none. Exit 0 names the commit that is exactly what the reviewers passed.
+out where it listed none. Exit 0 names the commit that is exactly what the reviewers passed,
+or on a layer whose layer below has moved, one that adds to it exactly the patch they passed.
 Where it names a note with no outcome, or one fixed in a commit the branch no longer holds, or
 refuses the notes file, correct the file and run it again. Anything else means something changed after the pass: commit it and review again, as
 `/peer-review` step 4 says.
@@ -181,10 +182,12 @@ Then ship the layer (step 6, as far as its pull request) and start the next one 
 **A change to a layer that has layers above it** (a finding on its pull request, something a
 later layer showed was missing): check that layer out with `gh stack checkout <branch>`, make the
 change, check it, commit it and take it through this step. Then `gh stack rebase --upstack`
-carries the layers above onto it, locally. Their content has changed with it, so each of them
-goes through this step again, bottom first. Push nothing in between: `gh stack submit` pushes
-every layer at once, so it waits until `baseline approved <branch>` exits 0 for every layer
-again.
+carries the layers above onto it, locally. A layer above keeps its pass where what it adds to
+the layer below, its own patch, is still the patch that passed: `baseline approved <branch>`
+exits 0 and says so. Only a layer whose own patch changed (a conflict resolved, or an edit)
+answers no, and only those go through this step again, bottom first. Push nothing in between:
+`gh stack submit` pushes every layer at once, so it waits until `baseline approved <branch>`
+exits 0 for every layer again.
 
 ## 6. Ship
 
@@ -261,11 +264,13 @@ again.
     own commit, bottom first. It is meant to land whole, and you never merge part of a stack on
     purpose. If it stops part-way all the same, ask the host which pull requests merged, close
     their issues, bring the rest onto the default branch locally with `gh stack rebase`, take
-    what changed through step 5 again, and only then push with `gh stack submit`. Where the default branch
+    each layer that `baseline approved <branch>` no longer passes through step 5 again, and only
+    then push with `gh stack submit`. Where the default branch
     merges through a queue and the direct merge is refused, leave the stack ready and say so. If
     the default branch has moved and GitHub asks for a rebase, `gh stack rebase` brings the stack
-    up to date locally; each layer whose content changed with it is reviewed again before
-    `gh stack submit` pushes anything.
+    up to date locally; each layer that `baseline approved <branch>` no longer passes is reviewed
+    again before `gh stack submit` pushes anything: the lowest layer, whose base moved, and of
+    the layers above it only those whose own patch changed.
   - Afterwards ask the host whether each pull request is merged, and report it as merged only
     when the host says so. Then, for each pull request the host reports as merged and whose
     layer has an issue, see that the issue is closed. GitHub closes a layer's issue from the

@@ -48,7 +48,8 @@ you ──▶ Claude: ready ▶ understand ▶ build ▶ check ──▶ Codex �
    none. Round 1 shows the reviewers the whole change. A later round shows them only what changed
    since the round before, and they may raise only an earlier finding that is not fixed or a
    defect in what changed or caused by it elsewhere. A pass is for one exact tree, and `baseline approved` confirms the
-   commit being shipped is that tree.
+   commit being shipped is that tree, or, on a layer of a stack whose layer below has moved, that
+   it adds to the layer below exactly the patch that passed.
 6. **The pull request's own reviewer decides too.** Where Codex reviews a repository's pull
    requests on GitHub, `baseline pr` waits for its verdict on the exact commit that was pushed:
    a thumbs-up, or findings to fix or answer. A verdict on an earlier commit never counts, and
