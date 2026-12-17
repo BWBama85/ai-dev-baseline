@@ -67,6 +67,23 @@
 #       the review that starts with it (`codex,gemini`, or `gemini` alone). Otherwise the
 #       project's setting names them for every review in it: `git config baseline.reviewers
 #       "codex,gemini"`, run in the project. With neither, Codex reviews.
+#   baseline research --questions <file> [--reviewers <names>]
+#       Ask the reviewers this project's reviews use (see review) the research questions in
+#       <file>, all at once and each apart, and print each one's choice and reason for every
+#       question. The file is one JSON object, {"questions": [...]}: each question an id, the
+#       question, the answers to choose from, what it is about (an issue or a request) and its
+#       findings, each an id, the claim, the source, the words quoted from it, the day it was read
+#       (YYYY-MM-DD) and its kind: project, official, measured or opinion. A file in any other
+#       shape is refused, and nobody is asked. A reviewer is proven read-only first, is pointed at a
+#       copy of the tracked files as in a review, and is told the rules of evidence
+#       (prompts/research.md). Its reply holds one answer for each question asked: one of the
+#       answers offered or "cannot tell", a reason, and the findings it rejects, each with why
+#       (prompts/research.schema.json). A reply in any other shape is asked for again, three
+#       attempts at most. Each reviewer asked adds a line to the record of what reviews used, with
+#       "research": true. It counts against the daily cap, and in usage as one round. The call ends
+#       with what it used. Its prompts, replies and logs are kept in baseline-research in the
+#       project's git directory, and a later call removes them after 14 days.
+#       Exit 0 every reviewer answered · 2 one could not, or the cap is reached · 3 usage or refused.
 #   baseline approved [--notes <file>] [<branch>]
 #       Is the commit checked out here, or the one <branch> points to, exactly what a review
 #       passed, with every note on the branch's record given an outcome? --notes records outcomes
@@ -350,7 +367,8 @@ add_parts() {
 
 # Ask reviewer $1 until its reply can be used, three attempts at most (BASELINE_REVIEW_ATTEMPTS).
 # $2 is the prompt, $3 a directory of its own that no other reviewer is shown, $4 the ids it must
-# rule on. It is pointed at the directory $VIEW. The reply lands in $3/reply.json. When every
+# rule on. It is pointed at the directory $VIEW. A reply is held to $ASK_SCHEMA and tested by
+# $ASK_CHECK, given the reply and $4, where a command sets them, and is a review's otherwise. The reply lands in $3/reply.json. When every
 # attempt fails, the reason lands in $3/failed. An adapter that writes <reply-file>.quota says its
 # CLI's quota is used up: that ends the attempts, and $3/quota marks it. What it took lands in $3/usage after every attempt:
 # "<attempts> <seconds> <tokens>", the tokens summed over the attempts whose CLI reported them,
@@ -367,7 +385,7 @@ ask() {
   while :; do
     : > "$reply"; rm -f "$reply.tokens" "$reply.parts" "$reply.quota"
     rc=0
-    bounded "$log" "$ROOT/reviewers/$name" "$prompt" "$SCHEMA" "$reply" "$VIEW" || rc=$?
+    bounded "$log" "$ROOT/reviewers/$name" "$prompt" "${ASK_SCHEMA:-$SCHEMA}" "$reply" "$VIEW" || rc=$?
     n=$(cat "$reply.tokens" 2>/dev/null) || n=""
     case "$n" in ''|*[!0-9]*) ;; *) [ "${#n}" -gt 15 ] || tokens=$(( ${tokens:-0} + 10#$n )) ;; esac
     printf '%s %s %s\n' "$try" "$(( $(date +%s) - t0 ))" "$tokens" > "$dir/usage"
@@ -381,7 +399,7 @@ ask() {
       printf '%s\n' "$why" > "$dir/failed"; : > "$dir/quota"
       return 1
     elif [ "$rc" -ne 0 ]; then why="its command exited $rc (its own output is in the log)"
-    else why=$(reply_problem "$reply" "$must"); fi
+    else why=$("${ASK_CHECK:-reply_problem}" "$reply" "$must"); fi
     [ -n "$why" ] || { rm -f "$dir/failed"; return 0; }
     printf 'attempt %s: %s\n' "$try" "$why" >> "$log"
     printf '%s\n' "$why" > "$dir/failed"
@@ -806,7 +824,8 @@ halted() { jq -e '.halt.round != null' "$A.rounds" > /dev/null 2>&1; }
 usage_file() { gitpath "$ROOT" baseline-usage.jsonl; }
 
 # Add a line for each reviewer of round $round to the record: what it was sent and what it took,
-# from $R/<reviewer>/usage. One named in $bad could not answer, so it has no verdict.
+# from $R/<reviewer>/usage. One named in $bad could not answer, so it has no verdict. A research
+# call ($RESEARCH set) is recorded as round 1 of its own id, with no verdict, marked research.
 record_round() {
   local f r a s k vf pt project at bytes lines=""
   f=$(usage_file) || return 1
@@ -821,33 +840,35 @@ record_round() {
     vf='{"verdict":null,"findings":null}'
     case " $bad " in
       *" $r "*) ;;
-      *) vf=$(jq -c '{verdict: .verdict, findings: (.findings | length)}' "$R/$r/reply.json") || return 1 ;;
+      *) [ -n "${RESEARCH:-}" ] || vf=$(jq -c '{verdict: .verdict, findings: (.findings | length)}' "$R/$r/reply.json") || return 1 ;;
     esac
     lines="$lines$(jq -nc --arg at "$at" --arg project "$project" --arg branch "$branch" --arg review "$rid" \
       --argjson round "$round" --arg reviewer "$r" --argjson bytes "$bytes" --arg tokens "$k" --arg seconds "$s" \
-      --arg attempts "$a" --argjson vf "$vf" --arg parts "$pt" '
+      --arg attempts "$a" --argjson vf "$vf" --arg parts "$pt" --arg research "${RESEARCH:-}" '
       {at: $at, project: $project, branch: $branch, review: $review, round: $round, reviewer: $reviewer,
        prompt_bytes: $bytes, tokens: ($tokens | tonumber? // null), seconds: ($seconds | tonumber? // null),
        verdict: $vf.verdict, findings: $vf.findings, attempts: ($attempts | tonumber? // null)}
       + ($parts | split(" ") | map(tonumber? // empty)
          | if length == 4 then {input_tokens: .[0], cached_input_tokens: .[1], output_tokens: .[2], reasoning_output_tokens: .[3]}
-           else {} end)')" || return 1
+           else {} end)
+      + (if $research == "" then {} else {research: true} end)')" || return 1
     lines="$lines
 "
   done
   printf '%s' "$lines" >> "$f"
 }
 
-# The last lines of a round: what review $rid has used so far, read back from the record.
+# The last lines of a round: what review $rid has used so far, read back from the record. $1 names
+# what $rid is, where it is not a review.
 review_totals() {
-  local f
+  local f what=${1:-review}
   f=$(usage_file) && [ -f "$f" ] || return 0
-  jq -R -n -r --arg id "$rid" '[inputs | fromjson? | select(type == "object" and .review == $id)] as $l
+  jq -R -n -r --arg id "$rid" --arg what "$what" '[inputs | fromjson? | select(type == "object" and .review == $id)] as $l
     | if ($l | length) == 0 then empty else
         ([$l[].round] | unique | length) as $rounds
         | ([$l[].tokens | numbers] | add // 0) as $tokens
         | ([$l[] | select(.tokens == null) | .reviewer] | unique) as $none
-        | "\n== used by this review so far: \($rounds) round\(if $rounds == 1 then "" else "s" end), \($tokens) tokens"
+        | "\n== used by this \($what) so far: \($rounds) round\(if $rounds == 1 then "" else "s" end), \($tokens) tokens"
           + (if ($none | length) == 0 then "" else " (no count reported by: \($none | join(", ")))" end)
       end' "$f" 2>/dev/null
 }
@@ -879,20 +900,21 @@ day_use() {
           | "\(.t)\t\(.p)")' "$f"
 }
 
-# Is there room under today's cap for round $round? When there is none, says why and returns 1.
+# Is there room under today's cap for round $round, or for the call $CALL names? When there is
+# none, says why and returns 1.
 cap_room() {
   local day cap use total t p
   day=$(date +%Y-%m-%d)
   cap=$(daily_cap "$day") || exit 3
   if ! use=$(day_use "$day"); then
-    printf 'baseline review: round %s was not started. The record of what reviews used, %s, cannot be read,\n' "$round" "$(usage_file)"
+    printf 'baseline %s was not started. The record of what reviews used, %s, cannot be read,\n' "${CALL:-review: round $round}" "$(usage_file)"
     printf 'so the daily cap on review tokens cannot be checked. Make it readable by you, then run the same command again.\n'
     printf '\n== result: FAIL. The daily cap could not be checked, so no reviewer was asked.\n'
     return 1
   fi
   total=$(printf '%s\n' "$use" | head -n 1)
   [ "$total" -ge "$cap" ] || return 0
-  printf 'baseline review: round %s was not started. The reviews on this machine have used %s tokens today\n' "$round" "$total"
+  printf 'baseline %s was not started. The reviews on this machine have used %s tokens today\n' "${CALL:-review: round $round}" "$total"
   printf '(%s, local time), and the daily cap is %s. By project:\n' "$day" "$cap"
   printf '%s\n' "$use" | sed 1d | while IFS="$(printf '\t')" read -r t p; do printf '  %12s tokens  %s\n' "$t" "$p"; done
   printf 'No reviewer was asked, and nothing was recorded. The cap lifts at midnight, local time, when %s begins.\n' \
@@ -1538,6 +1560,167 @@ cmd_review() {
       "\n== notes on this branch with no outcome yet: give each one before it ships (/peer-review step 4)",
       (.[] | "   \(.id)  \(.file):\(.line)  \(.problem)") end' "$A.notes"
   review_totals
+  return 0
+}
+
+# --- research -------------------------------------------------------------------------------
+
+# Why the questions file $1 cannot be used, or nothing when it can.
+questions_problem() {
+  jq -r -s '
+    def text: type == "string" and test("\\S");
+    def ident: type == "string" and test("^[A-Za-z0-9._-]+$");
+    if length != 1 then "it is not exactly one JSON object"
+    else .[0]
+      | if type != "object" or keys != ["questions"] then "it is not an object that holds \"questions\" and nothing else"
+        elif (.questions | type) != "array" or (.questions | length) == 0 then "\"questions\" is not a list of at least one question"
+        else (first(.questions | to_entries[] | (.key + 1) as $n | .value
+          | if type != "object" or keys != ["about", "answers", "findings", "id", "question"] then
+              "question \($n) is not exactly an id, a question, the answers, what it is about and its findings"
+            elif (.id | ident | not) then "question \($n) has no id of letters, digits, dots, hyphens and underscores"
+            elif (.question | text | not) then "question \(.id) has no question"
+            elif (.about | text | not) then "question \(.id) does not say what it is about"
+            elif (.answers | type) != "array" or (.answers | length) < 2 or ([.answers[] | text] | all | not) then
+              "question \(.id) does not offer at least two answers, each some text"
+            elif (.answers | unique | length) != (.answers | length) then "question \(.id) offers one answer twice"
+            elif any(.answers[]; . == "cannot tell") then "question \(.id) offers \"cannot tell\", which every agent may choose already"
+            elif (.findings | type) != "array" then "question \(.id) has no list of findings"
+            elif ([.findings[] | type == "object" and keys == ["claim", "id", "kind", "quote", "read", "source"]] | all | not) then
+              "a finding of question \(.id) is not exactly an id, a claim, a source, a quote, the day it was read and its kind"
+            elif ([.findings[] | (.id | ident) and (.claim | text) and (.source | text) and (.quote | text)] | all | not) then
+              "a finding of question \(.id) has an id that is not letters, digits, dots, hyphens and underscores, or no claim, source or quote"
+            elif ([.findings[].read | type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")] | all | not) then
+              "a finding of question \(.id) does not give the day it was read as YYYY-MM-DD"
+            elif ([.findings[].kind | IN("project", "official", "measured", "opinion")] | all | not) then
+              "a finding of question \(.id) has a kind that is not project, official, measured or opinion (what an agent recalls is never a finding)"
+            elif ([.findings[].id] | unique | length) != (.findings | length) then "question \(.id) has two findings with one id"
+            else empty end)
+          // (if ([.questions[].id] | unique | length) != (.questions | length) then "two questions have one id" else "" end))
+        end
+    end' "$1" 2>/dev/null || echo "it is not JSON"
+}
+
+# Why the research reply in $1 cannot be used, or nothing when it can. $2 is the questions file.
+research_problem() {
+  jq -r -s --slurpfile q "$2" '
+    $q[0].questions as $qs
+    | if length != 1 then "its reply is not exactly one JSON object"
+      else .[0]
+      | if type != "object" or keys != ["answers"] or (.answers | type) != "array" then "its reply is not an object that holds a list of answers and nothing else"
+        elif ([.answers[] | type == "object" and keys == ["choice", "id", "reason", "rejected"] and (.id | type) == "string"
+                 and (.choice | type) == "string" and (.reason | type) == "string" and (.rejected | type) == "array"
+                 and ([.rejected[] | type == "object" and keys == ["id", "why"] and (.id | type) == "string" and (.why | type) == "string"] | all)]
+              | all | not)
+          then "an answer is not exactly an id, a choice, a reason and the findings it rejects, each an id and why"
+        elif ([.answers[].id] | unique | length) != (.answers | length) then "it answered one question twice"
+        elif (([.answers[].id] - [$qs[].id]) | length) > 0 then "it answered a question that was not asked: " + (([.answers[].id] - [$qs[].id]) | join(" "))
+        elif (([$qs[].id] - [.answers[].id]) | length) > 0 then "it gave no answer to " + (([$qs[].id] - [.answers[].id]) | join(" "))
+        else (first(.answers[] as $a | ($qs[] | select(.id == $a.id)) as $x
+            | if $a.choice != "cannot tell" and ($a.choice | IN($x.answers[]) | not) then "its choice for \($a.id) is not one of the answers offered, nor cannot tell"
+              elif (([$a.rejected[].id] - [$x.findings[].id]) | length) > 0 then "it rejected a finding of \($a.id) that was not sent: " + (([$a.rejected[].id] - [$x.findings[].id]) | join(" "))
+              else empty end) // "")
+        end
+      end' "$1" 2>/dev/null || echo "its reply is not JSON"
+}
+
+cmd_research() {
+  local questions="" named="" rset=0 reviewers="" why REPO D R snap names r bad rid round=1 branch n
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --questions) [ $# -ge 2 ] || die "--questions needs a file"; questions=$2; shift 2 ;;
+      --reviewers) [ $# -ge 2 ] || die "--reviewers needs the names"; named=$2; rset=1; shift 2 ;;
+      *) die "research: unknown argument '$1'" ;;
+    esac
+  done
+  command -v jq >/dev/null 2>&1 || die "research needs jq"
+  [ -n "$questions" ] || die "research needs --questions <file>"
+  case "$questions" in /*) ;; *) questions="$PWD/$questions" ;; esac
+  { [ -f "$questions" ] && [ -r "$questions" ]; } || die "cannot read the questions file $questions"
+  why=$(questions_problem "$questions")
+  [ -z "$why" ] || die "the questions file $questions cannot be used: $why. Nothing was asked."
+  [ "$rset" -eq 0 ] || reviewers=$(reviewers_named "$named") || exit 3
+  TIMEOUT=${BASELINE_REVIEW_TIMEOUT:-900}
+  case "$TIMEOUT" in ''|*[!0-9]*) die "BASELINE_REVIEW_TIMEOUT must be a number of seconds" ;; esac
+
+  # Prompts, replies and logs hold what the questions quote and whatever a CLI printed: owner only.
+  umask 077
+  REPO=$(git rev-parse --show-toplevel 2>/dev/null) || die "research needs a git repository"
+  cd "$REPO" || die "cannot enter $REPO"
+  git rev-parse --verify --quiet HEAD >/dev/null || die "commit at least once before research"
+  choose_reviewers "$reviewers" || exit 3
+  names=$NAMES
+  branch=$(git symbolic-ref --quiet HEAD 2>/dev/null) && branch=${branch#refs/heads/} || branch="(detached)"
+  # Each call keeps its own files, in the git directory, for 14 days.
+  D=$(gitpath "$REPO" baseline-research) || die "cannot find the git directory"
+  find "$D" -mindepth 1 -maxdepth 1 -mtime +14 -exec rm -rf {} + 2>/dev/null
+  rid="research-$(date +%s)-$$-$RANDOM"
+  R="$D/$rid"
+  mkdir -p "$R" && cp "$questions" "$R/questions.json" || die "cannot create $R"
+
+  # The reviewers are pointed at a copy of the tracked files, as in a review.
+  snap=$(snapshot) || die "git could not snapshot the working tree. Check that user.name and user.email are set."
+  # The copy's directory is global, so that the trap that removes it can read it at exit.
+  W=$(mktemp -d "${TMPDIR:-/tmp}/baseline-research.XXXXXX") || die "cannot create a temporary directory"
+  W=$(cd "$W" && pwd -P)
+  trap '[ -z "$W" ] || rm -rf "${W:?}"' EXIT
+  VIEW="$W/_view"
+  mkdir "$VIEW" && GIT_INDEX_FILE="$W/_index" git read-tree "$snap" &&
+    GIT_INDEX_FILE="$W/_index" git checkout-index -a -f --prefix="$VIEW/" ||
+    die "could not lay out a copy of the tracked files"
+  {
+    cat "$ROOT/prompts/research.md"
+    printf '\nToday is %s.\n\n## Rules and lessons\n\n' "$(date +%Y-%m-%d)"
+    project_block "$snap" || echo "(This project has no baseline block.)"
+    printf '\n## The project\n\nA copy of every tracked file is in %s\n' "$VIEW"
+    printf '\n## The questions\n\n----- BEGIN QUESTIONS -----\n'
+    jq . "$R/questions.json"
+    printf -- '----- END QUESTIONS -----\n'
+  } > "$R/prompt.md" || die "could not write the prompt"
+
+  CALL="research: the call"
+  cap_room || return 2
+  # shellcheck disable=SC2086  # one word per reviewer
+  if ! ensure_proven $names > "$R/proof.out" 2>&1; then
+    printf 'baseline research: the call was not started\n\n'
+    grep '^FIX' "$R/proof.out"
+    printf '\n== result: FAIL. A reviewer is not proven, so no question was sent to it and nothing was recorded.\n'
+    printf '   Fix the cause, then run the same command again.\n'
+    return 2
+  fi
+  ASK_SCHEMA="$ROOT/prompts/research.schema.json" ASK_CHECK=research_problem
+  for r in $names; do ask "$r" "$R/prompt.md" "$W/$r" "$R/questions.json" & done
+  wait
+  for r in $names; do cp -R "$W/$r" "$R/$r" 2>/dev/null; done
+  rm -rf "${W:?}"; W=""
+
+  n=$(jq '.questions | length' "$R/questions.json")
+  printf 'baseline research: %s question%s, reviewers: %s (from %s)\n' "$n" "$([ "$n" -eq 1 ] || echo s)" "$names" "$FROM"
+  bad=""
+  for r in $names; do
+    why=""
+    if [ -f "$R/$r/failed" ]; then why=$(cat "$R/$r/failed")
+    elif [ ! -f "$R/$r/reply.json" ]; then why="it left no reply"
+    else why=$(research_problem "$R/$r/reply.json" "$R/questions.json"); fi
+    [ -z "$why" ] || { printf '%s\n' "$why" > "$R/$r.why"; bad="$bad $r"; }
+  done
+  RESEARCH=1 record_round || printf 'What this call used could not be recorded in %s.\n' "$(usage_file)"
+  if [ -n "$bad" ]; then
+    for r in $bad; do printf '\n== %s could not answer, after every attempt: %s\n   log: %s\n' "$r" "$(cat "$R/$r.why")" "$R/$r/log"; done
+    printf '\n== result: FAIL. A reviewer could not answer, so no answer is shown.\n'
+    for r in $bad; do
+      [ ! -e "$R/$r/quota" ] || printf '   The quota of %s is used up: that goes to the owner, with what it says above about when it resets.\n' "$r"
+    done
+    printf "   Fix the cause (%s doctor --probe --reviewers '%s' names it), then run the same command again.\n" "$SELF" "$(printf '%s' "$names" | tr ' ' ',')"
+    review_totals "research call"
+    return 2
+  fi
+  for r in $names; do
+    printf '\n== %s\n' "$r"
+    jq -r --slurpfile q "$R/questions.json" '. as $x | $q[0].questions[] | .id as $id | $x.answers[] | select(.id == $id)
+      | "\(.id): \(.choice)\n    \(.reason)" + ([.rejected[] | "\n    rejects \(.id): \(.why)"] | join(""))' "$R/$r/reply.json"
+  done
+  printf '\n== result: every reviewer answered. Their prompts, replies and logs: %s\n' "$R"
+  review_totals "research call"
   return 0
 }
 
@@ -2235,6 +2418,7 @@ main() {
   case "$cmd" in
     ready)   cmd_ready "$@" ;;
     review)  cmd_review "$@" ;;
+    research) cmd_research "$@" ;;
     approved) cmd_approved "$@" ;;
     pr)      cmd_pr "$@" ;;
     answer)  cmd_answer "$@" ;;
