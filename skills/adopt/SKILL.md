@@ -126,12 +126,14 @@ older head, and no tree is run in full twice. Do not add CI to a project that ha
 Where the CI is GitHub Actions, change each workflow under `.github/workflows/` that runs on
 `pull_request`, on an adoption and on every refresh, in the adoption's pull request:
 
-- Its top-level `concurrency` is exactly this, in place of any it had. A newer push to a pull
-  request stops the run on its older head, and a run of any other event, a push to the default
-  branch among them, has a group of its own, so nothing stops it. For a pull request,
-  `github.workflow_ref` names the workflow's file and the pull request
-  (`<repository>/.github/workflows/ci.yml@refs/pull/42/merge`), so two workflows never share a
-  group, whatever their names.
+- Its top-level `concurrency` is exactly this. A newer push to a pull request stops the run on
+  its older head, and a run of any other event, a push to the default branch among them, has a
+  group of its own, so nothing stops it. For a pull request, `github.workflow_ref` names the
+  workflow's file and the pull request (`<repository>/.github/workflows/ci.yml@refs/pull/42/merge`),
+  so two workflows never share a group, whatever their names. It takes the place of a
+  `concurrency` the workflow had only where the workflow is gated whole (below), since only
+  checks run there; any other workflow that has one keeps it, as it may hold a deployment's
+  lock, and is reported.
 
   ```yaml
   concurrency:
@@ -144,8 +146,9 @@ Where the CI is GitHub Actions, change each workflow under `.github/workflows/` 
   adds (the `concurrency` above, the job `tested`, and the `needs` and condition it gives other
   jobs): every job checks the change (tests, lint, a build) and none deploys, publishes or
   otherwise acts on a push; nothing reads which event started it or what only one event has
-  (`github.event_name`, `github.event`, `github.head_ref`, `github.base_ref`); and no job runs
-  whatever its needs did (an `if` with `always()`, `!cancelled()` or `failure()`). On a refresh,
+  (`github.event_name`, `github.event`, `github.head_ref`, `github.base_ref`); and no job's `if`
+  calls a status function (`success()`, `always()`, `cancelled()`, `failure()`), which would
+  decide differently once the job needs `tested`. On a refresh,
   what an earlier `/adopt` added is brought in line with this page. Add the push trigger for the default
   branch where it lacks one, so that a tree no pull request's run covered is tested where it
   lands. Add the job `tested` below, exactly as written, and give each job with no `needs`
@@ -167,6 +170,8 @@ Where the CI is GitHub Actions, change each workflow under `.github/workflows/` 
       steps:
         - id: find
           continue-on-error: true
+          shell: bash
+          working-directory: ${{ github.workspace }}
           env:
             GH_TOKEN: ${{ github.token }}
             REPO: ${{ github.repository }}
