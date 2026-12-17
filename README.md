@@ -152,9 +152,10 @@ sees the project is not set up and runs `/adopt`, which adds one block to `AGENT
 That block, plus an `@AGENTS.md` line in `CLAUDE.md` and a `linguist-generated` mark in
 `.gitattributes` for each generated file it finds, is the whole footprint. `AGENTS.md` is the one instruction file Claude, Codex and Gemini all read. No config
 file, state directory, per-project hook or CI is added. Where the project already has CI on
-GitHub Actions, its workflows are changed so that a newer push to a pull request stops the run on
-the older head, and a merge whose exact tree a pull request's run already passed is not run in
-full again: the "CI" section of `rules/baseline.md` asks this of every project. Removing the
+GitHub Actions, a workflow of a plain shape is changed so that a newer push to a pull request
+stops the run on the older head, and a merge whose exact tree a pull request's run already passed
+is not run in full again: the "CI" section of `rules/baseline.md` asks this of every project. Any
+other workflow is left as it is and named in `/adopt`'s report. Removing the
 block, and any `linguist-generated` lines it added to `.gitattributes`, undoes the rest.
 What `/plan` then does in the project's tracker, below, stays there.
 A project with a command that runs only the tests of what changed can add

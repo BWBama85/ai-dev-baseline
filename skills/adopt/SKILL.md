@@ -123,17 +123,31 @@ The rules ask this of a project with CI ("CI" in `rules/baseline.md`): every tre
 the default branch has passed the full CI, a newer push to a pull request stops the run on its
 older head, and no tree is run in full twice. Do not add CI to a project that has none.
 
-Where the CI is GitHub Actions, change each workflow under `.github/workflows/` that runs on
-`pull_request`, on an adoption and on every refresh, in the adoption's pull request:
+Where the CI is GitHub Actions, look at each workflow under `.github/workflows/` that runs on
+`pull_request`. `/adopt` changes one only where the file has this shape, leaving out what this
+page adds (the `concurrency` and the job `tested` below, and the `needs` and condition that
+`tested` gives other jobs):
 
-- Its top-level `concurrency` is exactly this. A newer push to a pull request stops the run on
-  its older head, and a run of any other event, a push to the default branch among them, has a
-  group of its own, so nothing stops it. For a pull request, `github.workflow_ref` names the
-  workflow's file and the pull request (`<repository>/.github/workflows/ci.yml@refs/pull/42/merge`),
-  so two workflows never share a group, whatever their names. It takes the place of a
-  `concurrency` the workflow had only where the workflow is gated whole (below), since only
-  checks run there; any other workflow that has one keeps it, as it may hold a deployment's
-  lock, and is reported.
+- Its triggers are `pull_request` with no settings, and `push` with `branches: [<the default
+  branch>]` alone, or no `push` at all.
+- Every job checks the change (tests, lint, a build): none deploys, publishes or otherwise acts
+  on a push, and none has an `if`, an `environment` or a `concurrency`.
+- Nothing in it refers to the event or the ref that started it: no `github.` in an expression but
+  `github.token`, `github.repository` and `github.workspace`, and no `GITHUB_` variable in a step
+  but `GITHUB_TOKEN`, `GITHUB_OUTPUT`, `GITHUB_ENV`, `GITHUB_PATH`, `GITHUB_STEP_SUMMARY` and
+  `GITHUB_WORKSPACE`.
+
+As far as its file shows, such a workflow does the same on a push to the default branch as on a
+pull request, and a pull request's passed run covers all of it. Make these changes to it, on an
+adoption and on every refresh, in the adoption's pull request. On a refresh, what an earlier
+`/adopt` added is brought in line with this page.
+
+- Its top-level `concurrency` is exactly this, in place of any it had. A newer push to a pull
+  request stops the run on its older head, and a run of any other event, a push to the default
+  branch among them, has a group of its own, so nothing stops it. For a pull request,
+  `github.workflow_ref` names the workflow's file and the pull request
+  (`<repository>/.github/workflows/ci.yml@refs/pull/42/merge`), so two workflows never share a
+  group, whatever their names.
 
   ```yaml
   concurrency:
@@ -141,19 +155,11 @@ Where the CI is GitHub Actions, change each workflow under `.github/workflows/` 
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
   ```
 
-- Where the whole workflow checks the change and does the same whatever started it, it also
-  runs on a push to the default branch and is gated whole. That is, leaving out what this page
-  adds (the `concurrency` above, the job `tested`, and the `needs` and condition it gives other
-  jobs): every job checks the change (tests, lint, a build) and none deploys, publishes or
-  otherwise acts on a push; nothing reads which event started it or what only one event has
-  (`github.event_name`, `github.event`, `github.head_ref`, `github.base_ref`); and no job's `if`
-  calls a status function (`success()`, `always()`, `cancelled()`, `failure()`), which would
-  decide differently once the job needs `tested`. On a refresh,
-  what an earlier `/adopt` added is brought in line with this page. Add the push trigger for the default
-  branch where it lacks one, so that a tree no pull request's run covered is tested where it
-  lands. Add the job `tested` below, exactly as written, and give each job with no `needs`
-  `needs: tested` and the condition `!cancelled() && needs.tested.outputs.skip != 'true'`,
-  joined with `&&` to any `if` it had. Every other job needs one of those, directly or through others, and is skipped with them.
+- It runs on a push to the default branch too: add that trigger where it lacks one, so that a
+  tree no pull request's run covered is tested where it lands. Add the job `tested` below,
+  exactly as written, and give each job with no `needs` `needs: tested` and the condition
+  `if: ${{ !cancelled() && needs.tested.outputs.skip != 'true' }}`. Every other job needs one of
+  those, directly or through others, and is skipped with them.
 
   ```yaml
     tested:
@@ -202,9 +208,9 @@ Where the CI is GitHub Actions, change each workflow under `.github/workflows/` 
   fails. Nothing a pull request's author writes (its title, body, branch name or commit
   messages) is read. Pull requests run as before, each in full.
 
-A workflow that is not gated whole keeps everything else as it was: say in the report that it
-does not meet the requirement, and why. So does CI that runs somewhere other than GitHub
-Actions.
+Any other workflow stays exactly as it is: say in the report that it does not meet the
+requirement, and which part of the shape it lacks. So does CI that runs somewhere other than
+GitHub Actions.
 
 ## 4. v3 leftovers
 
