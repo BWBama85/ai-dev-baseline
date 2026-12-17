@@ -3,6 +3,20 @@
 Installs follow the newest `v*` tag, so each entry here reaches every project the next time work
 starts there.
 
+## 4.10.0
+
+A review's own files stay for two weeks after the review ends, so what a reviewer was sent and
+what it answered can still be read.
+
+### Changed
+
+- **A review's files are kept for 14 days.** When a branch's next review passes, or a review
+  stops or starts over, `baseline review` used to delete that review's prompts, replies and logs.
+  It now moves them into `baseline-review.kept` in the project's git directory, shared by every
+  worktree, and each later review there removes those kept more than 14 days ago. A session that
+  never reached a reviewer holds nothing to read and is still deleted, and where a session cannot
+  be kept it is deleted as before, so a review never fails because of this.
+
 ## 4.9.0
 
 A stack whose layer was split is built again, and two skills no longer contradict themselves.
