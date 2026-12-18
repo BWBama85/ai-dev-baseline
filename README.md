@@ -227,7 +227,9 @@ as a second small change. A project with no tracker gets `Issues: none` straight
 
 `Setup` records which version of the setup `/adopt` wrote. When a release changes what `/adopt`
 puts in a project, `baseline ready` and `/next` tell every project set up before it to run
-`/adopt` again, which brings it up to date. Work can go on meanwhile.
+`/adopt` again, which brings it up to date. `/implement` runs that refresh before new work, as a
+change of its own. Work already started is finished first, and where you merge the refresh
+yourself (`Merge: manual`), new work goes on while it waits for you.
 
 **Who reviews.** Codex, unless one of two things names the reviewers. Each is a full list:
 `codex,gemini` is Gemini beside Codex, and `gemini` alone is Gemini in its place.
