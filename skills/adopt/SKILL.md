@@ -283,10 +283,11 @@ without CI, where the standards apply to its check.
    it where other work slowed the machine meanwhile. Where the host keeps them, take the times of
    recent CI runs on pull requests as well: for each of the last twenty pull request heads whose CI
    ran once and passed whole, the time from the start of its first run to the end of its last one.
+   Where the host lists fewer than twenty, those are enough.
    Leave out a head with a run that failed, was cancelled, was run again or has not finished. The
    median of those times is what is held to the budget. On GitHub the runs are in
    `gh run list --event pull_request --limit 200 --json workflowName,headSha,attempt,conclusion,startedAt,updatedAt`,
-   where the runs of the oldest head listed may be cut off, so leave that one out too. How its
+   and where that lists 200, the oldest head's runs may be cut off: leave that head out too. How its
    schedules end is in `gh run list --event schedule --limit 100 --json workflowName,conclusion`.
    On another host use its own tool.
 2. **Compare** the project with each standard in turn, as it stands with step 3's changes made.
