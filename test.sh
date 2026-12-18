@@ -2537,7 +2537,7 @@ t "this repository's CI has the tested job exactly as /adopt writes it" sh -c 't
 awk '/^  concurrency:$/ { on = 1 } on && /^  ```$/ { exit } on { sub(/^  /, ""); print }' "$ADOPT_SKILL" > "$T/conc.skill"
 awk '/^concurrency:$/ { on = 1 } on && /^$/ { exit } on { print }' "$CI_YML" > "$T/conc.ci"
 t "and its concurrency"                 sh -c 'test -s "$1" && cmp -s "$1" "$2"' _ "$T/conc.skill" "$T/conc.ci"
-t "every job of it has a time limit"    test "$(sed '1,/^jobs:/d' "$CI_YML" | grep -c '^  [a-z][a-z-]*:$')" = "$(grep -c '^    timeout-minutes: [0-9]' "$CI_YML")"
+t "every job of it has a time limit"    test "$(sed '1,/^jobs:/d' "$CI_YML" | grep -cE '^  [A-Za-z_][A-Za-z0-9_-]*:')" = "$(grep -c '^    timeout-minutes: [0-9]' "$CI_YML")"
 t "with its one suite gated on it"      sh -c 'grep -qxF "    needs: tested" "$1" && grep -qxF "    if: \${{ !cancelled() && needs.tested.outputs.skip != '"'"'true'"'"' }}" "$1"' _ "$CI_YML"
 awk '/^on:$/ { on = 1; next } on && /^$/ { exit } on { print }' "$CI_YML" > "$T/on.ci"
 t "and it runs on a push to main as well as on pull requests" test "$(cat "$T/on.ci")" = "$(printf '  pull_request:\n  push:\n    branches: [main]')"
