@@ -16,8 +16,8 @@ daily cap on review tokens and goes on, and Claude's working time can be recorde
   turns and the end of each session there are written to `~/.local/state/ai-time/events.jsonl`. So
   are each tool call, each permission prompt and each question of an MCP server, so that a tracker
   can tell Claude working from Claude waiting for you. No prompt, reply, error text, or tool's name,
-  input or output is written. A project without those names is
-  not recorded, and a machine where recording is not turned on gets no hook.
+  input or output is written. A project without those names is not recorded, and a
+  machine where recording is not turned on gets no hook.
 - **Your tracker, started for you.** A command named with `git config --global baseline.timeSink` is
   started in the background after a turn's start or end, where it has not been started in the last 15
   minutes, and at the end of every session. Only the machine's setting counts, never a project's.
@@ -32,10 +32,11 @@ daily cap on review tokens and goes on, and Claude's working time can be recorde
   stays where it is and work goes on, and the session's start and `baseline ready` say which tag and
   why. A release that is taken is named with the fingerprint of the key that signed it. No setting
   turns the check off. The README's "Signed releases" says what to do when a release is refused, and
-  how a key is replaced. An install on 4.12.0 or earlier takes this release as it took the ones
-  before; every later one is checked.
-- **`git` 2.34 or later and OpenSSH's `ssh-keygen` 8.2 or later are needed to update.** With an older
-  one, every release after this one is refused.
+  how a key is replaced. The check is in the install and not in the release: one on 4.12.0
+  or earlier takes its next update without it, whichever release that is, and checks every one after
+  that.
+- **`git` 2.34 or later and OpenSSH's `ssh-keygen` 8.2 or later are needed to update.** An install on
+  4.13.0 or later refuses every release where either is older.
 - **A run that reaches the daily cap on review tokens waits for it to lift.** `/implement` with
   `--continue <n>` or `milestone <name>` used to end there. It now commits what it has, tells you until
   when it waits and how to raise the cap, and goes on by itself after midnight, as long as its session
