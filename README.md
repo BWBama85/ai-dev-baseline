@@ -559,6 +559,10 @@ anything outdated, deprecated or superseded.
   `rules/baseline.md`: among them, ten minutes at most for the check run locally and for CI on a
   pull request, no tree run in full twice, and no check dropped to be fast. A project's own instructions can set another limit, or settle a point another way with
   the reason. Every review prompt includes the standards.
+- `/implement` times the check and the pull request's CI. One that takes longer than the budget is
+  filed in that project as a planned issue, unless an open issue covers it already, and the work in
+  hand goes on. With no tracker, it is written to a plan file instead. One slow run on a busy machine
+  or host does not count.
 - Review is done by other models, not by more test machinery. They are asked for concrete defects
   only: no style notes and no wording debates.
 

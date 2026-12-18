@@ -3,6 +3,42 @@
 Installs follow the newest `v*` tag, so each entry here reaches every project the next time work
 starts there.
 
+## 4.14.0
+
+Every project's check and its CI are held to one short set of standards: fast, cheap, and still
+complete. `/adopt` compares each project with them and files what it misses, and `/implement`
+brings an older setup up to date by itself.
+
+### Added
+
+- **Standards for a project's check and its CI**, in the "CI" section of `rules/baseline.md`. The
+  check run locally, and CI on a pull request, each take ten minutes at most. Every tree that lands
+  has passed the full CI, and none is run in full twice. Slow proofs run when what they read has
+  changed, nothing runs that nobody reads, and every job has a time limit where the host has one.
+  The required result always reports, and no check is dropped to be fast. A project's own
+  instructions can set another limit, or settle a point another way with the reason. A project
+  without CI gets none added: the standards apply to its check. Every review prompt includes them.
+- **`/adopt` holds a project to those standards**, on an adoption and on every refresh. It times the
+  check and, where the host keeps them, looks at recent CI runs on pull requests. Each standard the
+  project misses, and that `/adopt` does not fix itself, becomes a planned issue in that project,
+  with what was measured. A gap is not filed where an open issue covers it, or where the project's
+  own instructions settle it with a reason. With no tracker, the report lists the gaps.
+- **A run that has outgrown the budget is filed when it is seen.** `/implement` times the check and
+  the pull request's CI, and files one that takes longer than the budget as a planned issue, once,
+  with its slowest parts. With no tracker, it is written to a plan file instead. One slow run on a
+  busy machine or host does not count, and the work in hand is not held up.
+
+### Changed
+
+- **Every project set up before this release is told to run `/adopt` again**, and **`/implement` now
+  does that refresh by itself**, before new work and as a change of its own. Work already started is
+  finished first. Where you merge the refresh yourself (`Merge: manual`), its pull request waits for
+  you and new work goes on.
+- **`/adopt` gives a time limit to every job that has none**, in the GitHub Actions workflows it
+  changes: twice the longest of the job's recent runs that passed and at least 10 minutes, or 60
+  where there is no such run. A limit a job already has stays, and a job that calls another workflow
+  cannot hold one.
+
 ## 4.13.0
 
 An update is taken only where its release is signed by a key your install trusts, a run waits for the
