@@ -67,10 +67,17 @@
 #       the review that starts with it (`codex,gemini`, or `gemini` alone). Otherwise the
 #       project's setting names them for every review in it: `git config baseline.reviewers
 #       "codex,gemini"`, run in the project. With neither, Codex reviews.
-#   baseline research --questions <file> [--reviewers <names>]
+#   baseline research --questions <file> --answers <file> [--reviewers <names>]
 #       Ask the reviewers this project's reviews use (see review) the research questions in
-#       <file>, all at once and each apart, and print each one's choice and reason for every
-#       question. The file is one JSON object, {"questions": [...]}: each question an id, the
+#       the questions file, all at once and each apart, compare their choices with the author's own,
+#       and print what came of each question with every agent's choice and reason: "agreed", with
+#       the answer, where the author and every reviewer chose it; "cannot tell" where every one of
+#       them said so; "split" where they differ in any way, however many chose the same. A split is
+#       a result and not a failure: nobody is asked again, and it exits 0. The outcomes are also
+#       written as JSON to a file the command names. The answers file holds the author's choice and
+#       reason for every question, in the shape of a reviewer's reply. The call is refused without
+#       it, and where it is tracked in the project, whose copy the reviewers read: no reviewer is
+#       shown it. The questions file is one JSON object, {"questions": [...]}: each question an id, the
 #       question, the answers to choose from, what it is about (an issue or a request) and its
 #       findings, each an id, the claim, the source, the words quoted from it, the day it was read
 #       (YYYY-MM-DD) and its kind: project, official, measured or opinion. A file in any other
@@ -83,7 +90,8 @@
 #       "research": true. It counts against the daily cap, and in usage as one round. The call ends
 #       with what it used. Its prompts, replies and logs are kept in baseline-research in the
 #       project's git directory, and a later call removes them after 14 days.
-#       Exit 0 every reviewer answered · 2 one could not, or the cap is reached · 3 usage or refused.
+#       Exit 0 every reviewer answered, agreed or split · 2 one could not, so nothing is compared, or
+#       the cap is reached · 3 usage or refused.
 #   baseline approved [--notes <file>] [<branch>]
 #       Is the commit checked out here, or the one <branch> points to, exactly what a review
 #       passed, with every note on the branch's record given an outcome? --notes records outcomes
@@ -1628,20 +1636,28 @@ research_problem() {
 }
 
 cmd_research() {
-  local questions="" named="" rset=0 reviewers="" why REPO D R snap names r bad rid round=1 branch n
+  local questions="" answers="" mine named="" rset=0 reviewers="" why held REPO D R snap names r bad rid round=1 branch n
   while [ $# -gt 0 ]; do
     case "$1" in
       --questions) [ $# -ge 2 ] || die "--questions needs a file"; questions=$2; shift 2 ;;
+      --answers)   [ $# -ge 2 ] || die "--answers needs a file";   answers=$2;   shift 2 ;;
       --reviewers) [ $# -ge 2 ] || die "--reviewers needs the names"; named=$2; rset=1; shift 2 ;;
       *) die "research: unknown argument '$1'" ;;
     esac
   done
   command -v jq >/dev/null 2>&1 || die "research needs jq"
   [ -n "$questions" ] || die "research needs --questions <file>"
+  [ -n "$answers" ] || die "research needs --answers <file>: your own choice and reason for every question, given before you see a reviewer's"
   case "$questions" in /*) ;; *) questions="$PWD/$questions" ;; esac
   { [ -f "$questions" ] && [ -r "$questions" ]; } || die "cannot read the questions file $questions"
   why=$(questions_problem "$questions")
   [ -z "$why" ] || die "the questions file $questions cannot be used: $why. Nothing was asked."
+  { [ -f "$answers" ] && [ -r "$answers" ]; } || die "cannot read the answers file $answers"
+  why=$(research_problem "$answers" "$questions")
+  [ -z "$why" ] || die "the answers file $answers cannot be used, read as a reply: $why. Nothing was asked."
+  # Held here, and written beside the replies only once every reviewer has answered.
+  mine=$(cat "$answers") || die "cannot read the answers file $answers"
+  held=$(git hash-object "$answers" 2>/dev/null) || die "research needs a git repository"
   [ "$rset" -eq 0 ] || reviewers=$(reviewers_named "$named") || exit 3
   TIMEOUT=${BASELINE_REVIEW_TIMEOUT:-900}
   case "$TIMEOUT" in ''|*[!0-9]*) die "BASELINE_REVIEW_TIMEOUT must be a number of seconds" ;; esac
@@ -1663,6 +1679,9 @@ cmd_research() {
 
   # The reviewers are pointed at a copy of the tracked files, as in a review.
   snap=$(snapshot) || die "git could not snapshot the working tree. Check that user.name and user.email are set."
+  # That copy must not hold the author's answers, whatever path they were given by.
+  [ -z "$(git ls-tree -r "$snap" | awk -v id="$held" '$3 == id')" ] ||
+    die "the answers file $answers is tracked in this project, so the reviewers could read it in their copy. Keep it outside the project. Nothing was asked."
   # The copy's directory is global, so that the trap that removes it can read it at exit.
   W=$(mktemp -d "${TMPDIR:-/tmp}/baseline-research.XXXXXX") || die "cannot create a temporary directory"
   W=$(cd "$W" && pwd -P)
@@ -1710,7 +1729,7 @@ cmd_research() {
   RESEARCH=1 record_round || printf 'What this call used could not be recorded in %s.\n' "$(usage_file)"
   if [ -n "$bad" ]; then
     for r in $bad; do printf '\n== %s could not answer, after every attempt: %s\n   log: %s\n' "$r" "$(cat "$R/$r.why")" "$R/$r/log"; done
-    printf '\n== result: FAIL. A reviewer could not answer, so no answer is shown.\n'
+    printf '\n== result: FAIL. A reviewer could not answer, so nothing was compared and no answer is shown.\n'
     for r in $bad; do
       [ ! -e "$R/$r/quota" ] || printf '   The quota of %s is used up: that goes to the owner, with what it says above about when it resets.\n' "$r"
     done
@@ -1718,12 +1737,25 @@ cmd_research() {
     review_totals "research call"
     return 2
   fi
-  for r in $names; do
-    printf '\n== %s\n' "$r"
-    jq -r --slurpfile q "$R/questions.json" '. as $x | $q[0].questions[] | .id as $id | $x.answers[] | select(.id == $id)
-      | "\(.id): \(.choice)\n    \(.reason)" + ([.rejected[] | "\n    rejects \(.id): \(.why)"] | join(""))' "$R/$r/reply.json"
-  done
-  printf '\n== result: every reviewer answered. Their prompts, replies and logs: %s\n' "$R"
+  # Every reviewer has answered, so the author's answers are put beside theirs. One that differs
+  # makes a split: there is no majority.
+  { printf '%s\n' "$mine" | jq -c '{by: "author", reply: .}'
+    for r in $names; do jq -c --arg r "$r" '{by: $r, reply: .}' "$R/$r/reply.json"; done
+  } | jq -s --slurpfile q "$R/questions.json" '. as $agents
+    | {outcomes: [$q[0].questions[] | .id as $id
+        | [$agents[] | .by as $by | .reply.answers[] | select(.id == $id) | {by: $by, choice, reason, rejected}] as $all
+        | ([$all[].choice] | unique) as $chosen
+        | {id, question,
+           outcome: (if ($chosen | length) > 1 then "split" elif $chosen[0] == "cannot tell" then "cannot tell" else "agreed" end),
+           answer: (if ($chosen | length) == 1 and $chosen[0] != "cannot tell" then $chosen[0] else null end),
+           choices: [$all[] | {by, choice, reason}],
+           rejected: [$all[] | .by as $by | .rejected[] | {finding: .id, by: $by, why}]}]}' > "$R/outcomes.json" ||
+    die "the answers could not be compared: $R/outcomes.json could not be written"
+  jq -r '.outcomes[] | "\n== \(.id): \(.outcome)\(if .answer then ", \(.answer)" else "" end)",
+      (.choices[] | "   \(.by): \(.choice)\n       \(.reason)"),
+      (.rejected[] | "   finding \(.finding) rejected by \(.by): \(.why)")' "$R/outcomes.json"
+  printf '\n== result: every reviewer answered. %s\n   the outcomes, as JSON: %s\n' "$(jq -r '[.outcomes[].outcome] as $o
+    | ["agreed", "cannot tell", "split"] | map(. as $k | "\([$o[] | select(. == $k)] | length) \($k)") | join(", ") + "."' "$R/outcomes.json")" "$R/outcomes.json"
   review_totals "research call"
   return 0
 }

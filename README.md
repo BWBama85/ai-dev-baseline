@@ -79,6 +79,13 @@ next review passes, or the review stops or starts over: in `baseline-review.kept
 project's git directory, until a later review there finds them kept more than 14 days ago and
 removes them.
 
+**A question instead of a change.** `baseline research` puts questions to the same reviewers, each
+with the answers to choose from and the findings gathered for it. Claude's own answers are handed
+to the command first, and no reviewer is shown them or another reviewer's. A question comes out
+`agreed` where Claude and every reviewer chose the same answer, `cannot tell` where every one of
+them said so, and `split` where they differ in any way. There is no majority and no second round.
+A split is a result and not a failure: it comes with each side's choice and reason.
+
 ## What gets installed
 
 | Piece | Where | What it is |
