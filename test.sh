@@ -3834,6 +3834,119 @@ t "and the owner's link under another name" sh -c 'test -L "$1/review" && test -
 t "and the owner's link to a v3 skill under ~/.claude" test -L "$HOME/.claude/skills/old-review"
 t "--check fails after uninstall"      rc_is 1 "$CLONE/install.sh" --check
 
+# --- recording Claude's time, where the owner turned it on -------------------------------------
+
+RECORD="$CLONE/hooks/record-time.sh"
+SPOOL="$HOME/.local/state/ai-time"
+TIMED="$T/timed project"
+EVENT_KEYS='["v","id","ts","kind","agent","session","turn","interactive","client","project","gap_minutes","transcript_path"]'
+# The hook's entries in the settings, as "<event> <how many>" for each event that has any.
+wired() { jq -r '.hooks // {} | to_entries[] | "\(.key) \([.value[].hooks[]? | select(.command | tostring | endswith("/hooks/record-time.sh\""))] | length)"' "$S" | grep -v ' 0$' | sort | tr '\n' ' '; }
+fire() { # fire <event> [directory]: hand the hook that event, with a marker in every text it must not keep
+  jq -nc --arg e "$1" '{session_id: "s-1", prompt_id: "p-1", transcript_path: "/t/s-1.jsonl", cwd: "/MARKER", hook_event_name: $e,
+    prompt: "MARKER", last_assistant_message: "MARKER", error: "MARKER", error_details: "MARKER", reason: "MARKER"}' |
+    CLAUDE_PROJECT_DIR=${2:-$TIMED} "$RECORD"
+}
+quiet_ok() { # quiet_ok <command...>: it exits 0 and prints nothing
+  local out
+  out=$("$@" 2>&1) && [ -z "$out" ]
+}
+git init -q -b main "$TIMED"
+git -C "$TIMED" commit -q --allow-empty -m one
+git -C "$TIMED" config baseline.timeClient "Example Ltd"
+git -C "$TIMED" config baseline.timeProject website
+
+"$CLONE/install.sh" > /dev/null
+t "with recording not turned on, no recording hook is installed" test -z "$(wired)"
+t "and --check passes without a word about it" sh -c 'out=$("$1" --check) && ! printf "%s" "$out" | grep -q recording' _ "$CLONE/install.sh"
+t "and the hook itself records nothing" quiet_ok fire Stop
+t "not even a directory"        not test -e "$SPOOL"
+cp "$S" "$T/settings.unrecorded"
+
+git config --global baseline.timeRecording true
+t "--check reports the recording hooks missing once it is turned on" sh -c '"$1" --check | grep -q "^MISSING  time-recording hooks"' _ "$CLONE/install.sh"
+t "install then exits 0"        "$CLONE/install.sh"
+t "and wires one recording hook to each event" test "$(wired)" = "Interrupt 1 SessionEnd 1 Stop 1 StopFailure 1 UserPromptSubmit 1 "
+cp "$S" "$T/settings.recorded"
+"$CLONE/install.sh" > /dev/null
+t "a second install changes nothing" cmp -s "$S" "$T/settings.recorded"
+t "--check reports them"        sh -c '"$1" --check | grep -q "^ok       time-recording hooks"' _ "$CLONE/install.sh"
+jq 'del(.hooks.StopFailure)' "$T/settings.recorded" > "$S"
+t "--check fails when one of them is gone" rc_is 1 "$CLONE/install.sh" --check
+t "and install puts it back"    sh -c '"$1" && "$1" --check' _ "$CLONE/install.sh"
+t "the owner's hook on the same event is kept" test "$(jq -r '.hooks.Stop[0].hooks[0].command' "$S")" = "echo mine"
+git config --global baseline.timeRecording false
+t "turned off, the hook records nothing before any install" quiet_ok fire Stop
+t "still not a directory"       not test -e "$SPOOL"
+"$CLONE/install.sh" > /dev/null
+t "and install takes the recording hooks out, leaving every other setting as it was" test "$(jq -S . "$S")" = "$(jq -S . "$T/settings.unrecorded")"
+git config --global baseline.timeRecording true
+"$CLONE/install.sh" > /dev/null
+"$CLONE/uninstall.sh" > /dev/null
+t "uninstall takes them out too" test -z "$(wired)"
+t "and keeps the owner's hook on the same event" test "$(jq -r '.hooks.Stop[0].hooks[0].command' "$S")" = "echo mine"
+
+mkdir "$T/not a repository"
+t "outside a git repository the hook says nothing" quiet_ok fire Stop "$T/not a repository"
+git init -q "$T/unnamed"
+t "nor in a project that names no client and project" quiet_ok fire Stop "$T/unnamed"
+git -C "$T/unnamed" config baseline.timeClient "Example Ltd"
+git config --global baseline.timeProject everywhere
+t "nor in one that names only one of them, whatever the machine's settings say" quiet_ok fire Stop "$T/unnamed"
+git config --global --unset baseline.timeProject
+t "and nothing was written for any of them" not test -e "$SPOOL"
+
+kind_is() { # kind_is <event> <kind>: the event adds one line, of that kind, with exactly the keys of a line
+  rm -rf "$SPOOL"
+  quiet_ok fire "$1" && [ "$(wc -l < "$SPOOL/events.jsonl")" -eq 1 ] &&
+    jq -e --arg k "$2" --argjson keys "$EVENT_KEYS" 'keys_unsorted == $keys and .kind == $k and .v == 1 and .agent == "claude" and
+      .session == "s-1" and .turn == "p-1" and .client == "Example Ltd" and .project == "website" and .gap_minutes == 10 and
+      .transcript_path == "/t/s-1.jsonl" and (.ts | . > 1700000000000 and . == floor) and (.id | length) > 20' "$SPOOL/events.jsonl" &&
+    ! grep -rq MARKER "$SPOOL"
+}
+t "a submitted prompt is recorded as a turn's start, with none of its text" kind_is UserPromptSubmit turn_start
+t "a finished reply as its end" kind_is Stop turn_end
+t "a failed one too"            kind_is StopFailure turn_end
+t "and an interrupted one"      kind_is Interrupt turn_end
+t "the end of a session as one" kind_is SessionEnd session_end
+rm -rf "$SPOOL"
+git -C "$TIMED" worktree add -q "$T/timed worktree" -b side
+git -C "$TIMED" config baseline.timeGapMinutes 25
+fire Stop "$T/timed worktree"
+t "a worktree of the project records under its names and its own gap" jq -e '.project == "website" and .gap_minutes == 25' "$SPOOL/events.jsonl"
+git -C "$TIMED" config baseline.timeGapMinutes soon
+fire Stop
+t "a gap that is not a whole number counts as 10, and errors.log says so" sh -c 'tail -n 1 "$1/events.jsonl" | jq -e ".gap_minutes == 10" && grep -q timeGapMinutes "$1/errors.log"' _ "$SPOOL"
+git -C "$TIMED" config --unset baseline.timeGapMinutes
+entered() { rm -rf "$SPOOL"; CLAUDE_CODE_ENTRYPOINT=$1 fire Stop; jq -c .interactive "$SPOOL/events.jsonl"; }
+t "claude -p is recorded as not interactive" test "$(entered sdk-cli)" = false
+t "a terminal session as interactive" test "$(entered cli)" = true
+t "and so is an app's"          test "$(entered sdk-ts)" = true
+rm -rf "$SPOOL"
+printf '{"session_id":"s-1","hook_event_name":"SessionEnd"}' | CLAUDE_PROJECT_DIR="$TIMED" "$RECORD"
+t "an event with no prompt's id is recorded with an empty turn" jq -e '.turn == "" and .transcript_path == ""' "$SPOOL/events.jsonl"
+
+rm -rf "$SPOOL"
+echo 'MARKER {"prompt": "MARKER' > "$T/not-json"
+t "a payload that is not JSON changes nothing for Claude" quiet_ok env CLAUDE_PROJECT_DIR="$TIMED" sh -c '"$1" < "$2"' _ "$RECORD" "$T/not-json"
+t "is not recorded, and is noted without its text" sh -c '! test -e "$1/events.jsonl" && grep -q "not recorded" "$1/errors.log" && ! grep -q MARKER "$1/errors.log"' _ "$SPOOL"
+rm -rf "$SPOOL"
+mkdir -p "$SPOOL/events.jsonl"
+t "an event file that cannot be written changes nothing for Claude" quiet_ok fire Stop
+t "and is noted"                has "$SPOOL/errors.log" "could not be written"
+rm -rf "$SPOOL"
+echo "a file in its place" > "$SPOOL"
+t "nor does a directory that cannot be made" quiet_ok fire Stop
+rm -f "$SPOOL"
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  for _ in 1 2 3 4 5; do fire Stop & done
+done
+wait
+t "50 events at once leave 50 whole lines, each with an id of its own" test "$(jq -r .id "$SPOOL/events.jsonl" | sort -u | wc -l | tr -d ' ') $(wc -l < "$SPOOL/events.jsonl" | tr -d ' ')" = "50 50"
+t "the README says how to turn recording on and off, and keeps the transcript's path on the machine" sh -c 'grep -qF "git config --global baseline.timeRecording true" "$1" && grep -qF "git config --global --unset baseline.timeRecording" "$1" && grep -qF "~/.local/state/ai-time/events.jsonl" "$1"' _ "$SRC/README.md"
+t "for use there only"          says "$SRC/README.md" '`transcript_path` is for use on this machine only: it holds your user name and the project'"'"'s directory, and the file it points to holds the whole conversation, so a tracker that sends events anywhere leaves it out.'
+git config --global --unset baseline.timeRecording
+
 # --- ~/.claude that is itself a symlink -------------------------------------------------------
 
 mv "$HOME/.claude" "$T/dotfiles-claude"

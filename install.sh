@@ -9,7 +9,8 @@
 # It owns three things and nothing else:
 #   - the symlinks into this clone it makes under ~/.claude and Pi's agent directory, each known by
 #     its name and exact target, and those baseline v3 made there and under ~/.codex and ~/.gemini;
-#   - hook entries in ~/.claude/settings.json that run a script it installed;
+#   - hook entries in ~/.claude/settings.json that run a script it installed: the update hook, and
+#     the hooks that record Claude's time where `git config --global baseline.timeRecording` is true;
 #   - the entries in that file that let `baseline ready|review|research|approved|pr|answer|next|usage|doctor` run outside the Bash sandbox
 #     without a permission prompt (the reviewers' CLIs cannot start inside the sandbox).
 # Anything else at a path it wants is reported and left alone, a link of the owner's into this clone
@@ -25,6 +26,13 @@ SETTINGS="$CLAUDE/settings.json"
 # Claude Code hands a hook command to a shell. Stored literally, with $HOME left for that shell
 # to expand, it survives any character a home directory can hold.
 HOOK_CMD='"$HOME/.claude/baseline/hooks/session-start.sh"'
+# The hook that records Claude's time, and the events it is wired to: none unless the owner turned
+# recording on for this machine.
+TIME_CMD='"$HOME/.claude/baseline/hooks/record-time.sh"'
+TIME_EVENTS='[]'
+if [ "$(git config --global --type=bool --get baseline.timeRecording 2>/dev/null)" = true ]; then
+  TIME_EVENTS='["UserPromptSubmit", "Stop", "StopFailure", "Interrupt", "SessionEnd"]'
+fi
 # Pi's agent directory, found the way Pi finds it. Pi gets the same rules and skills where it is
 # installed, which is where that directory exists.
 PI=${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}
@@ -180,7 +188,7 @@ link_all() {
 # The settings change, as a jq program. `wire` is 1 to add the hook and 0 to only take hooks out.
 # $legacy holds the commands v3 wired that are this install's to remove. Only an exact match is taken out.
 JQ_HOOKS='
-def ours: ((.command? // "") | tostring) as $c | ($c == $cmd) or any($legacy[]; . == $c);
+def ours: ((.command? // "") | tostring) as $c | ($c == $cmd) or ($c == $timecmd) or any($legacy[]; . == $c);
 def strip:
   if (.hooks | type) == "object" then
     .hooks |= with_entries(
@@ -204,6 +212,8 @@ strip
     .hooks = ((.hooks // {}) | .SessionStart = ((.SessionStart // []) + [
       {matcher: "startup", hooks: [
         {type: "command", command: $cmd, timeout: 60, statusMessage: "baseline: checking for a new release"}]}]))
+    | reduce $timeevents[] as $e (.;
+        .hooks[$e] = ((.hooks[$e] // []) + [{hooks: [{type: "command", command: $timecmd, timeout: 5}]}]))
   elif .hooks == {} then del(.hooks)
   else . end
 | entries(["sandbox", "excludedCommands"]; $exclude)
@@ -238,6 +248,7 @@ settings() {
              if ours "$name" || { [ ! -e "$name" ] && [ ! -L "$name" ]; }; then printf '%s\n' "$name"; fi
            done | jq -R . | jq -s .)
   if ! jq --arg cmd "$HOOK_CMD" --argjson wire "$wire" --argjson legacy "$legacy" \
+          --arg timecmd "$TIME_CMD" --argjson timeevents "$TIME_EVENTS" \
           --argjson exclude "$EXCLUDE" --argjson allow "$ALLOW" "$JQ_HOOKS" "$SETTINGS" > "$tmp" 2>/dev/null; then
     rm -f "$tmp"
     problem "$(short "$SETTINGS") is not JSON this installer can read. It was not touched."
@@ -272,6 +283,15 @@ EOF
     echo "ok       update hook in $(short "$SETTINGS")"
   else
     echo "MISSING  update hook in $(short "$SETTINGS") (updates then need 'baseline update' by hand)"; bad=1
+  fi
+  if [ "$TIME_EVENTS" != '[]' ]; then
+    if command -v jq >/dev/null 2>&1 && [ -f "$SETTINGS" ] &&
+       jq -e --arg cmd "$TIME_CMD" --argjson events "$TIME_EVENTS" \
+         '. as $s | all($events[]; [$s.hooks[.][]?.hooks[]?.command] | index($cmd) != null)' "$SETTINGS" >/dev/null 2>&1; then
+      echo "ok       time-recording hooks in $(short "$SETTINGS")"
+    else
+      echo "MISSING  time-recording hooks in $(short "$SETTINGS") (baseline.timeRecording is on, and Claude's time is not recorded)"; bad=1
+    fi
   fi
   if command -v jq >/dev/null 2>&1 && [ -f "$SETTINGS" ] &&
      jq -e --argjson exclude "$EXCLUDE" --argjson allow "$ALLOW" \

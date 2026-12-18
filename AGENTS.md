@@ -23,7 +23,8 @@ machine and every project uses. README.md says what it does for a user.
 - **One footprint per project:** the block `/adopt` writes into its AGENTS.md, the
   `linguist-generated` marks it adds to `.gitattributes` for generated files, and the changes the
   CI requirement needs in the GitHub Actions workflows it already has.
-- **The installer owns only** symlinks into this clone, its hook entry, and its no-prompt entries.
+- **The installer owns only** symlinks into this clone, its hook entries (the update hook, and the
+  hooks that record Claude's time where the owner turned those on), and its no-prompt entries.
 
 ## Layout
 
@@ -37,6 +38,7 @@ machine and every project uses. README.md says what it does for a user.
 | `reviewers/<name>` | One adapter per reviewer: `codex`, which reviews unless others are named, and `gemini` and `pi`, which review where they are named |
 | `bin/baseline` | `ready`, `review`, `research`, `approved`, `pr`, `usage`, `answer`, `next`, `update`, `doctor`, `version` |
 | `hooks/session-start.sh` | Calls `baseline update`, throttled |
+| `hooks/record-time.sh` | Appends one line when a turn starts or ends, where the owner turned recording on |
 | `bin/watch-releases`, `.github/workflows/watch.yml` | Once a day, lists new releases of the four CLIs in one issue |
 | `install.sh`, `uninstall.sh` | Links into `~/.claude`, and into Pi's agent directory where Pi is installed, settings entries, and their removal |
 | `test.sh` | Every test |
@@ -80,7 +82,7 @@ An issue titled `lesson: ...` is a lesson some project found that holds everywhe
 <!-- baseline:start -->
 ## Baseline
 
-- Check: `./test.sh && shellcheck --severity=warning install.sh uninstall.sh bin/baseline bin/watch-releases hooks/session-start.sh reviewers/codex reviewers/gemini reviewers/pi test.sh`
+- Check: `./test.sh && shellcheck --severity=warning install.sh uninstall.sh bin/baseline bin/watch-releases hooks/session-start.sh hooks/record-time.sh reviewers/codex reviewers/gemini reviewers/pi test.sh`
 - Versions: latest stable
 - Merge: auto
 - PR review: codex
