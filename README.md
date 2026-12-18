@@ -5,7 +5,8 @@ whether it passes, and what the review teaches is kept.** You start the work. It
 the end without asking you anything.
 
 It is deliberately small: one page of rules, seven skills, one script, three reviewer adapters and
-one hook.
+one hook. A second hook, which records how long Claude worked, is installed only where you ask for
+it.
 
 ## The loop
 
@@ -108,7 +109,7 @@ kept in `baseline-research` in the project's git directory, until a later call f
 | `/release` | `~/.claude/skills/release` | Cuts a release of a project that has them |
 | `/next` | `~/.claude/skills/next` | Says what to do next: the issue to build, a release, or nothing |
 | `baseline` | `~/.claude/baseline/bin/baseline` | `ready`, `review`, `research`, `approved`, `pr`, `usage`, `answer`, `next`, `update`, `doctor`, `version` |
-| Settings | `~/.claude/settings.json` | One update hook, and the entries that let `baseline` run with no prompt |
+| Settings | `~/.claude/settings.json` | One update hook, the entries that let `baseline` run with no prompt, and the hooks that record Claude's time where you turned that on |
 
 The files are symlinks into one clone of this repository. Nothing is installed for Codex or
 Gemini: they are handed a prompt when a review runs.
@@ -373,6 +374,60 @@ The baseline is released the same way. "A new release" of it is a `v*` tag with 
 this repository, and each install moves to the newest one when work next starts on its machine
 (`baseline ready`), after any review in flight there has finished.
 
+## Recording Claude's time
+
+Off unless you turn it on. Where you do, the start and the end of each of Claude's turns is written
+to a file on your machine, which a time tracker can read. The baseline sends it nowhere.
+
+Turn it on once for the machine, and then name each project that is to be recorded. A project with
+no `timeClient` or no `timeProject` is not recorded, and neither is a session started outside a
+git repository.
+
+```bash
+git config --global baseline.timeRecording true
+~/.claude/baseline/install.sh                    # adds the hooks
+
+cd ~/Code/some-project                           # then, in each project to record
+git config baseline.timeClient "Example Ltd"
+git config baseline.timeProject "website"
+git config baseline.timeGapMinutes 15            # optional: 10 unless set
+```
+
+These settings live in git's configuration on your machine and not in the project's files. All the
+worktrees of a project share them. The project is the one the session was started in, wherever
+Claude goes from there.
+
+To stop recording one project, run `git config --unset baseline.timeClient` in it. To stop
+everywhere, run `git config --global --unset baseline.timeRecording`, which takes effect at once,
+and then `~/.claude/baseline/install.sh`, which takes the hooks out. `./uninstall.sh` takes them
+out too. What was recorded stays until you delete it.
+
+Each event is one line of JSON in `~/.local/state/ai-time/events.jsonl`:
+
+| Key | Value |
+|---|---|
+| `v` | `1` |
+| `id` | Unique to the line |
+| `ts` | When, in milliseconds since 1970 |
+| `kind` | `turn_start`, `turn_end` (finished, failed or interrupted) or `session_end` |
+| `agent` | `claude` |
+| `session`, `turn` | Claude Code's ids for the session and the prompt, the second empty where there was none |
+| `interactive` | `false` for `claude -p`, otherwise `true`, an app built on the Agent SDK included |
+| `client`, `project`, `gap_minutes` | Your settings |
+| `transcript_path` | Where Claude Code keeps the session's transcript |
+
+A turn can have more than one `turn_end`, where a hook of yours sent Claude back to work, and has
+none where Claude Code was closed in the middle of it. A `claude -p` that an app's own session
+starts counts as that app's, because Claude Code reports it so. An interrupted turn is recorded
+from Claude Code 2.1.335 on.
+
+Never recorded: your prompts, Claude's replies, and the text of an error. `transcript_path` is for
+use on this machine only: it holds your user name and the project's directory, and the file it
+points to holds the whole conversation, so a tracker that sends events anywhere leaves it out. What
+could not be recorded is noted, without any of that text, in `errors.log` beside the events.
+
+Only Claude's turns are recorded. The reviewers work inside them, so their time is already counted.
+
 ## Current by default
 
 Every language, runtime, framework and package is the latest stable release unless the project's
@@ -414,7 +469,7 @@ anything outdated, deprecated or superseded.
 - The project's own check runs once before review, and once more on the commit that ships: that
   is the pull request's CI where the project's CI runs the check, or a local run where it does
   not. A fix made during the review runs only the tests of what it touched and the project's
-  lint. Nothing runs at the end of every turn.
+  lint. No check runs at the end of every turn.
 - The baseline adds no CI to your projects. Whatever CI a project has, Claude waits for it and
   diagnoses a failure.
 - Review is done by other models, not by more test machinery. They are asked for concrete defects
