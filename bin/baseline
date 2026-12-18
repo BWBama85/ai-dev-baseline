@@ -1654,7 +1654,7 @@ research_problem() {
 # and a directory of any git repository are refused.
 sources_dir() {
   local d=$1
-  case "$d" in /*) ;; *) die "--sources needs the full path of a directory, not $1" ;; esac
+  case "$d" in *$'\n'*) die "--sources needs a path on one line" ;; /*) ;; *) die "--sources needs the full path of a directory, not $1" ;; esac
   case "$d/" in */./*|*/../*) die "--sources needs a path with no . or .. in it, not $1" ;; esac
   while :; do case "$d" in ?*/) d=${d%/} ;; *) break ;; esac; done
   [ ! -L "$d" ] || die "the --sources directory $1 is a link: name the directory itself"
@@ -1671,8 +1671,8 @@ quote_standing() {
     . as $text | $q[0].questions[$i].findings[$j].quote as $quote
     | ([$quote | scan("\\S+") | gsub("(?<c>[\\[\\](){}.*+?^$|\\\\])"; "\\" + .c)] | join("\\s+")) as $words
     # A quotation that starts or ends in the middle of a word or a number does not hold the same words.
-    | ((if $quote | test("\\A\\s*\\w") then "(?<!\\w)(?<!\\d[.,])" else "" end) + $words
-       + (if $quote | test("\\w\\s*\\z") then "(?!\\w|[.,]\\d)" else "" end)) as $re
+    | ((if $quote | test("\\A\\s*\\w") then "(?<!\\w)(?<!\\d[.,])" elif $quote | test("\\A\\s*[.,]\\d") then "(?<!\\d)" else "" end) + $words
+       + (if $quote | test("\\w\\s*\\z") then "(?!\\w|[.,]\\d)" elif $quote | test("\\d[.,]\\s*\\z") then "(?!\\d)" else "" end)) as $re
     | {i: $i, j: $j} + (first($text | match($re)) // null
       | if . == null then {standing: "not found"}
         else .offset as $o | (.offset + .length) as $e

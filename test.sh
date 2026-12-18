@@ -1313,6 +1313,9 @@ t "the finding is not sent"              sent '[.questions[0].findings[].id] == 
 t "and the output names it, and why"     has "$T/research.out" "finding f2 of i12 was not sent: the words it quotes are not in its source, survey.txt"
 t "nor are words in another order"       test "$(looked "users some count to")" = "not found"
 t "nor a word cut short"                 test "$(looked "some users count to 37")" = "not found"
+t "nor with the point it was cut at"      test "$(looked "some users count to 37.")" = "not found"
+t "nor a number that starts at its point" test "$(looked ".1% of four")" = "not found"
+t "a full stop after a number is no such cut" test "$(looked "it was 37." "Then it was 37. Now it is not.")" = found
 t "nor one that starts in the middle"    test "$(looked "ome users count")" = "not found"
 t "what a pattern would read as a sign is itself" test "$(looked "four, (mostly).")" = found
 t "a dot among them"                     test "$(looked "four. (mostly)")" = "not found"
@@ -1359,6 +1362,7 @@ ln -s "$KEPT" "$T/kept-link"
 not_read "a sources directory that is a link" "$T/kept-q.json" "is a link" --sources "$T/kept-link"
 not_read "and with a slash after it"     "$T/kept-q.json" "is a link" --sources "$T/kept-link/"
 not_read "and with a dot after it"       "$T/kept-q.json" "no . or .. in it" --sources "$T/kept-link/."
+not_read "one whose name ends a line, beside a link of that name" "$T/kept-q.json" "needs a path on one line" --sources "$T/kept-link"$'\n'
 not_read "one inside the project"        "$T/kept-q.json" "is in a git repository" --sources "$PROJ"
 not_read "one named by half its path"    "$T/kept-q.json" "needs the full path" --sources "kept sources"
 
