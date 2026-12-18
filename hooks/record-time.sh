@@ -21,7 +21,8 @@ STATE="$HOME/.local/state/ai-time"
 
 failed() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" >> "$STATE/errors.log"; }
 
-# Start the owner's command in the background, at most once in 15 minutes unless a session ended.
+# Start the owner's command in the background, where 15 minutes have passed since the last start or
+# a session ended. Two hooks in the same instant can both start it.
 # Claude Code waits for a hook's output to close, so it is closed below with exec: redirecting
 # main alone would leave a copy of it open in the background. The command runs from the home
 # directory: from a project's, a relative path would name one of its files.

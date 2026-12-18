@@ -434,8 +434,9 @@ git config --global baseline.timeSink "/path/to/tracker sync"
 ```
 
 It runs in the background, with `sh`, from your home directory, and Claude never waits for it. It
-is started at most once in 15 minutes, and at the end of every session whenever it last ran. It can
-outlive the session that started it. What it prints is dropped, and what it writes to its error
+is started when it has not been started in the last 15 minutes, and at the end of every session
+whenever that was. Events of two sessions in the same instant can each start it, so it has to bear
+running twice at once. It can outlive the session that started it. What it prints is dropped, and what it writes to its error
 output goes to `errors.log`, with a line that says so where it fails. Only the machine's setting
 counts: a command in a project's own git config is never run. Anything that leaves your machine is
 sent by that command and not by the baseline. `git config --global --unset baseline.timeSink` stops
