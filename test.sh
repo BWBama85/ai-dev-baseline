@@ -3844,9 +3844,14 @@ EVENT_KEYS='["v","id","ts","kind","agent","session","turn","interactive","client
 wired() { jq -r '.hooks // {} | to_entries[] | "\(.key) \([.value[].hooks[]? | select(.command | tostring | endswith("/hooks/record-time.sh\""))] | length)"' "$S" | grep -v ' 0$' | sort | tr '\n' ' '; }
 fire() { # fire <event> [directory]: hand the hook that event, with a marker in every text it must not keep
   jq -nc --arg e "$1" '{session_id: "s-1", prompt_id: "p-1", transcript_path: "/t/s-1.jsonl", cwd: "/MARKER", hook_event_name: $e,
-    prompt: "MARKER", last_assistant_message: "MARKER", error: "MARKER", error_details: "MARKER", reason: "MARKER"}' |
+    prompt: "MARKER", last_assistant_message: "MARKER", error: "MARKER", error_details: "MARKER", reason: "MARKER",
+    tool_use_id: "t-1", duration_ms: 42, elicitation_id: "e-1", tool_name: env.TOOL, mcp_server: {name: "MARKER"},
+    tool_input: {command: "MARKER"}, tool_response: "MARKER", mcp_server_name: "MARKER", message: "MARKER",
+    url: "MARKER", content: {answer: "MARKER"}}' |
     ( cd "${2:-$TIMED}" && CLAUDE_PROJECT_DIR=$PWD "$RECORD" )
 }
+export TOOL=mcp__MARKER__read
+WAITING="PreToolUse PostToolUse PostToolUseFailure PermissionRequest Elicitation ElicitationResult"
 quiet_ok() { # quiet_ok <command...>: it exits 0 and prints nothing
   local out
   out=$("$@" 2>&1) && [ -z "$out" ]
@@ -3866,13 +3871,16 @@ cp "$S" "$T/settings.unrecorded"
 git config --global baseline.timeRecording true
 t "--check reports the recording hooks missing once it is turned on" sh -c '"$1" --check | grep -q "^MISSING  time-recording hooks"' _ "$CLONE/install.sh"
 t "install then exits 0"        "$CLONE/install.sh"
-t "and wires one recording hook to each event" test "$(wired)" = "Interrupt 1 SessionEnd 1 Stop 1 StopFailure 1 UserPromptSubmit 1 "
+t "and wires one recording hook to each event" test "$(wired)" = "Elicitation 1 ElicitationResult 1 Interrupt 1 PermissionRequest 1 PostToolUse 1 PostToolUseFailure 1 PreToolUse 1 SessionEnd 1 Stop 1 StopFailure 1 UserPromptSubmit 1 "
+t "in the background for the ones around a tool call or a question, and no other" test "$(jq -r '[.hooks | to_entries[] | select(any(.value[].hooks[]; .async == true)) | .key] | sort | join(" ")' "$S")" = "Elicitation ElicitationResult PermissionRequest PostToolUse PostToolUseFailure PreToolUse"
 cp "$S" "$T/settings.recorded"
 "$CLONE/install.sh" > /dev/null
 t "a second install changes nothing" cmp -s "$S" "$T/settings.recorded"
 t "--check reports them"        sh -c '"$1" --check | grep -q "^ok       time-recording hooks"' _ "$CLONE/install.sh"
 jq 'del(.hooks.StopFailure)' "$T/settings.recorded" > "$S"
 t "--check fails when one of them is gone" rc_is 1 "$CLONE/install.sh" --check
+jq 'del(.hooks.PreToolUse)' "$T/settings.recorded" > "$S"
+t "one around a tool call included" rc_is 1 "$CLONE/install.sh" --check
 t "and install puts it back"    sh -c '"$1" && "$1" --check' _ "$CLONE/install.sh"
 t "the owner's hook on the same event is kept" test "$(jq -r '.hooks.Stop[0].hooks[0].command' "$S")" = "echo mine"
 git config --global baseline.timeRecording false
@@ -3896,10 +3904,11 @@ t "nor in one that names only one of them, whatever the machine's settings say" 
 git config --global --unset baseline.timeProject
 t "and nothing was written for any of them" not test -e "$SPOOL"
 
-kind_is() { # kind_is <event> <kind>: the event adds one line, of that kind, with exactly the keys of a line
+kind_is() { # kind_is <event> <kind> [more]: the event adds one line, of that kind, with exactly a line's keys and those of more
   rm -rf "$SPOOL"
   quiet_ok fire "$1" && [ "$(wc -l < "$SPOOL/events.jsonl")" -eq 1 ] &&
-    jq -e --arg k "$2" --argjson keys "$EVENT_KEYS" 'keys_unsorted == $keys and .kind == $k and .v == 1 and .agent == "claude" and
+    jq -e --arg k "$2" --argjson keys "$EVENT_KEYS" --argjson more "${3:-{\}}" '. as $line |
+      keys_unsorted == $keys + ($more | keys_unsorted) and all($more | to_entries[]; $line[.key] == .value) and .kind == $k and .v == 1 and .agent == "claude" and
       .session == "s-1" and .turn == "p-1" and .client == "Example Ltd" and .project == "website" and .gap_minutes == 10 and
       .transcript_path == "/t/s-1.jsonl" and (.ts | . > 1700000000000 and . == floor) and (.id | length) > 20' "$SPOOL/events.jsonl" &&
     ! grep -rq MARKER "$SPOOL"
@@ -3909,6 +3918,24 @@ t "a finished reply as its end" kind_is Stop turn_end
 t "a failed one too"            kind_is StopFailure turn_end
 t "and an interrupted one"      kind_is Interrupt turn_end
 t "the end of a session as one" kind_is SessionEnd session_end
+t "a tool call is recorded by its id, with neither its name, its input nor its server" kind_is PreToolUse tool_start '{"tool": "t-1"}'
+t "its end with how long it ran, and not what it answered" kind_is PostToolUse tool_end '{"tool": "t-1", "duration_ms": 42}'
+t "a failed one the same"       kind_is PostToolUseFailure tool_end '{"tool": "t-1", "duration_ms": 42}'
+TOOL=Bash
+t "a Bash call does not say that it asks the owner" kind_is PreToolUse tool_start '{"tool": "t-1"}'
+for TOOL in AskUserQuestion ExitPlanMode; do
+  t "a call of $TOOL does"      kind_is PreToolUse tool_start '{"tool": "t-1", "asks_user": true}'
+  t "and its name is not written" not grep -q "$TOOL" "$SPOOL/events.jsonl"
+done
+TOOL=mcp__MARKER__read
+t "a permission prompt is recorded, and nothing of what it is for" kind_is PermissionRequest permission_request
+t "an MCP server's question by its id, without the server or the question" kind_is Elicitation elicitation_start '{"elicitation": "e-1"}'
+t "and its answer by the same id, without the answer" kind_is ElicitationResult elicitation_end '{"elicitation": "e-1"}'
+rm -rf "$SPOOL"
+for e in PreToolUse PostToolUse Elicitation; do
+  printf '{"hook_event_name":"%s"}' "$e" | CLAUDE_PROJECT_DIR="$TIMED" "$RECORD"
+done
+t "an id or a duration the event does not have is left out" test "$(jq -c --argjson keys "$EVENT_KEYS" 'keys_unsorted - $keys' "$SPOOL/events.jsonl" | sort -u)" = '[]'
 rm -rf "$SPOOL"
 git -C "$TIMED" worktree add -q "$T/timed worktree" -b side
 git -C "$TIMED" config baseline.timeGapMinutes 25
@@ -3936,6 +3963,10 @@ rm -rf "$SPOOL"
 mkdir -p "$SPOOL/events.jsonl"
 t "an event file that cannot be written changes nothing for Claude" quiet_ok fire Stop
 t "and is noted"                has "$SPOOL/errors.log" "could not be written"
+for e in $WAITING; do
+  t "nor does $e then answer, block or change anything" quiet_ok fire "$e"
+done
+t "and none of their text is in the error log" not grep -q MARKER "$SPOOL/errors.log"
 rm -rf "$SPOOL"
 echo "a file in its place" > "$SPOOL"
 t "nor does a directory that cannot be made" quiet_ok fire Stop
@@ -3961,6 +3992,8 @@ t "with no tracker's command set, the event is recorded and nothing is started, 
 git config --global baseline.timeSink "pwd >> '$MARKS'"
 fire Stop "$T/unnamed"
 t "an event in a project that is not recorded starts nothing" ran 0
+for e in $WAITING; do fire "$e"; done
+t "nor does an event around a tool call or a question, which is recorded" sh -c 'test "$(wc -l < "$1/events.jsonl")" -eq 7 && ! test -e "$1/sink-started"' _ "$SPOOL"
 fire UserPromptSubmit
 t "a recorded event starts the command once, the machine's and not the project's" ran 1
 t "from the owner's home directory" has "$MARKS" "$HOME"
@@ -3993,6 +4026,7 @@ t "which is noted too"          noted "command failed (exit 127)"
 git config --global --unset baseline.timeSink
 t "the README says which command is run, and that the baseline sends nothing itself" says "$SRC/README.md" 'Only the machine'"'"'s setting counts: a command in a project'"'"'s own git config is never run. Anything that leaves your machine is sent by that command and not by the baseline.'
 t "the README says how to turn recording on and off, and keeps the transcript's path on the machine" sh -c 'grep -qF "git config --global baseline.timeRecording true" "$1" && grep -qF "git config --global --unset baseline.timeRecording" "$1" && grep -qF "~/.local/state/ai-time/events.jsonl" "$1"' _ "$SRC/README.md"
+t "and what is never recorded" says "$SRC/README.md" 'Never recorded: your prompts, Claude'"'"'s replies, the text of an error, and a tool'"'"'s name, input or output, or the name of an MCP server, its question or your answer.'
 t "for use there only"          says "$SRC/README.md" '`transcript_path` is for use on this machine only: it holds your user name and the project'"'"'s directory, and the file it points to holds the whole conversation, so a tracker that sends events anywhere leaves it out.'
 git config --global --unset baseline.timeRecording
 

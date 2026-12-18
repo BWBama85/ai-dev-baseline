@@ -26,12 +26,16 @@ SETTINGS="$CLAUDE/settings.json"
 # Claude Code hands a hook command to a shell. Stored literally, with $HOME left for that shell
 # to expand, it survives any character a home directory can hold.
 HOOK_CMD='"$HOME/.claude/baseline/hooks/session-start.sh"'
-# The hook that records Claude's time, and the events it is wired to: none unless the owner turned
-# recording on for this machine.
+# The hook that records Claude's time, and the events it is wired to, each with what its entry holds
+# besides: none unless the owner turned recording on for this machine. A turn's events are waited
+# for, because Claude Code kills a background hook when a `claude -p` run ends. The others come with
+# every tool call, so they run in the background, where they cannot hold one up.
 TIME_CMD='"$HOME/.claude/baseline/hooks/record-time.sh"'
-TIME_EVENTS='[]'
+TIME_EVENTS='{}'
 if [ "$(git config --global --type=bool --get baseline.timeRecording 2>/dev/null)" = true ]; then
-  TIME_EVENTS='["UserPromptSubmit", "Stop", "StopFailure", "Interrupt", "SessionEnd"]'
+  TIME_EVENTS='{"UserPromptSubmit": {}, "Stop": {}, "StopFailure": {}, "Interrupt": {}, "SessionEnd": {},
+    "PreToolUse": {"async": true}, "PostToolUse": {"async": true}, "PostToolUseFailure": {"async": true},
+    "PermissionRequest": {"async": true}, "Elicitation": {"async": true}, "ElicitationResult": {"async": true}}'
 fi
 # Pi's agent directory, found the way Pi finds it. Pi gets the same rules and skills where it is
 # installed, which is where that directory exists.
@@ -212,8 +216,8 @@ strip
     .hooks = ((.hooks // {}) | .SessionStart = ((.SessionStart // []) + [
       {matcher: "startup", hooks: [
         {type: "command", command: $cmd, timeout: 60, statusMessage: "baseline: checking for a new release"}]}]))
-    | reduce $timeevents[] as $e (.;
-        .hooks[$e] = ((.hooks[$e] // []) + [{hooks: [{type: "command", command: $timecmd, timeout: 5}]}]))
+    | reduce ($timeevents | to_entries[]) as $e (.;
+        .hooks[$e.key] = ((.hooks[$e.key] // []) + [{hooks: [{type: "command", command: $timecmd, timeout: 5} + $e.value]}]))
   elif .hooks == {} then del(.hooks)
   else . end
 | entries(["sandbox", "excludedCommands"]; $exclude)
@@ -284,10 +288,10 @@ EOF
   else
     echo "MISSING  update hook in $(short "$SETTINGS") (updates then need 'baseline update' by hand)"; bad=1
   fi
-  if [ "$TIME_EVENTS" != '[]' ]; then
+  if [ "$TIME_EVENTS" != '{}' ]; then
     if command -v jq >/dev/null 2>&1 && [ -f "$SETTINGS" ] &&
        jq -e --arg cmd "$TIME_CMD" --argjson events "$TIME_EVENTS" \
-         '. as $s | all($events[]; [$s.hooks[.][]?.hooks[]?.command] | index($cmd) != null)' "$SETTINGS" >/dev/null 2>&1; then
+         '. as $s | all($events | keys[]; [$s.hooks[.][]?.hooks[]?.command] | index($cmd) != null)' "$SETTINGS" >/dev/null 2>&1; then
       echo "ok       time-recording hooks in $(short "$SETTINGS")"
     else
       echo "MISSING  time-recording hooks in $(short "$SETTINGS") (baseline.timeRecording is on, and Claude's time is not recorded)"; bad=1
