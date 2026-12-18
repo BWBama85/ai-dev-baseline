@@ -3845,7 +3845,7 @@ wired() { jq -r '.hooks // {} | to_entries[] | "\(.key) \([.value[].hooks[]? | s
 fire() { # fire <event> [directory]: hand the hook that event, with a marker in every text it must not keep
   jq -nc --arg e "$1" '{session_id: "s-1", prompt_id: "p-1", transcript_path: "/t/s-1.jsonl", cwd: "/MARKER", hook_event_name: $e,
     prompt: "MARKER", last_assistant_message: "MARKER", error: "MARKER", error_details: "MARKER", reason: "MARKER"}' |
-    CLAUDE_PROJECT_DIR=${2:-$TIMED} "$RECORD"
+    ( cd "${2:-$TIMED}" && CLAUDE_PROJECT_DIR=$PWD "$RECORD" )
 }
 quiet_ok() { # quiet_ok <command...>: it exits 0 and prints nothing
   local out
@@ -3945,6 +3945,53 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
 done
 wait
 t "50 events at once leave 50 whole lines, each with an id of its own" test "$(jq -r .id "$SPOOL/events.jsonl" | sort -u | wc -l | tr -d ' ') $(wc -l < "$SPOOL/events.jsonl" | tr -d ' ')" = "50 50"
+
+rm -rf "$SPOOL"
+MARKS="$T/marks"
+ran() { # ran <n>: the command has left n marks, and a second later no more than that
+  local i=0
+  while [ "$(cat "$MARKS" 2>/dev/null | wc -l)" -lt "$1" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  sleep 1
+  [ "$(cat "$MARKS" 2>/dev/null | wc -l)" -eq "$1" ]
+}
+started_ago() { echo $(($(date +%s) - $1)) > "$SPOOL/sink-started"; }
+git -C "$TIMED" config baseline.timeSink "echo project >> '$MARKS'"
+fire Stop
+t "with no tracker's command set, the event is recorded and nothing is started, a project's own setting included" sh -c 'test -s "$1/events.jsonl" && ! test -e "$1/sink-started"' _ "$SPOOL"
+git config --global baseline.timeSink "pwd >> '$MARKS'"
+fire Stop "$T/unnamed"
+t "an event in a project that is not recorded starts nothing" ran 0
+fire UserPromptSubmit
+t "a recorded event starts the command once, the machine's and not the project's" ran 1
+t "from the owner's home directory" has "$MARKS" "$HOME"
+fire Stop; started_ago 880; fire Interrupt
+t "events within 15 minutes do not start it again" ran 1
+started_ago 901; fire Stop
+t "the first one after that does" ran 2
+fire SessionEnd
+t "the end of a session starts it whenever it last ran" ran 3
+mkdir -p "$T/aside" && mv "$SPOOL/events.jsonl" "$T/aside/" && mkdir "$SPOOL/events.jsonl"
+fire SessionEnd
+t "an event that could not be recorded starts nothing" ran 3
+rm -rf "$SPOOL" "$MARKS"
+git config --global baseline.timeSink "sleep 3; echo late >> '$MARKS'"
+not_waiting() { quiet_ok fire Stop && [ ! -e "$MARKS" ]; }
+t "the hook does not wait for a slow command" not_waiting
+t "which finishes after it"     ran 1
+noted() { # noted <text>: errors.log comes to hold it
+  local i=0
+  while ! grep -qF -- "$1" "$SPOOL/errors.log" 2>/dev/null && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  grep -qF -- "$1" "$SPOOL/errors.log"
+}
+git config --global baseline.timeSink "echo said aloud; echo the tracker is down >&2; exit 7"
+t "a command that fails changes nothing for Claude" quiet_ok fire SessionEnd
+t "and its failure is in errors.log" noted "command failed (exit 7)"
+t "with what it wrote to its error output, and not what it printed" sh -c 'grep -q "the tracker is down" "$1" && ! grep -q "said aloud" "$1"' _ "$SPOOL/errors.log"
+git config --global baseline.timeSink "$T/no such tracker"
+t "nor does one that does not exist" quiet_ok fire SessionEnd
+t "which is noted too"          noted "command failed (exit 127)"
+git config --global --unset baseline.timeSink
+t "the README says which command is run, and that the baseline sends nothing itself" says "$SRC/README.md" 'Only the machine'"'"'s setting counts: a command in a project'"'"'s own git config is never run. Anything that leaves your machine is sent by that command and not by the baseline.'
 t "the README says how to turn recording on and off, and keeps the transcript's path on the machine" sh -c 'grep -qF "git config --global baseline.timeRecording true" "$1" && grep -qF "git config --global --unset baseline.timeRecording" "$1" && grep -qF "~/.local/state/ai-time/events.jsonl" "$1"' _ "$SRC/README.md"
 t "for use there only"          says "$SRC/README.md" '`transcript_path` is for use on this machine only: it holds your user name and the project'"'"'s directory, and the file it points to holds the whole conversation, so a tracker that sends events anywhere leaves it out.'
 git config --global --unset baseline.timeRecording

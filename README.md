@@ -377,7 +377,7 @@ this repository, and each install moves to the newest one when work next starts 
 ## Recording Claude's time
 
 Off unless you turn it on. Where you do, the start and the end of each of Claude's turns is written
-to a file on your machine, which a time tracker can read. The baseline sends it nowhere.
+to a file on your machine, which a time tracker can read. The baseline sends it nowhere itself.
 
 Turn it on once for the machine, and then name each project that is to be recorded. A project with
 no `timeClient` or no `timeProject` is not recorded, and neither is a session started outside a
@@ -425,6 +425,22 @@ Never recorded: your prompts, Claude's replies, and the text of an error. `trans
 use on this machine only: it holds your user name and the project's directory, and the file it
 points to holds the whole conversation, so a tracker that sends events anywhere leaves it out. What
 could not be recorded is noted, without any of that text, in `errors.log` beside the events.
+
+**Starting your tracker.** Where you name a command for the machine, the baseline starts it after
+an event is recorded, and knows nothing about what it does:
+
+```bash
+git config --global baseline.timeSink "/path/to/tracker sync"
+```
+
+It runs in the background, with `sh`, from your home directory, and Claude never waits for it. It
+is started when it has not been started in the last 15 minutes, and at the end of every session
+whenever that was. Events of two sessions in the same instant can each start it, so it has to bear
+running twice at once. It can outlive the session that started it. What it prints is dropped, and what it writes to its error
+output goes to `errors.log`, with a line that says so where it fails. Only the machine's setting
+counts: a command in a project's own git config is never run. Anything that leaves your machine is
+sent by that command and not by the baseline. `git config --global --unset baseline.timeSink` stops
+it, and events are still recorded.
 
 Only Claude's turns are recorded. The reviewers work inside them, so their time is already counted.
 
