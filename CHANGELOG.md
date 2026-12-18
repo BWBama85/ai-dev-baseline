@@ -3,6 +3,43 @@
 Installs follow the newest `v*` tag, so each entry here reaches every project the next time work
 starts there.
 
+## 4.12.0
+
+Research, when you ask for it: how a request is best built, or whether the issues a project already
+has are worth building. Claude and every reviewer answer apart, from sources that can be checked.
+
+### Added
+
+- **`/research <what is wanted>`**, a seventh skill, finds the best-supported way to build a
+  request. Claude reads the project first and looks outside it only for what the project cannot
+  answer, writes down each finding with its source and the words it quotes, and lists the ways the
+  request could be built. It and every reviewer then choose one, none seeing another's choice, and
+  `/plan` files the work with what was found under `## Research`. Where they differ or cannot tell,
+  the work is planned on Claude's choice, with the others' choices and reasons in the issue. `/plan`
+  asked to research as well does the same. Only your request starts research.
+- **`/research all issues`**, or `/research` with issue numbers, judges existing issues against what
+  the project is for. Each issue judged gets a comment with the reasons and the sources, and one
+  label: `research: now`, `research: later`, `research: set aside` or `research: undecided`.
+  **An issue that every agent set aside is closed** as not planned, unless work on it has started or
+  an open issue waits on it. The report lists each close with the command that reopens it, and
+  reopening an issue overrules the close.
+- **`baseline research`** is the command behind both. It puts questions to the reviewers the
+  project's reviews use and says of each whether the answer is `agreed`, `cannot tell` or `split`,
+  with no majority and no second round. A finding that says where its source's text is has its quoted
+  words looked for there before anyone is asked: one whose words are not there is not sent, and one
+  with nowhere to look is sent as unconfirmed. A call counts against the daily cap on review tokens.
+  The installer lets the command run without a permission prompt, as it does the others.
+- **A `Goal` line in a project's block**, `- Goal: <text>`: what the project is for, who it is for,
+  and how it earns or saves money where it does. It is optional. `/adopt` writes it only from your
+  own words and keeps it as it is on a refresh. `/research` judges issues by it and, where the block
+  has none, writes one and lands it first. No project has to run `/adopt` again for this release.
+
+### Changed
+
+- **`/next` offers an issue labelled `research: later` after the rest** of its release goal, or of
+  the issues in no goal, while work on it has not started. An issue that blocks another still comes
+  no later than the one it blocks.
+
 ## 4.11.0
 
 A pass is kept where nothing it covered has changed: on a stack layer the layer below has moved

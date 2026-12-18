@@ -84,7 +84,15 @@ with the answers to choose from and the findings gathered for it. Claude's own a
 to the command first, and no reviewer is shown them or another reviewer's. A question comes out
 `agreed` where Claude and every reviewer chose the same answer, `cannot tell` where every one of
 them said so, and `split` where they differ in any way. There is no majority and no second round.
-A split is a result and not a failure: it comes with each side's choice and reason.
+A split is a result and not a failure: it comes with each side's choice and reason. A finding can
+name where its source's text is: a file that holds the page as it was fetched, or a tracked file of
+the project. The command looks there for the words the finding quotes before it asks anyone. Found,
+the finding is sent with the lines around them. Not found, it is not sent, and the output names it.
+With nowhere to look, it is sent as unconfirmed, and counts as opinion at most. What a reviewer is
+sent is the questions with those findings, and a copy of the tracked files as in a review. A call is
+recorded like a round, marked as research, and counts against the same daily cap. Its own files are
+kept in `baseline-research` in the project's git directory, until a later call finds them more than
+14 days old and removes them.
 
 ## What gets installed
 
@@ -306,9 +314,11 @@ your request starts it.
 
 **Existing issues.** `/research all issues`, or `/research` with issue numbers, asks of each one
 whether it is worth building, for whom and how soon, judged against the `Goal` line of the
-project's block. Claude and every reviewer each choose to build it now, to build it later or to
-set it aside, none seeing another's choice, and each issue judged gets a comment with the reasons
-and the sources, and one label:
+project's block. Where the block has none, Claude writes the line, from your request's words where
+they say what the project is for and otherwise from what the project says about itself, and lands it
+as a reviewed change before it judges anything. Claude and every reviewer then each choose to build
+it now, to build it later or to set it aside, none seeing another's choice, and each issue judged
+gets a comment with the reasons and the sources, and one label:
 
 | Label | Meaning |
 |---|---|
