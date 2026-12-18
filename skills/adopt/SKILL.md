@@ -280,16 +280,10 @@ with each standard in `rules/baseline.md` ("CI"). That holds for CI on any host,
 without CI, where the standards apply to its check.
 
 1. **Measure before you judge.** The check's time is that of the run above, where it passed. Note
-   it where other work slowed the machine meanwhile. Where the host keeps them, take the times of
-   recent CI runs on pull requests as well: for each of the last twenty pull request heads whose CI
-   ran once and passed whole, the time from the start of its first run to the end of its last one.
-   Where the host lists fewer than twenty, those are enough.
-   Leave out a head with a run that failed, was cancelled, was run again or has not finished. The
-   median of those times is what is held to the budget. On GitHub the runs are in
-   `gh run list --event pull_request --limit 200 --json workflowName,headSha,attempt,conclusion,startedAt,updatedAt`,
-   and where that lists 200, the oldest head's runs may be cut off: leave that head out too. How its
-   schedules end is in `gh run list --event schedule --limit 100 --json workflowName,conclusion`.
-   On another host use its own tool.
+   it where other work slowed the machine meanwhile. Where the host keeps them, look at the recent
+   CI runs on pull requests as well: what passed runs usually take is held to the budget, not one
+   slow run. On GitHub `gh run list --event pull_request` lists them with the time each took, and
+   `gh run list --event schedule` shows how the scheduled ones end.
 2. **Compare** the project with each standard in turn, as it stands with step 3's changes made.
 3. **File what is left.** Each standard that the project misses, and that `/adopt` does not fix
    itself, is filed in that project as an issue of its own, sized and written as `/plan` steps 2
