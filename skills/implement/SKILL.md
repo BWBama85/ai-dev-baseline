@@ -46,6 +46,18 @@ request gave it:
   own branch (no remote, and a default branch with work in progress), branch for this task from
   the reviewed adoption commit instead, and say in your report where both sets of commits are.
   Either way the task is built on a project that has its check, reviewers and lessons in place.
+- A `note` that the project's setup is older than what `/adopt` now writes: before new work, follow
+  `/adopt` as a refresh, as its own change, and see it landed on the default branch (its steps 5
+  and 6) before you branch for this task. Work already started is finished first, and the refresh
+  comes before the next new work: it is started where a branch of the issue, or of one of its
+  layers, exists here or on the remote (`git fetch`, then
+  `git branch -a --list '<number>-*' '*/<number>-*'`). What counts is the block on the up-to-date
+  default branch: where that one is current, the refresh has landed already. Where the refresh has
+  to wait for a person to merge it (`Merge: manual`), the work does not stop there: leave its pull
+  request ready, branch for this task from the up-to-date default branch, and say in the report
+  that the refresh waits. While such a pull request is open, do not start another refresh, and a
+  run (step 8) passes `/adopt` over. Where the refresh stays on its own branch instead (no remote),
+  do as for `NOT SET UP`.
 
 ## 1. Understand
 

@@ -2198,7 +2198,7 @@ project_line() {
       echo "ok       project $top: set up"
       # Not a refusal: an older setup costs time or money, never correctness.
       if why=$(cd "$top" && project_block | setup_behind); then
-        echo "note     project $top: its setup is older than what /adopt now writes: $why. /adopt, run again as a refresh, brings it up to date. Work can go on meanwhile."
+        echo "note     project $top: its setup is older than what /adopt now writes: $why. New work is preceded by /adopt, run again as a refresh, which brings it up to date. Work already started is finished first."
       fi
     else echo "note     project $top: NOT SET UP as this release expects (its block has no line for: ${missing#, }). Do the /adopt steps, as a refresh, before any other work here."; fi
   elif ( cd "$top" && project_block > /dev/null ); then
