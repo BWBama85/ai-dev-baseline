@@ -313,12 +313,18 @@ request should not be built, the report and the issue say so, and it is planned 
 your request starts it.
 
 **Existing issues.** `/research all issues`, or `/research` with issue numbers, asks of each one
-whether it is worth building, for whom and how soon, judged against the `Goal` line of the
-project's block. Where the block has none, Claude writes the line, from your request's words where
-they say what the project is for and otherwise from what the project says about itself, and lands it
-as a reviewed change before it judges anything. Claude and every reviewer then each choose to build
-it now, to build it later or to set it aside, none seeing another's choice, and each issue judged
-gets a comment with the reasons and the sources, and one label:
+whether it is worth building, for whom and how soon. The first goes through every open issue that
+carries none of research's labels, so run again it takes only what is not yet judged. Numbers name
+issues to judge whether they carry a label or not, except one that research closed and you reopened.
+
+Each is judged against the `Goal` line of the project's block. Where the block has none, Claude
+writes the line, from your request's words where they say what the project is for and otherwise from
+what the project says about itself, and lands it as a reviewed change before it judges anything.
+With `Merge: manual` it stops there: merge that pull request, then run `/research` again.
+
+Claude and every reviewer each choose to build it now, to build it later or to set it aside, none
+seeing another's choice. Each issue judged gets a comment with the reasons and the sources, and one
+label, or, on a host without labels, the same words in the comment's first line:
 
 | Label | Meaning |
 |---|---|

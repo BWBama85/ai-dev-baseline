@@ -18,8 +18,10 @@ has are worth building. Claude and every reviewer answer apart, from sources tha
   the work is planned on Claude's choice, with the others' choices and reasons in the issue. `/plan`
   asked to research as well does the same. Only your request starts research.
 - **`/research all issues`**, or `/research` with issue numbers, judges existing issues against what
-  the project is for. Each issue judged gets a comment with the reasons and the sources, and one
-  label: `research: now`, `research: later`, `research: set aside` or `research: undecided`.
+  the project is for. The first takes every open issue with none of research's labels; numbers also
+  judge one again. Each issue judged gets a comment with the reasons and the sources, and one
+  label: `research: now`, `research: later`, `research: set aside` or `research: undecided`. On a
+  host without labels, the comment's first line says it.
   **An issue that every agent set aside is closed** as not planned, unless work on it has started or
   an open issue waits on it. The report lists each close with the command that reopens it, and
   reopening an issue overrules the close.
@@ -32,7 +34,8 @@ has are worth building. Claude and every reviewer answer apart, from sources tha
 - **A `Goal` line in a project's block**, `- Goal: <text>`: what the project is for, who it is for,
   and how it earns or saves money where it does. It is optional. `/adopt` writes it only from your
   own words and keeps it as it is on a refresh. `/research` judges issues by it and, where the block
-  has none, writes one and lands it first. No project has to run `/adopt` again for this release.
+  has none, writes one and lands it first; with `Merge: manual` it stops until you have merged it
+  and run `/research` again. No project has to run `/adopt` again for this release.
 
 ### Changed
 
