@@ -377,6 +377,13 @@ withdraw v4.0.4b
 git -C "$WORK" tag -a v4.0.4b -m v4.0.4b; git -C "$WORK" update-ref refs/tags/v4.0.9 "$(git -C "$WORK" rev-parse v4.0.4b)"
 refused v4.0.9 "a signed tag published under another release's name" "what was signed is v4.0.4b, published here under another name"
 withdraw v4.0.9; git -C "$WORK" tag -d v4.0.4b > /dev/null
+# The same on the commit the install is on, where there is nothing to install.
+git -C "$WORK" update-ref refs/tags/v4.0.9 "$(git -C "$WORK" rev-parse v4.0.4a)"
+refused v4.0.9 "the installed release published again under a higher name" "what was signed is v4.0.4a, published here under another name"
+withdraw v4.0.9
+git -C "$WORK" tag --no-sign -a v4.0.9 -m v4.0.9 "v4.0.4a^{commit}"
+refused v4.0.9 "an unsigned tag on the installed commit" "it is not signed"
+withdraw v4.0.9
 # An OpenPGP signature that the owner's own gpg vouches for.
 printf '#!/bin/sh\ncat > /dev/null\ncase "$*" in *--verify*) echo; echo "[GNUPG:] GOODSIG 0 someone" ;; *) echo "[GNUPG:] SIG_CREATED D" >&2; printf -- "-----BEGIN PGP SIGNATURE-----\\nx\\n-----END PGP SIGNATURE-----\\n" ;; esac\n' > "$T/gpg"
 chmod +x "$T/gpg"; git config --global gpg.program "$T/gpg"
@@ -393,6 +400,13 @@ cp "$T/install.keep" "$WORK/install.sh"
 release v4.0.4b
 t "the same release signed by the trusted key is installed" "$BASELINE" update
 t "and the clone is on it"             at v4.0.4b
+cp "$WORK/VERSION" "$T/version.keep"; echo 4.0.4c > "$WORK/VERSION"
+land v4.0.4c; git -C "$WORK" tag --no-sign -a v4.0.4c -m v4.0.4c; git -C "$WORK" push -q origin v4.0.4c
+t "a release that was not signed is refused (exit 3)" rc_is 3 "$BASELINE" update
+git -C "$CLONE" checkout -q --detach v4.0.4c; "$CLONE/install.sh" --quiet
+t "and once the owner has installed it by hand, it is current" sh -c '"$1" update | grep -q "current (4.0.4c)"' _ "$BASELINE"
+withdraw v4.0.4c; git -C "$CLONE" checkout -q --detach v4.0.4b; "$CLONE/install.sh" --quiet
+cp "$T/version.keep" "$WORK/VERSION"
 git -C "$WORK" config user.signingKey "$T/key-two"
 release v4.0.4c
 "$BASELINE" update > "$T/update.out" 2>&1

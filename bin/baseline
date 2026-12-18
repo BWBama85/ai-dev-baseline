@@ -286,11 +286,12 @@ release_signer() {
   # git checks what was signed, which holds the tag's name, but not that the tag is published under it.
   name=$(git -C "$ROOT" for-each-ref --format='%(tag)' "$ref")
   [ "$name" = "$1" ] || { echo "what was signed is $name, published here under another name"; return 1; }
+  # This line has one shape: git reads the same one, and refuses the tag where it is any other.
   printf '%s\n' "$out" | sed -n 's/^Good "git" signature .* \(SHA256:[^ ]*\)$/\1/p'
 }
 
 cmd_update() {
-  local branch default latest active signer
+  local branch default latest active signer held=0
   git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 || { echo "baseline: not a git clone, nothing to update"; return 0; }
   # A file git does not track never holds a release back: the checkout below refuses to
   # overwrite one, ignored or not, and that is reported as a failed update.
@@ -310,7 +311,15 @@ cmd_update() {
   # Releases only: a tag with a hyphen is a pre-release.
   latest=$(git -C "$ROOT" tag --list 'v[0-9]*' --sort=-v:refname | grep -v -- - | head -n 1)
   [ -n "$latest" ] || { echo "baseline: no release tags yet"; return 0; }
-  if git -C "$ROOT" merge-base --is-ancestor "$latest" HEAD 2>/dev/null; then
+  # A tag on a commit this install already holds is checked as well: one nobody signed would
+  # otherwise pass for the newest release, and hide every real one after it. Only the release the
+  # install is on is not asked for again, since the owner may have installed that one by hand.
+  git -C "$ROOT" merge-base --is-ancestor "$latest" HEAD 2>/dev/null && held=1
+  if [ "$held" -eq 0 ] || [ "$latest" != "v$(version)" ]; then
+    signer=$(release_signer "$latest") ||
+      { echo "baseline: update skipped: $latest was refused: $signer. See 'Signed releases' in the baseline's README.md"; return 3; }
+  fi
+  if [ "$held" -eq 1 ]; then
     # An earlier update may have checked a release out and then failed to install it.
     if [ "$HOME/.claude/baseline" -ef "$ROOT" ] && ! "$ROOT/install.sh" --check >/dev/null 2>&1; then
       "$ROOT/install.sh" --quiet || { echo "baseline: update failed: $(version) is checked out but its install.sh reported a problem"; return 4; }
@@ -320,8 +329,6 @@ cmd_update() {
   if ! git -C "$ROOT" merge-base --is-ancestor HEAD "$latest" 2>/dev/null; then
     echo "baseline: update skipped: this clone is not behind $latest"; return 3
   fi
-  signer=$(release_signer "$latest") ||
-    { echo "baseline: update skipped: $latest was refused: $signer. See 'Signed releases' in the baseline's README.md"; return 3; }
   # Work in flight keeps the release it started with: a review that is between rounds somewhere
   # on this machine holds the update back, for a day at most.
   active=$(active_review)
