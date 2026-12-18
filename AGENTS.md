@@ -40,6 +40,7 @@ machine and every project uses. README.md says what it does for a user.
 | `hooks/session-start.sh` | Calls `baseline update`, throttled |
 | `hooks/record-time.sh` | Appends one line when a turn starts or ends and when Claude waits for the owner, where the owner turned recording on, and starts the owner's tracker |
 | `bin/watch-releases`, `.github/workflows/watch.yml` | Once a day, lists new releases of the four CLIs in one issue |
+| `allowed_signers` | The public keys an install takes a release from |
 | `install.sh`, `uninstall.sh` | Links into `~/.claude`, and into Pi's agent directory where Pi is installed, settings entries, and their removal |
 | `test.sh` | Every test |
 
@@ -57,6 +58,31 @@ release" means, and every project picks it up the next time work starts there. `
 one (`Release: tag` in the block below): it bumps `VERSION` and adds the `CHANGELOG.md` entry in
 a pull request, and tags the merge commit once that has merged. A tag with a hyphen
 (`v4.1.0-rc.1`) is a pre-release that no install follows.
+
+Every release tag is signed: an install refuses any other, and checks it against the
+`allowed_signers` of the release it is on. The private key is a file on the owner's machine, not
+in this repository. With these settings in the clone, the tag command of `/release` step 5 signs
+by itself:
+
+```bash
+git config gpg.format ssh
+git config user.signingKey ~/.config/ai-dev-baseline/release-signing-key
+git config tag.gpgSign true
+```
+
+Before the tag is pushed it is checked as an install will check it, against the keys of the last
+release. They are read from the tagged commit instead where the last release has no such file, and
+for the release that replaces a lost key, which no install can take by itself. `<signers>` is a
+new file outside the repository:
+
+```bash
+git show <last release>:allowed_signers > <signers>
+git -c gpg.ssh.allowedSignersFile=<signers> verify-tag vX.Y.Z
+```
+
+A tag that fails this is not pushed, and is no release yet: delete it here, put the signing right
+and tag again. Where the key is not on this machine, the release waits for the owner. README.md,
+"Signed releases", says how a key is replaced.
 
 Before a release of the baseline is cut, `rules/`, `skills/` and `prompts/review.md`, as they
 stand in the commit `/release` step 5 is to tag, are put through Claude Code's prompt audit,

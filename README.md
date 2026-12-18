@@ -150,11 +150,11 @@ is sent goes to the host that serves its model for your OpenRouter account.
 
 ## Install
 
-You need Claude Code, `git`, `jq`, and the `codex` CLI signed in. Two more reviewers are there
-for when you name them, and each needs its CLI only then: `agy` (the Antigravity CLI, which is
-how Gemini is reached), and `pi` signed in to OpenRouter, which reviews with Kimi K3.1 Pro and
-is billed per token on your OpenRouter key. Works on macOS and Linux
-(WSL included), with any bash from 3.2.
+You need Claude Code, `git` 2.34 or later with OpenSSH's `ssh-keygen` 8.2 or later, `jq`, and the
+`codex` CLI signed in. Two more reviewers are there for when you name them, and each needs its CLI
+only then: `agy` (the Antigravity CLI, which is how Gemini is reached), and `pi` signed in to
+OpenRouter, which reviews with Kimi K3.1 Pro and is billed per token on your OpenRouter key. Works
+on macOS and Linux (WSL included), with any bash from 3.2.
 
 ```bash
 git clone https://github.com/BWBama85/ai-dev-baseline ~/Code/ai-dev-baseline
@@ -240,9 +240,9 @@ used baseline v3 also has its v3 files removed in that change (`agents.toml`,
 `.ai-dev-baseline/`, `.claude/scripts/`), with the check command carried over.
 
 **Every project, every time work starts.** `/implement` begins with `baseline ready`. In a few
-seconds it fetches the newest release of the baseline and installs it, re-proves the
-reviewer if anything about it has changed or twelve hours have passed, and reports whether the
-project's setup is current. When a release changes what `/adopt` puts in a project, this is where
+seconds it fetches the newest release of the baseline and installs it where it is signed (see
+"Signed releases"), re-proves the reviewer if anything about it has changed or twelve hours have
+passed, and reports whether the project's setup is current. When a release changes what `/adopt` puts in a project, this is where
 a project set up before that release is told to run `/adopt` again, as `Setup` above says. Work
 in progress is not interrupted: the check happens when new work begins, and while a review is
 between rounds anywhere on the machine, a new release waits.
@@ -373,6 +373,46 @@ exactly as it is.
 The baseline is released the same way. "A new release" of it is a `v*` tag with no hyphen on
 this repository, and each install moves to the newest one when work next starts on its machine
 (`baseline ready`), after any review in flight there has finished.
+
+### Signed releases
+
+An install moves only to a release whose tag is signed, under its own name, by a key it trusts:
+one in the `allowed_signers` file of the release it is on now. So someone who takes over the GitHub
+account, or gets a token that can push a tag, cannot run code on your machine through an update.
+The first clone is trusted as it arrives. The update names the release it installed and the
+fingerprint of the key that signed it.
+
+Any other release is refused: one with no signature, one signed by another key, one whose
+signature is not an SSH one, and one published under another release's name. Nothing of it is run,
+the install stays on the release it has, and work goes on there. The refusal is shown when a
+session starts and by `baseline ready`, with the reason, until a newer release that is signed
+takes its place. No setting turns the check off. It needs `git` 2.34 or later and OpenSSH's
+`ssh-keygen` 8.2 or later: with an older one, every release is refused.
+
+**When a release is refused,** find out whether the baseline's owner made it. If they did not, the
+account or a token is in other hands: that comes first. Then the tag is deleted on GitHub, and in
+each clone that has fetched it (`git tag -d vX.Y.Z`), because a fetch does not take it away. If
+they did, because the signing was forgotten, the next release, signed, is taken as usual, or this
+one is installed by hand, in the clone `~/.claude/baseline` points at:
+
+```bash
+git fetch --tags
+git checkout --detach vX.Y.Z
+./install.sh
+```
+
+**Replacing a key** is an ordinary release. Add the new key's line to `allowed_signers` and sign
+that release with the old key. From the next release on, sign with the new one, and take the old
+line out. An install trusts the new key only once it is on the release that brought it, so a
+machine that missed that release refuses the later ones: install the newest there by hand.
+
+**When the key is lost,** no release can be signed that an install will take. Make a new key, put
+it in `allowed_signers` in place of the old one, cut a release, and install that release by hand, as
+above, on every machine. Later ones are taken as usual. A key someone else may have is replaced
+the same way, by hand on every machine, since a release signed with it is still accepted until
+then.
+
+A fork that makes its own releases puts its own key in `allowed_signers`.
 
 ## Recording Claude's time
 
