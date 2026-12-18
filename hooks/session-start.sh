@@ -17,7 +17,7 @@ main() {
     *"updated to"*|*"update skipped"*|*"is checked out but"*) ;;
     *) return 0 ;;
   esac
-  printf '{"systemMessage":"%s"}\n' "$(printf '%s' "$line" | tr -cd "[:alnum:] .:_/()'~-")"
+  printf '{"systemMessage":"%s"}\n' "$(printf '%s' "$line" | tr -cd "[:alnum:] .:_/()'~+-")"
 }
 
 main; exit 0

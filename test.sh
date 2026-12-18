@@ -40,9 +40,17 @@ mkdir -p "$WORK"
 cp -R "$SRC/bin" "$SRC/hooks" "$SRC/prompts" "$SRC/reviewers" "$SRC/rules" "$SRC/skills" \
       "$SRC/install.sh" "$SRC/uninstall.sh" "$SRC/VERSION" "$WORK/"
 git -C "$WORK" init -q -b main
+# Its releases are signed the way AGENTS.md says the baseline's are.
+newkey() { ssh-keygen -q -t ed25519 -N "" -C "" -f "$T/$1"; }                                  # newkey <name>
+signer() { printf 'releases@ai-dev-baseline namespaces="git" %s\n' "$(cat "$T/$1.pub")"; }    # signer <name>: its line
+newkey key-one || exit 1
+signer key-one > "$WORK/allowed_signers"
+git -C "$WORK" config gpg.format ssh
+git -C "$WORK" config user.signingKey "$T/key-one"
+git -C "$WORK" config tag.gpgSign true
 git -C "$WORK" add -A
 git -C "$WORK" commit -q -m "release one"
-git -C "$WORK" tag v4.0.0
+git -C "$WORK" tag -a v4.0.0 -m v4.0.0
 git init -q --bare -b main "$ORIGIN"
 git -C "$WORK" remote add origin "$ORIGIN"
 git -C "$WORK" push -q origin main --tags
@@ -278,21 +286,26 @@ t "and leaves this clone's install whole" "$CLONE/install.sh" --check
 
 # --- update -----------------------------------------------------------------------------------
 
-release() { # release <tag>: publish one more commit on origin and tag it
+land() { # land <tag>: publish one more commit on origin, for that tag
   mkdir -p "$WORK/skills/$1"
   printf -- '---\nname: %s\n---\n' "$1" > "$WORK/skills/$1/SKILL.md"
   git -C "$WORK" add -A
   git -C "$WORK" commit -q -m "release $1"
-  git -C "$WORK" tag "$1"
-  git -C "$WORK" push -q origin main --tags
+  git -C "$WORK" push -q origin main
 }
+release() { # release <tag>: the same, and tag it, signed
+  land "$1"
+  git -C "$WORK" tag -a "$1" -m "$1"
+  git -C "$WORK" push -q origin "$1"
+}
+fingerprint() { ssh-keygen -l -f "$T/$1.pub" | cut -d ' ' -f 2; }
 at() { [ "$(git -C "$CLONE" rev-parse HEAD)" = "$(git -C "$CLONE" rev-parse "$1^{commit}")" ]; }
 
 t "update with nothing new says current" sh -c '"$1" update | grep -q "current"' _ "$BASELINE"
 release v4.0.1
 "$BASELINE" update > "$T/update.out" 2>&1
 t "update moves to the new tag"        at v4.0.1
-t "update says so"                     has "$T/update.out" "updated to v4.0.1"
+t "update names the release and the key that signed it" test "$(cat "$T/update.out")" = "baseline: updated to v4.0.1 (signed by $(fingerprint key-one))"
 t "update links a skill the release added" test "$HOME/.claude/skills/v4.0.1" -ef "$CLONE/skills/v4.0.1"
 mkdir "$HOME/.claude/skills/v4.0.2"
 release v4.0.2
@@ -313,7 +326,7 @@ git -C "$CLONE" checkout -q --detach v4.0.2
 rm -f "$CLONE/.git/baseline-checked"   # the hook already ran once above, which started its interval
 "$HOOK" > "$T/hook.out" 2>&1
 t "the hook updates the install"       at v4.0.3
-t "the hook reports it as JSON"        test "$(jq -r .systemMessage "$T/hook.out")" = "baseline: updated to v4.0.3"
+t "the hook reports it as JSON"        test "$(jq -r .systemMessage "$T/hook.out")" = "baseline: updated to v4.0.3 (signed by $(fingerprint key-one))"
 t "an untracked file in the clone did not hold that release back, and is as it was" test "$(cat "$CLONE/left-behind.log")" = "left by an older release"
 rm -f "$CLONE/left-behind.log"
 release v4.0.4
@@ -333,6 +346,72 @@ t "and the file is as it was"          test "$(cat "$CLONE/kept.log")" = mine
 rm -f "$CLONE/kept.log"; : > "$CLONE/.git/info/exclude"
 t "with the file out of the way, the release installs" "$BASELINE" update
 t "and the clone is on it"             at v4.0.4a
+
+# A release no trusted key signed is never installed. Each refused tag below is the newest there is,
+# and is taken away again afterwards, here and on origin.
+refused() { # refused <tag> <what> <why>
+  local was; was=$(git -C "$CLONE" rev-parse HEAD)
+  git -C "$WORK" push -q origin "refs/tags/$1"
+  t "$2 is refused (exit 3)"           rc_is 3 "$BASELINE" update
+  "$BASELINE" update > "$T/update.out" 2>&1
+  t "and the refusal says which and why" test "$(cat "$T/update.out")" = "baseline: update skipped: $1 was refused: $3. See 'Signed releases' in the baseline's README.md"
+  t "and the install has not moved"    test "$(git -C "$CLONE" rev-parse HEAD)" = "$was"
+  t "nor was the release's install.sh run" not test -e "$T/install.ran"
+}
+withdraw() { git -C "$WORK" push -q origin ":refs/tags/$1"; git -C "$WORK" tag -d "$1" > /dev/null; git -C "$CLONE" tag -d "$1" > /dev/null; }
+newkey key-two
+cp "$WORK/install.sh" "$T/install.keep"
+awk -v f="$T/install.ran" 'NR == 2 { printf ": > \"%s\"\n", f } { print }' "$T/install.keep" > "$WORK/install.sh"
+land v4.0.4b
+git -C "$WORK" tag --no-sign -a v4.0.4b -m v4.0.4b
+refused v4.0.4b "an unsigned tag" "it is not signed"
+rm -f "$CLONE/.git/baseline-checked"; "$HOOK" > "$T/hook.out" 2>&1
+t "the hook tells the owner of a refusal" test "$(jq -r .systemMessage "$T/hook.out")" = "$(cat "$T/update.out")"
+withdraw v4.0.4b
+git -C "$WORK" update-ref refs/tags/v4.0.4b HEAD
+refused v4.0.4b "a lightweight tag" "it is not signed"
+withdraw v4.0.4b
+git -C "$WORK" -c user.signingKey="$T/key-two" tag -a v4.0.4b -m v4.0.4b
+refused v4.0.4b "a tag signed by another key" "its signature is not by a key this install trusts"
+withdraw v4.0.4b
+git -C "$WORK" tag -a v4.0.4b -m v4.0.4b; git -C "$WORK" update-ref refs/tags/v4.0.9 "$(git -C "$WORK" rev-parse v4.0.4b)"
+refused v4.0.9 "a signed tag published under another release's name" "what was signed is v4.0.4b, published here under another name"
+withdraw v4.0.9; git -C "$WORK" tag -d v4.0.4b > /dev/null
+# The same on the commit the install is on, where there is nothing to install.
+git -C "$WORK" update-ref refs/tags/v4.0.9 "$(git -C "$WORK" rev-parse v4.0.4a)"
+refused v4.0.9 "the installed release published again under a higher name" "what was signed is v4.0.4a, published here under another name"
+withdraw v4.0.9
+git -C "$WORK" tag --no-sign -a v4.0.9 -m v4.0.9 "v4.0.4a^{commit}"
+refused v4.0.9 "an unsigned tag on the installed commit" "it is not signed"
+withdraw v4.0.9
+# An OpenPGP signature that the owner's own gpg vouches for.
+printf '#!/bin/sh\ncat > /dev/null\ncase "$*" in *--verify*) echo; echo "[GNUPG:] GOODSIG 0 someone" ;; *) echo "[GNUPG:] SIG_CREATED D" >&2; printf -- "-----BEGIN PGP SIGNATURE-----\\nx\\n-----END PGP SIGNATURE-----\\n" ;; esac\n' > "$T/gpg"
+chmod +x "$T/gpg"; git config --global gpg.program "$T/gpg"
+git -C "$WORK" -c gpg.format=openpgp tag -a v4.0.4b -m v4.0.4b
+refused v4.0.4b "a tag signed by an OpenPGP key the owner's gpg knows" "its signature is not an SSH one"
+t "which git alone would have accepted" git -C "$CLONE" verify-tag v4.0.4b
+git config --global --unset gpg.program; withdraw v4.0.4b
+# A new key arrives in a release the trusted one signed, and only so.
+signer key-two > "$WORK/allowed_signers"; git -C "$WORK" commit -q -am "another key"
+git -C "$WORK" -c user.signingKey="$T/key-two" tag -a v4.0.4b -m v4.0.4b
+refused v4.0.4b "a release that brings another key and is signed by that one" "its signature is not by a key this install trusts"
+withdraw v4.0.4b
+cp "$T/install.keep" "$WORK/install.sh"
+release v4.0.4b
+t "the same release signed by the trusted key is installed" "$BASELINE" update
+t "and the clone is on it"             at v4.0.4b
+cp "$WORK/VERSION" "$T/version.keep"; echo 4.0.4c > "$WORK/VERSION"
+land v4.0.4c; git -C "$WORK" tag --no-sign -a v4.0.4c -m v4.0.4c; git -C "$WORK" push -q origin v4.0.4c
+t "a release that was not signed is refused (exit 3)" rc_is 3 "$BASELINE" update
+git -C "$CLONE" checkout -q --detach v4.0.4c; "$CLONE/install.sh" --quiet
+t "and once the owner has installed it by hand, it is current" sh -c '"$1" update | grep -q "current (4.0.4c)"' _ "$BASELINE"
+withdraw v4.0.4c; git -C "$CLONE" checkout -q --detach v4.0.4b; "$CLONE/install.sh" --quiet
+cp "$T/version.keep" "$WORK/VERSION"
+git -C "$WORK" config user.signingKey "$T/key-two"
+release v4.0.4c
+"$BASELINE" update > "$T/update.out" 2>&1
+t "after which one signed by the new key is installed" at v4.0.4c
+t "and the output names the new key"   has "$T/update.out" "updated to v4.0.4c (signed by $(fingerprint key-two))"
 
 
 # --- stub reviewer CLIs -----------------------------------------------------------------------
@@ -2477,7 +2556,7 @@ jq '.permissions.defaultMode = "default"' "$S" > "$T/settings.tmp" && cat "$T/se
 t "ready refuses a permission mode that can prompt: exit 1" rc_is 1 ready
 t "and says it is the owner's to change" has "$T/ready.out" "This one is the owner's to change"
 jq '.permissions.defaultMode = "auto"' "$S" > "$T/settings.tmp" && cat "$T/settings.tmp" > "$S"
-git -C "$CLONE" checkout -q --detach v4.0.4
+git -C "$CLONE" checkout -q --detach v4.0.4c
 git -C "$CLONE" remote set-url origin "$T/nowhere.git"
 t "ready fails when the newest release cannot be fetched: exit 1" rc_is 1 ready
 t "and says so"                         has "$T/ready.out" "could not be fetched or installed"
@@ -2485,6 +2564,13 @@ git -C "$CLONE" remote set-url origin "$ORIGIN"
 release v4.0.5
 t "ready moves the install to a new release" ready
 t "and tells the caller to read its skill again" has "$T/ready.out" "RELOAD"
+land v4.0.5z; git -C "$WORK" tag --no-sign -a v4.0.5z -m v4.0.5z; git -C "$WORK" push -q origin v4.0.5z
+t "ready goes on with the installed release where the newest is refused: exit 0" ready
+t "and says which was refused"         has "$T/ready.out" "baseline: update skipped: v4.0.5z was refused: it is not signed."
+t "and that it is ready"               has "$T/ready.out" "READY"
+t "with nothing to read again"         not has "$T/ready.out" "RELOAD"
+t "and the install is where it was"    at v4.0.5
+withdraw v4.0.5z
 
 fresh; echo "this is not json" > "$STUB/codex.reply"; echo 3 > "$STUB/codex.slow"
 release v4.0.5a
@@ -2677,6 +2763,12 @@ t "a run settles only its own threads"  says "$IMPL_SKILL" 'A run settles only i
 t "the last thread lists every thread"  says "$IMPL_SKILL" 'The last thread'"'"'s report lists every thread of the run, in order, with what each did.'
 t "and without the tools the run stays in one session" says "$IMPL_SKILL" 'Without those tools, the run carries on in the same session, as above.'
 t "/release takes a run as its go-ahead" says "$SRC/skills/release/SKILL.md" 'A run the owner asked for (`/implement` step 8) is that request for the release it reaches.'
+
+# The baseline's own releases are signed, and the signature is checked before the tag is pushed.
+t "a release tag of the baseline is signed" says "$SRC/AGENTS.md" 'Every release tag is signed: an install refuses any other, and checks it against the `allowed_signers` of the release it is on.'
+t "and is checked before it is pushed, as an install checks it" says "$SRC/AGENTS.md" 'Before the tag is pushed it is checked as an install will check it, against the keys of the last release.'
+t "one that fails is not pushed"        says "$SRC/AGENTS.md" 'A tag that fails this is not pushed, and is no release yet: delete it here, put the signing right and tag again.'
+t "README.md says an install takes only signed releases" says "$SRC/README.md" 'An install moves only to a release whose tag is signed, under its own name, by a key it trusts: one in the `allowed_signers` file of the release it is on now.'
 
 # The baseline's own release puts its rules and skills through Claude Code's prompt audit.
 t "a release of the baseline audits its rules, skills and review prompt" says "$SRC/AGENTS.md" 'Before a release of the baseline is cut, `rules/`, `skills/` and `prompts/review.md`, as they stand in the commit `/release` step 5 is to tag, are put through Claude Code'"'"'s prompt audit, which looks for instructions written for older models, references to what no longer exists, and contradictions.'
