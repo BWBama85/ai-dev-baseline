@@ -376,8 +376,9 @@ this repository, and each install moves to the newest one when work next starts 
 
 ## Recording Claude's time
 
-Off unless you turn it on. Where you do, the start and the end of each of Claude's turns is written
-to a file on your machine, which a time tracker can read. The baseline sends it nowhere itself.
+Off unless you turn it on. Where you do, the start and the end of each of Claude's turns, and the
+moments it had to wait for you, are written to a file on your machine, which a time tracker can
+read. The baseline sends it nowhere itself.
 
 Turn it on once for the machine, and then name each project that is to be recorded. A project with
 no `timeClient` or no `timeProject` is not recorded, and neither is a session started outside a
@@ -409,7 +410,7 @@ Each event is one line of JSON in `~/.local/state/ai-time/events.jsonl`:
 | `v` | `1` |
 | `id` | Unique to the line |
 | `ts` | When, in milliseconds since 1970 |
-| `kind` | `turn_start`, `turn_end` (finished, failed or interrupted) or `session_end` |
+| `kind` | `turn_start`, `turn_end` (finished, failed or interrupted), `session_end`, or one of the kinds below |
 | `agent` | `claude` |
 | `session`, `turn` | Claude Code's ids for the session and the prompt, the second empty where there was none |
 | `interactive` | `false` for `claude -p`, otherwise `true`, an app built on the Agent SDK included |
@@ -421,13 +422,26 @@ none where Claude Code was closed in the middle of it. A `claude -p` that an app
 starts counts as that app's, because Claude Code reports it so. An interrupted turn is recorded
 from Claude Code 2.1.335 on.
 
-Never recorded: your prompts, Claude's replies, and the text of an error. `transcript_path` is for
-use on this machine only: it holds your user name and the project's directory, and the file it
+These show where Claude was waiting for you and not working:
+
+| `kind` | When | Also holds, where Claude Code gives it |
+|---|---|---|
+| `tool_start` | Claude calls a tool | `tool`, the call's id, and `"asks_user": true` where the tool is a question to you or a plan to approve |
+| `tool_end` | The tool finished or failed | `tool`, and `duration_ms`, how long it ran without the wait for your permission |
+| `permission_request` | Claude Code asks for your permission, or refuses a call because nobody is there to ask | |
+| `elicitation_start`, `elicitation_end` | An MCP server asks you for something, and the answer | `elicitation`, the question's id |
+
+They are written in the background, so that no tool waits for them, and two that happen close
+together can land out of order. A tool call you refuse, or cancel, has no `tool_end`.
+
+Never recorded: your prompts, Claude's replies, the text of an error, and a tool's name, input or
+output, or the name of an MCP server, its question or your answer. `transcript_path` is for use on
+this machine only: it holds your user name and the project's directory, and the file it
 points to holds the whole conversation, so a tracker that sends events anywhere leaves it out. What
 could not be recorded is noted, without any of that text, in `errors.log` beside the events.
 
 **Starting your tracker.** Where you name a command for the machine, the baseline starts it after
-an event is recorded, and knows nothing about what it does:
+a turn's start or end or a session's end is recorded, and knows nothing about what it does:
 
 ```bash
 git config --global baseline.timeSink "/path/to/tracker sync"

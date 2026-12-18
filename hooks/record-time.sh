@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Claude Code hook: append one line to ~/.local/state/ai-time/events.jsonl when a turn starts, a
-# turn ends or a session ends, so that a time tracker can tell how long Claude worked on a project.
+# turn ends or a session ends, and around each tool call, permission prompt and question of an MCP
+# server, so that a time tracker can tell how long Claude worked on a project, and how long it waited
+# for the owner.
 #
 # install.sh wires it only on a machine where the owner ran
 #   git config --global baseline.timeRecording true
@@ -9,12 +11,14 @@
 #   git config baseline.timeClient <name>
 #   git config baseline.timeProject <name>
 #   git config baseline.timeGapMinutes <n>    (optional, 10 unless set)
-# After a line is written it starts the owner's tracker, where one is set for the machine:
+# After a turn's or a session's line is written it starts the owner's tracker, where one is set for
+# the machine:
 #   git config --global baseline.timeSink <command>
 #
-# It prints nothing and exits 0 on every path, so it cannot hold up or change a turn. Of the event
-# it is handed it keeps the kind, the two ids and the transcript's path: never the prompt, the reply
-# or an error's text. A failure is one line in errors.log beside the events, in this script's words,
+# It prints nothing and exits 0 on every path, so it cannot hold up or change a turn, answer a
+# prompt or block a tool. Of the event it is handed it keeps the kind, the ids, a tool's duration and
+# the transcript's path: never the prompt, the reply, an error's text, or a tool's name, input or
+# output. A failure is one line in errors.log beside the events, in this script's words,
 # because another program's message can quote what it was given.
 
 STATE="$HOME/.local/state/ai-time"
@@ -61,17 +65,27 @@ main() {
   out=$(jq -rce --arg id "$id" --arg client "$client" --arg project "$project" \
             --arg gap "$gap" --argjson interactive "$interactive" '
     {UserPromptSubmit: "turn_start", Stop: "turn_end", StopFailure: "turn_end",
-     Interrupt: "turn_end", SessionEnd: "session_end"}[.hook_event_name] as $kind
+     Interrupt: "turn_end", SessionEnd: "session_end",
+     PreToolUse: "tool_start", PostToolUse: "tool_end", PostToolUseFailure: "tool_end",
+     PermissionRequest: "permission_request",
+     Elicitation: "elicitation_start", ElicitationResult: "elicitation_end"}[.hook_event_name] as $kind
     | if $kind == null then empty else
         $kind, {v: 1, id: $id, ts: (now * 1000 | floor), kind: $kind, agent: "claude",
          session: (.session_id // ""), turn: (.prompt_id // ""), interactive: $interactive,
          client: $client, project: $project, gap_minutes: ($gap | tonumber),
          transcript_path: (.transcript_path // "")}
+        # The name of an MCP tool can name a client, so it is read for asks_user and never written.
+        + ({tool_start: {tool: .tool_use_id,
+                         asks_user: (if .tool_name | IN("AskUserQuestion", "ExitPlanMode") then true else null end)},
+            tool_end: {tool: .tool_use_id, duration_ms},
+            elicitation_start: {elicitation: .elicitation_id},
+            elicitation_end: {elicitation: .elicitation_id}}[$kind] // {}
+           | with_entries(select(.value != null)))
       end') || { failed "an event was not recorded: its input was not one this hook knows"; return; }
   # The kind is on the first line and the event on the second.
   printf '%s\n' "${out#*$'\n'}" >> "$STATE/events.jsonl" ||
     { failed "an event was not recorded: events.jsonl could not be written"; return; }
-  start_sink "${out%%$'\n'*}"
+  case "$out" in turn_*|session_end*) start_sink "${out%%$'\n'*}" ;; esac
 }
 
 exec > /dev/null 2>&1; main; exit 0
