@@ -164,6 +164,14 @@ and the last lines of what it printed, about twenty, or what you verified by han
 saw. The reviewers are given what the check showed, not only word that it passed. It is added
 once: later rounds carry it in the task as it was, and the check is not run again for them.
 
+Time the check, and CI's run on the pull request in step 6. A run that took longer than the budget
+in `rules/baseline.md` ("CI") is filed in that project as a planned issue, sized and written as
+`/plan` steps 2 and 3 say, with the time it took and its slowest parts. A project whose own
+instructions set another budget is held to that one. It is filed once: an open issue that covers it
+is enough. One slow run can be the fault of the machine or the host: a check that ran beside other
+heavy work is no measure, and for CI look at the recent runs of the same workflow before you file
+anything. The work in hand is not held up by it: carry on, and name the issue in the report.
+
 The full check does not run between review rounds: a fix made during the review runs the tests
 of what it touched (`/peer-review` step 3). It gates the merge instead, on the commit that ships.
 Where the project's CI runs the check on the pull request, that is the run: step 6 waits for it,
@@ -219,7 +227,8 @@ Push nothing in between: `gh stack submit` pushes every layer at once, so it wai
   section `## Review notes` holds all of them. Where the layer has an issue it ends with
   `Closes #<the layer's issue>`.
 - If the project has CI, wait for its result. Red is diagnosed and fixed, and a fix goes back
-  through step 5.
+  through step 5. A run that took longer than the budget is filed as step 4 says; on GitHub
+  `gh run view <run> --json jobs` gives the times of its jobs and steps.
 - The pull request may have a reviewer of its own: `PR review: codex` in the block. It reviews
   on the host, and it decides too. Run exactly this call for every pull request, as a background
   task, and act when it finishes. It waits for the verdict, and passes at once where the project
