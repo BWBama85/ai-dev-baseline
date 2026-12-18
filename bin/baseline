@@ -1378,6 +1378,8 @@ cmd_review() {
     project_block "$snap" || echo "(This project has no baseline block.)"
     printf '\n'
     cat "$ROOT/rules/lessons.md"
+    printf '\n## The standards for a project'"'"'s check and its CI\n\nJudge a change to either by these.\n\n'
+    sed -n '/^## CI$/,/^## /{ /^## /!p; }' "$ROOT/rules/baseline.md"
     [ ! -s "$A.notes" ] || jq -r '.notes | if length == 0 then empty else
         "\n## Notes already on record for this branch\n\nThe author answers each of these before the change ships. Do not raise them again.\n",
         (.[] | "- \(.id)  `\(.file):\(.line)`  \(.problem)") end' "$A.notes"

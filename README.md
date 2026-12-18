@@ -546,6 +546,10 @@ anything outdated, deprecated or superseded.
   lint. No check runs at the end of every turn.
 - The baseline adds no CI to your projects. Whatever CI a project has, Claude waits for it and
   diagnoses a failure.
+- A project's check and its CI are held to one short set of standards, the "CI" section of
+  `rules/baseline.md`: ten minutes at most for each, no repeated work, and no check dropped to get
+  there. A project's own instructions can set another limit, or settle a point another way with
+  the reason. Every review prompt includes the standards.
 - Review is done by other models, not by more test machinery. They are asked for concrete defects
   only: no style notes and no wording debates.
 

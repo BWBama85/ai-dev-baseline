@@ -101,10 +101,29 @@ The owner starts the work and expects it finished. Do not stop to ask what you c
 
 ## CI
 
-Where a project has CI, it runs every check it should and nothing nobody reads: every tree that
-lands on the default branch has passed the project's full CI, a newer push to a pull request
-stops the run on its older head, and no tree is run in full twice. `/adopt` sets a project's CI
-up for this where it can, and says where it cannot.
+These standards hold for every project's check and for its CI, in any language and on any host.
+A project's own instructions can set another limit, or settle a point another way with the
+reason. A project without CI gets none added: the standards apply to its check.
+
+- **Budget.** The project's check, run locally, and CI on a pull request, from its start to its
+  verdict, each take ten minutes at most.
+- **What lands is checked.** Every tree that lands on the default branch has passed the project's
+  full CI, a newer push to a pull request stops the run on its older head, and no tree is run in
+  full twice.
+- **Slow proofs run when they can change.** A mutation run, a stress run, a browser or platform
+  matrix or the like runs on a pull request that changes what it reads. Where its inputs have not
+  changed, its last pass stands.
+- **Nothing nobody reads.** A job, a matrix entry or a schedule is there because someone acts on
+  its result. A schedule that keeps failing is fixed or removed.
+- **No waste in a run.** Every job has a time limit where the host has one, and dependencies come
+  from a cache keyed on the lockfile where installing them takes real time.
+- **The required result always reports.** What to leave out is decided inside the run, never by a
+  filter that stops the run from starting.
+- **No check is dropped to be fast.** The budget is met by removing repeated work, running parts
+  in parallel and moving slow proofs, and whatever leaves the pull request's run is named with
+  where it runs instead.
+
+`/adopt` sets a project's CI up for this where it can, and says where it cannot.
 
 ## Live systems
 
