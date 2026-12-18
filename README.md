@@ -91,7 +91,7 @@ removes them.
 | `/adopt` | `~/.claude/skills/adopt` | Sets a project up |
 | `/release` | `~/.claude/skills/release` | Cuts a release of a project that has them |
 | `/next` | `~/.claude/skills/next` | Says what to do next: the issue to build, a release, or nothing |
-| `baseline` | `~/.claude/baseline/bin/baseline` | `ready`, `review`, `approved`, `pr`, `usage`, `answer`, `next`, `update`, `doctor`, `version` |
+| `baseline` | `~/.claude/baseline/bin/baseline` | `ready`, `review`, `research`, `approved`, `pr`, `usage`, `answer`, `next`, `update`, `doctor`, `version` |
 | Settings | `~/.claude/settings.json` | One update hook, and the entries that let `baseline` run with no prompt |
 
 The files are symlinks into one clone of this repository. Nothing is installed for Codex or
@@ -109,7 +109,7 @@ The installer removes only the links it makes, each known by its name and exact 
 baseline v3 made. Any other link is yours, wherever it points, and is left alone.
 
 **No prompts.** The reviewers' CLIs cannot start inside Claude Code's Bash sandbox. The installer
-therefore adds `baseline ready|review|approved|pr|answer|next|usage|doctor` to
+therefore adds `baseline ready|review|research|approved|pr|answer|next|usage|doctor` to
 `sandbox.excludedCommands` and to `permissions.allow`, so those commands run outside the sandbox
 without asking, in default and in auto mode. Nothing else is opened up.
 
