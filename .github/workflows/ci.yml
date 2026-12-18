@@ -18,6 +18,7 @@ jobs:
     # head of the pull request that merged it? Only a proven yes skips the suites.
     if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       actions: read
       contents: read

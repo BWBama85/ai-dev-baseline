@@ -10,7 +10,9 @@ Adoption is one block in the project's `AGENTS.md`. Claude, Codex and Gemini all
 so the check and the lessons are shared by every agent. The rules, the skills and
 the reviewers themselves are installed once per machine and update themselves, so a project
 carries nothing else but the `linguist-generated` marks that keep its generated files out of a
-review's patch, and what its CI workflows need to meet the CI requirement (step 3). Do this without asking; it lands as a pull request like any change.
+review's patch, and what its CI workflows need to meet the CI standards (step 3). Each of those
+standards that it misses and that adoption does not fix becomes an issue in its tracker (step 5).
+Do this without asking; it lands as a pull request like any change.
 
 ## 1. Look (read-only)
 
@@ -66,7 +68,7 @@ part of adoption.
 - Merge: auto
 - PR review: codex
 - Release: none
-- Setup: 2
+- Setup: 3
 
 ### Lessons
 
@@ -125,9 +127,9 @@ part of adoption.
 
 ### CI
 
-The rules ask this of a project with CI ("CI" in `rules/baseline.md`): every tree that lands on
-the default branch has passed the full CI, a newer push to a pull request stops the run on its
-older head, and no tree is run in full twice. Do not add CI to a project that has none.
+The rules hold a project's check and its CI to one set of standards ("CI" in
+`rules/baseline.md`). This part makes the changes that a workflow's file alone shows to be safe,
+and step 5 holds the project to every standard. Do not add CI to a project that has none.
 
 Where the CI is GitHub Actions, look at each workflow under `.github/workflows/` that runs on
 `pull_request`. `/adopt` changes one only where the file has this shape, leaving out what this
@@ -152,6 +154,11 @@ pull request, and a pull request's passed run covers all of it. Make these chang
 adoption and on every refresh, in the adoption's pull request. On a refresh, what an earlier
 `/adopt` added is brought in line with this page.
 
+- Every job has a time limit. `tested` below has its own. Give every other job that has none a
+  `timeout-minutes` of twice the longest of its recent runs that passed, and never less than 10,
+  or 60 where the host shows no such run. A limit a job already has stays. A job that calls
+  another workflow (`uses:`) cannot hold one: where a job of the workflow it calls has none, that
+  is a gap for step 5.
 - Its top-level `concurrency` is exactly this, in place of any it had. A newer push to a pull
   request stops the run on its older head, and a run of any other event, a push to the default
   branch among them, has a group of its own, so nothing stops it. For a pull request,
@@ -176,6 +183,7 @@ adoption and on every refresh, in the adoption's pull request. On a refresh, wha
       # head of the pull request that merged it? Only a proven yes skips the suites.
       if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
       runs-on: ubuntu-latest
+      timeout-minutes: 5
       permissions:
         actions: read
         contents: read
@@ -226,9 +234,9 @@ adoption and on every refresh, in the adoption's pull request. On a refresh, wha
   (its title, body, branch name or commit messages) is read. Pull requests run as before, each in
   full.
 
-Any other workflow stays exactly as it is: say in the report that it does not meet the
-requirement, and which part of the shape it lacks. So does CI that runs somewhere other than
-GitHub Actions.
+Any other workflow stays exactly as it is, whatever it misses: say in the report which part of
+the shape it lacks. So does CI that runs somewhere other than GitHub Actions. What either misses
+is filed in step 5.
 
 ## 4. v3 leftovers
 
@@ -250,8 +258,10 @@ this adoption once they have.
 
 ## 5. Verify and land
 
-- Run the check once. If it fails before you changed any code, report that; it is not yours to
-  fix here.
+- Run the check once, and time it. If it fails before you changed any code, report that; it is
+  not yours to fix here.
+- Hold the project to the CI standards, as "The CI standards" below says. Do it before the change
+  lands, so that it is done where the change then waits for the owner to merge it.
 - Commit on a branch and take it through `/peer-review`, which starts with `baseline ready`.
   Where `ready` says the block has no line for `Issues`, that is step 6's to write, after this
   change has landed: go on with the review.
@@ -262,6 +272,27 @@ this adoption once they have.
   remote: fast-forward the default branch to the reviewed adoption commit, unless the default
   branch is checked out with work in progress, in which case leave it and say which branch holds
   the adoption.
+
+### The CI standards
+
+On an adoption and on every refresh, one that changes nothing else included, compare the project
+with each standard in `rules/baseline.md` ("CI"). That holds for CI on any host, and for a project
+without CI, where the standards apply to its check.
+
+1. **Measure before you judge.** The check's time is that of the run above, where it passed. Note
+   it where other work slowed the machine meanwhile. Where the host keeps them, look at the recent
+   CI runs on pull requests as well: what passed runs usually take is held to the budget, not one
+   slow run. On GitHub `gh run list --event pull_request` lists them with the time each took, and
+   `gh run list --event schedule` shows how the scheduled ones end.
+2. **Compare** the project with each standard in turn, as it stands with step 3's changes made.
+3. **File what is left.** Each standard that the project misses, and that `/adopt` does not fix
+   itself, is filed in that project as an issue of its own, sized and written as `/plan` steps 2
+   and 3 say and carrying its mark. The issue names the standard, what was measured, and what must
+   still be checked afterwards. Where a workflow does on purpose what a standard rules out, and
+   its file gives the reason (runs that queue instead of stopping the older one), the issue quotes
+   that reason, so that whoever builds it answers it. It says nothing about any other project. A
+   gap that an open issue covers is not filed again, and neither is one that the project's own
+   instructions settle with a reason. Without a tracker, the report lists the gaps.
 
 ## 6. Plan the existing issues
 
@@ -278,4 +309,6 @@ to plan.
 ## 7. Report
 
 What was added, what was removed, anything left for a person, and `/plan`'s report: every issue
-and its outcome.
+and its outcome. The check's time and the time of CI on a pull request, each against the budget,
+and each CI standard the project misses, with the issue that covers it or the reason that settles
+it.

@@ -2454,7 +2454,24 @@ t "it runs on the default branch too, and every job is gated on tested" says "$A
 t "tested runs only on a push to the default branch" says "$ADOPT_SKILL" "if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch"
 t "and its lookup runs in bash in the workspace, whatever the workflow's defaults" sh -c 'grep -qxF "          shell: bash" "$1" && grep -qxF "          working-directory: \${{ github.workspace }}" "$1"' _ "$ADOPT_SKILL"
 t "and hands its answer on as the output the condition reads" says "$ADOPT_SKILL" "skip: \${{ steps.find.outputs.skip }}"
-t "any other workflow is left exactly as it is, and reported" says "$ADOPT_SKILL" "Any other workflow stays exactly as it is: say in the report that it does not meet the requirement, and which part of the shape it lacks. So does CI that runs somewhere other than GitHub Actions."
+t "any other workflow is left exactly as it is, and reported" says "$ADOPT_SKILL" 'Any other workflow stays exactly as it is, whatever it misses: say in the report which part of the shape it lacks. So does CI that runs somewhere other than GitHub Actions.'
+t "and what it misses is filed" says "$ADOPT_SKILL" 'What either misses is filed in step 5.'
+t "every job of a workflow it changes has a time limit" says "$ADOPT_SKILL" '- Every job has a time limit. `tested` below has its own. Give every other job that has none a `timeout-minutes` of twice the longest of its recent runs that passed, and never less than 10, or 60 where the host shows no such run. A limit a job already has stays.'
+t "but for one that calls another workflow, which cannot hold one" says "$ADOPT_SKILL" 'A job that calls another workflow (`uses:`) cannot hold one: where a job of the workflow it calls has none, that is a gap for step 5.'
+t "/adopt times the check" says "$ADOPT_SKILL" '- Run the check once, and time it.'
+t "holds the project to the standards before the change lands" says "$ADOPT_SKILL" '- Hold the project to the CI standards, as "The CI standards" below says. Do it before the change lands, so that it is done where the change then waits for the owner to merge it.'
+t "on an adoption and every refresh, against each standard" says "$ADOPT_SKILL" 'On an adoption and on every refresh, one that changes nothing else included, compare the project with each standard in `rules/baseline.md` ("CI").'
+t "on any host, and without CI" says "$ADOPT_SKILL" 'That holds for CI on any host, and for a project without CI, where the standards apply to its check.'
+t "measuring before it judges" says "$ADOPT_SKILL" '**Measure before you judge.** The check'"'"'s time is that of the run above, where it passed. Note it where other work slowed the machine meanwhile. Where the host keeps them, look at the recent CI runs on pull requests as well: what passed runs usually take is held to the budget, not one slow run.'
+t "each gap it does not fix is a planned issue there" says "$ADOPT_SKILL" 'Each standard that the project misses, and that `/adopt` does not fix itself, is filed in that project as an issue of its own, sized and written as `/plan` steps 2 and 3 say and carrying its mark.'
+t "which names the standard, the measurement and what must still be checked" says "$ADOPT_SKILL" 'The issue names the standard, what was measured, and what must still be checked afterwards.'
+t "quotes a workflow's own reason" says "$ADOPT_SKILL" 'Where a workflow does on purpose what a standard rules out, and its file gives the reason (runs that queue instead of stopping the older one), the issue quotes that reason, so that whoever builds it answers it.'
+t "and names no other project" says "$ADOPT_SKILL" 'It says nothing about any other project.'
+t "a gap is not filed twice, nor one the project has settled" says "$ADOPT_SKILL" 'A gap that an open issue covers is not filed again, and neither is one that the project'"'"'s own instructions settle with a reason.'
+t "and without a tracker the report lists them" says "$ADOPT_SKILL" 'Without a tracker, the report lists the gaps.'
+t "the report shows both times against the budget, and each gap" says "$ADOPT_SKILL" 'The check'"'"'s time and the time of CI on a pull request, each against the budget, and each CI standard the project misses, with the issue that covers it or the reason that settles it.'
+t "the README says what /adopt files" says "$SRC/README.md" 'Each one that the project misses, and that `/adopt` does not fix itself, is filed in the project'"'"'s tracker as a planned issue, with what was measured and what must still be checked afterwards.'
+t "and what it does not" says "$SRC/README.md" 'A gap is not filed where an open issue covers it, or where the project'"'"'s own instructions settle it with a reason. With no tracker, the report lists the gaps.'
 # The tested job's script, run as /adopt writes it, against GitHub's answers from files in $STUB.
 awk '/^          run: \|$/ { on = 1; next } on && /^  ```$/ { exit } on { sub(/^            /, ""); print }' "$ADOPT_SKILL" > "$T/tested.sh"
 mkdir -p "$T/bin-ci"
@@ -2520,6 +2537,7 @@ t "this repository's CI has the tested job exactly as /adopt writes it" sh -c 't
 awk '/^  concurrency:$/ { on = 1 } on && /^  ```$/ { exit } on { sub(/^  /, ""); print }' "$ADOPT_SKILL" > "$T/conc.skill"
 awk '/^concurrency:$/ { on = 1 } on && /^$/ { exit } on { print }' "$CI_YML" > "$T/conc.ci"
 t "and its concurrency"                 sh -c 'test -s "$1" && cmp -s "$1" "$2"' _ "$T/conc.skill" "$T/conc.ci"
+t "every job of it has a time limit"    test "$(sed '1,/^jobs:/d' "$CI_YML" | grep -cE '^  [A-Za-z_][A-Za-z0-9_-]*:')" = "$(grep -c '^    timeout-minutes: [0-9]' "$CI_YML")"
 t "with its one suite gated on it"      sh -c 'grep -qxF "    needs: tested" "$1" && grep -qxF "    if: \${{ !cancelled() && needs.tested.outputs.skip != '"'"'true'"'"' }}" "$1"' _ "$CI_YML"
 awk '/^on:$/ { on = 1; next } on && /^$/ { exit } on { print }' "$CI_YML" > "$T/on.ci"
 t "and it runs on a push to main as well as on pull requests" test "$(cat "$T/on.ci")" = "$(printf '  pull_request:\n  push:\n    branches: [main]')"
