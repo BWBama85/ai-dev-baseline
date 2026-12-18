@@ -2765,6 +2765,8 @@ t "and the questions do not give its choice away" says "$RES_SKILL" 'Nothing in 
 t "nor does it change after a reviewer's answer" says "$RES_SKILL" 'Do not change your answers because of what a reviewer answered, and do not ask again to turn a split into an agreement.'
 t "the command is given as it is run"    says "$RES_SKILL" '```bash ~/.claude/baseline/bin/baseline research --questions /full/path/to/questions --answers /full/path/to/answers'
 t "and its output says what follows a failure" says "$RES_SKILL" "After a failure, do what the command's own output says."
+t "the reviewers the request named are asked" says "$RES_SKILL" 'Where the request named reviewers, the call in step 3 names them too.'
+t "the findings are kept on the issue alone" says "$RES_SKILL" "The findings go in the issue's \`## Research\` section, as \`/plan\` step 3 says, and nowhere else."
 t "where every agent chose the same way" says "$RES_SKILL" '**Every agent chose the same way:** that way goes to `/plan` as what was found.'
 t "and where they differ, or cannot tell" says "$RES_SKILL" "**They differ, or cannot tell:** the work is planned on your choice. It is written under \`Assumptions\` with each other agent's choice and reason, for the reviewers of the change to judge."
 t "evidence against the request is said, and it is planned" says "$RES_SKILL" '**The evidence says the request should not be built at all:** the report and the issue say so, with the findings, and the request is planned all the same.'
@@ -2772,12 +2774,58 @@ t "what the report holds"                says "$RES_SKILL" "What was found, each
 t "/plan follows research first where asked" says "$SRC/skills/plan/SKILL.md" 'Asked to research a request as well, follow `/research` first (read `~/.claude/skills/research/SKILL.md` if it is not loaded) and plan from what that found.'
 t "and the issue says what was found"    says "$SRC/skills/plan/SKILL.md" 'An issue planned from research carries a section `## Research` after `Scope`: the findings the plan rests on, each with its source, and the way chosen with who chose it. It is on the parent where there are layers. `Goal` and `Done means` stay outcomes.'
 t "the README counts seven skills"       says "$SRC/README.md" 'one page of rules, seven skills, one script'
-t "lists /research"                      has "$SRC/README.md" '| `/research` | `~/.claude/skills/research` | Finds the best-supported way to build a request, and hands it to `/plan` |'
+t "lists /research"                      has "$SRC/README.md" '| `/research` | `~/.claude/skills/research` | Finds the best-supported way to build a request, and judges existing issues against the project'"'"'s goal |'
 t "and says when to use it"              says "$SRC/README.md" 'Use `/research <what is wanted>`, or ask `/plan` to research as well, when they are not: when the answer depends on what the official documentation says today, or on what others have measured.'
 t "that it looks outside only for what the project cannot answer" says "$SRC/README.md" 'Claude reads the project first and looks outside it only for what the project cannot answer.'
 t "what happens where the agents differ" says "$SRC/README.md" "Where they differ, or cannot tell, the work is planned on Claude's choice, and the issue says what each of the others chose and why."
 t "and that it answers how, not whether" says "$SRC/README.md" 'Research answers how to build what you asked for, not whether to: where the evidence says a request should not be built, the report and the issue say so, and it is planned all the same. Only your request starts it.'
 t "AGENTS.md names it in its layout"     has "$SRC/AGENTS.md" '| `skills/<name>/SKILL.md` | `/plan`, `/research`, `/implement`,'
+
+# /research on existing issues: it labels each, and closes those every agent set aside.
+t "which issues it goes through"         says "$RES_SKILL" "\`/research all issues\` goes through every open issue that carries none of research's labels. \`/research <numbers>\` goes through those issues, labelled or not."
+t "and what it asks of each"             says "$RES_SKILL" "Each is judged against the project's goal: is it worth building, for whom, and how soon? Steps 1 to 3 hold here too, except that the question is the one below."
+t "only the owner's own request starts either form" says "$RES_SKILL" "Only the owner's own request starts either form. With no tracker, say that there are no issues to judge."
+t "what is left alone"                   says "$RES_SKILL" 'Pull requests, closed issues and issues of another repository are left alone.'
+t "a parent is judged once"              says "$RES_SKILL" 'A parent and its layers are judged once, on the parent.'
+t "work already done is not judged"      says "$RES_SKILL" 'An issue whose work is already on the default branch is not judged: the report names it with the commit, and `/plan` closes such an issue (its step 5).'
+t "nor what is not work to build"        says "$RES_SKILL" 'One that is not work to build (a question, an idea the owner is keeping) is not judged, and the report lists it.'
+t "nor an issue the owner reopened"      says "$RES_SKILL" 'An open issue that carries `research: set aside` is one that research closed and the owner reopened. It is not judged again, named or not, until the owner takes the label off, and the report lists it.'
+t "one with a branch is, and the report names it" says "$RES_SKILL" 'An issue with a branch or an open pull request is judged like any other, and the report names the branch.'
+t "the goal is the block's, or is written" says "$RES_SKILL" "It is the \`Goal\` line of the project's block. Where the block has none, write one: from the request's own words where they say what the project is for, and otherwise from what the project says about itself."
+t "and lands before anything is judged"  says "$RES_SKILL" 'Land that line as a change of its own, the way `/adopt` step 5 lands a refresh, and judge nothing before it has landed. With `Merge: manual`, stop with that pull request ready, and say that `/research`, run again once it has merged, carries on.'
+t "who gains, and what each gain rests on, before anyone is asked" says "$RES_SKILL" 'Read each issue with the code it would change. Before any agent is asked, write down: - who gains by it: the people the project is for, whoever runs it, money earned or saved. For each gain say what it rests on: a finding, or `reasoning from the goal, with no finding`, in those words; - what it would add to keep working; - what speaks against building it.'
+t "what the agents are given"            says "$RES_SKILL" "That goes to the agents with the issue's text, as what the question is about. The question gives the goal's words, and its three answers with what each means:"
+t "build now means"                      says "$RES_SKILL" '- `build now`: it serves the goal, and something that can be named is lost while it waits.'
+t "build later means"                    says "$RES_SKILL" '- `build later`: it serves the goal, and nothing that can be named is lost by waiting.'
+t "set aside means"                      says "$RES_SKILL" '- `set aside`: it does not serve the goal, or it costs more to keep working than it gives.'
+t "ten issues to a call at most"         says "$RES_SKILL" 'The issues go to `baseline research` ten to a call at most, each with its findings and your own answer, run as step 3 says. Here a `cannot tell` of yours is your choice, and names no other.'
+t "one label and one comment"            says "$RES_SKILL" '**What it leaves on the issue.** Exactly one label, in place of an earlier one, and one comment. They go on as each call returns, so that a run that stops has lost nothing, except on an issue that every agent set aside, which waits for the close below:'
+t "research: now"                        has "$RES_SKILL" '| `research: now` | every agent chose `build now` |'
+t "research: later"                      has "$RES_SKILL" '| `research: later` | every agent chose `build later`, or all chose to build and they differ on when |'
+t "research: set aside"                  has "$RES_SKILL" '| `research: set aside` | every agent chose `set aside`, and research has closed the issue |'
+t "research: undecided"                  has "$RES_SKILL" "| \`research: undecided\` | anything else: the agents differ, none can tell, or every agent set it aside and it is not research's to close |"
+t "a label the tracker lacks"            says "$RES_SKILL" 'Create a label the tracker lacks first (`gh label create "research: now"`).'
+t "what the comment holds"               says "$RES_SKILL" "The comment is twenty lines at most. Its first line is \`Research <date>: <label>\`. Then: each agent's choice; the goal's words; who gains and what each gain rests on; what it would add to keep working; what speaks against it; the sources. A finding a reviewer rejected is left out, or shown with the objection. On a host without labels the first line is the mark."
+t "what it does to release goals"        says "$RES_SKILL" 'Where the project has release goals, an issue labelled `research: now` goes in the current one with its layers (the one `/plan` gives work for the next release), and one labelled `research: later` is taken out of the current one with its layers. One in a later goal stays there.'
+t "it closes what every agent set aside" says "$RES_SKILL" 'An issue that every agent set aside is closed as not planned.'
+t "but not work that is started, or that open work waits on" says "$RES_SKILL" 'Research does not close work that is started (the issue or a layer of it has a branch, an open pull request, or a layer that has merged), or an issue that another issue, still open when the run ends, is blocked by, through a layer of it as well (`gh api --paginate "repos/{owner}/{repo}/issues/<n>/dependencies/blocking" --jq '"'"'.[] | select(.state == "open") | .number'"'"'`).'
+t "closing comes last"                   says "$RES_SKILL" 'Closing comes last, once this run has no issue left to judge or has been stopped by the cap or a quota:'
+t "and one held open holds open what it is blocked by" says "$RES_SKILL" 'One held open holds open in turn what it is blocked by.'
+t "which is undecided, and says why"     says "$RES_SKILL" 'Each is labelled `research: undecided`, and its comment says what every agent chose and what keeps it open.'
+t "the comment goes on first, and says how to overrule" says "$RES_SKILL" "For each of the others, put its comment on it. The comment's last line says how to overrule the close: reopen the issue, and each layer closed with it, by number."
+t "then it is closed, with its layers"   says "$RES_SKILL" "Close it: \`gh issue close <n> --reason \"not planned\"\`. A parent is closed with its open layers in this repository. Each layer gets one line that names the parent's comment, and no label."
+t "and labelled only then"               says "$RES_SKILL" 'Put `research: set aside` on it only once it is closed.'
+t "nothing else on it changes"           says "$RES_SKILL" "Nothing else on a closed issue changes: its title and text, its other labels, \`/plan\`'s mark and its release goal stay."
+t "and it closes and edits nothing else" says "$RES_SKILL" "Research closes no other issue. It never edits an issue's title or text, removes \`/plan\`'s mark, or touches a pull request or a branch."
+t "the commands are GitHub's"            says "$RES_SKILL" "The commands here are GitHub's; on another host use its own."
+t "a run the cap or a quota stops is taken up" says "$RES_SKILL" "A run that the day's cap or a used-up quota stops says how far it got. Run again, \`/research all issues\` takes up at the first issue with none of research's labels."
+t "the report puts the undecided first, after the goal" says "$RES_SKILL" "1. the goal, and where its words came from; 2. the undecided issues, each with every agent's choice and reason, and what would settle it or what keeps it open; 3. the issues closed, each with its reason and the command that reopens it (\`gh issue reopen <n>\`, and one for each layer closed with it); 4. those to build now;"
+t "then the rest"                        says "$RES_SKILL" '4. those to build now; 5. those to build later; 6. the issues not judged and why, those the owner reopened among them; 7. what the reviewers used, over every call; 8. what `/next` recommends now.'
+t "the README has the four labels"       test "$(grep -cE '^\| `research: (now|later|set aside|undecided)` \|' "$SRC/README.md")" = 4
+t "what now does to release goals"       has "$SRC/README.md" '| `research: now` | Every agent would build it now. Where the project has release goals, it goes in the current one, unless it is in a later one already. |'
+t "what later does to /next"             has "$SRC/README.md" '| `research: later` | Every agent would build it, and not all of them now. It is taken out of the current release goal. While work on it has not started, `/next` offers it after the rest of its release goal, or of the issues in none, and no later than an issue it blocks. |'
+t "that research closes what every agent set aside" says "$SRC/README.md" 'Research closes an issue that every agent set aside, as not planned, unless work on it has started or an open issue waits on it.'
+t "and that reopening overrules it"      says "$SRC/README.md" 'Reopening the issue overrules the close: nothing else on it was changed, and research leaves it alone until you take the label off.'
 
 # --- who reviews: the project's setting, or the command ----------------------------------------
 
