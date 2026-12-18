@@ -3,6 +3,46 @@
 Installs follow the newest `v*` tag, so each entry here reaches every project the next time work
 starts there.
 
+## 4.13.0
+
+An update is taken only where its release is signed by a key your install trusts, a run waits for the
+daily cap on review tokens and goes on, and Claude's working time can be recorded for a time tracker.
+
+### Added
+
+- **Claude's time, recorded where you turn it on.** With
+  `git config --global baseline.timeRecording true` and `~/.claude/baseline/install.sh` run once, and
+  a client and a project named in a project's own git config, the start and end of each of Claude's
+  turns and the end of each session there are written to `~/.local/state/ai-time/events.jsonl`. So
+  are each tool call, each permission prompt and each question of an MCP server, so that a tracker
+  can tell Claude working from Claude waiting for you. No prompt, reply, error text, or tool's name,
+  input or output is written. A project without those names is
+  not recorded, and a machine where recording is not turned on gets no hook.
+- **Your tracker, started for you.** A command named with `git config --global baseline.timeSink` is
+  started in the background after a turn's start or end, where it has not been started in the last 15
+  minutes, and at the end of every session. Only the machine's setting counts, never a project's.
+  The baseline itself sends the events nowhere. The README's "Recording Claude's time" has the
+  settings and the shape of an event.
+
+### Changed
+
+- **An update is taken only from a signed release.** `baseline update` installs a release only where
+  its tag is signed, under its own name and with an SSH signature, by a key in the `allowed_signers`
+  file of the release the install is on. Anything else is refused: nothing of it runs, the install
+  stays where it is and work goes on, and the session's start and `baseline ready` say which tag and
+  why. A release that is taken is named with the fingerprint of the key that signed it. No setting
+  turns the check off. The README's "Signed releases" says what to do when a release is refused, and
+  how a key is replaced. An install on 4.12.0 or earlier takes this release as it took the ones
+  before; every later one is checked.
+- **`git` 2.34 or later and OpenSSH's `ssh-keygen` 8.2 or later are needed to update.** With an older
+  one, every release after this one is refused.
+- **A run that reaches the daily cap on review tokens waits for it to lift.** `/implement` with
+  `--continue <n>` or `milestone <name>` used to end there. It now commits what it has, tells you until
+  when it waits and how to raise the cap, and goes on by itself after midnight, as long as its session
+  stays open. If the session ends first, the same request, run again, takes the work up where it stands.
+  Other runs leave that work alone meanwhile. Outside such a run, reaching the cap still goes to you.
+  Claude never raises it, and a reviewer's own used-up quota still stops a run.
+
 ## 4.12.0
 
 Research, when you ask for it: how a request is best built, or whether the issues a project already
