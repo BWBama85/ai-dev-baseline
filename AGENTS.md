@@ -38,7 +38,7 @@ machine and every project uses. README.md says what it does for a user.
 | `reviewers/<name>` | One adapter per reviewer: `codex`, which reviews unless others are named, and `gemini` and `pi`, which review where they are named |
 | `bin/baseline` | `ready`, `review`, `research`, `approved`, `pr`, `usage`, `answer`, `next`, `update`, `doctor`, `version` |
 | `hooks/session-start.sh` | Calls `baseline update`, throttled |
-| `hooks/record-time.sh` | Appends one line when a turn starts or ends, where the owner turned recording on |
+| `hooks/record-time.sh` | Appends one line when a turn starts or ends, where the owner turned recording on, and starts the owner's tracker |
 | `bin/watch-releases`, `.github/workflows/watch.yml` | Once a day, lists new releases of the four CLIs in one issue |
 | `install.sh`, `uninstall.sh` | Links into `~/.claude`, and into Pi's agent directory where Pi is installed, settings entries, and their removal |
 | `test.sh` | Every test |

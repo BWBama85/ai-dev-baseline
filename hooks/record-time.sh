@@ -9,6 +9,8 @@
 #   git config baseline.timeClient <name>
 #   git config baseline.timeProject <name>
 #   git config baseline.timeGapMinutes <n>    (optional, 10 unless set)
+# After a line is written it starts the owner's tracker, where one is set for the machine:
+#   git config --global baseline.timeSink <command>
 #
 # It prints nothing and exits 0 on every path, so it cannot hold up or change a turn. Of the event
 # it is handed it keeps the kind, the two ids and the transcript's path: never the prompt, the reply
@@ -19,10 +21,26 @@ STATE="$HOME/.local/state/ai-time"
 
 failed() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" >> "$STATE/errors.log"; }
 
+# Start the owner's command in the background, at most once in 15 minutes unless a session ended.
+# Claude Code waits for a hook's output to close, so it is closed below with exec: redirecting
+# main alone would leave a copy of it open in the background. The command runs from the home
+# directory: from a project's, a relative path would name one of its files.
+start_sink() { # start_sink <kind>
+  local sink now last
+  sink=$(git config --global --get baseline.timeSink) && [ -n "$sink" ] || return 0
+  now=$(date +%s)
+  last=$(cat "$STATE/sink-started")
+  case "$last" in ''|*[!0-9]*) last=0 ;; esac
+  [ "$1" = session_end ] || [ $((now - last)) -ge 900 ] || return 0
+  echo "$now" > "$STATE/sink-started"
+  ( cd "$HOME" && sh -c "$sink" < /dev/null > /dev/null 2>> "$STATE/errors.log" ||
+      failed "the baseline.timeSink command failed (exit $?)" ) &
+}
+
 main() {
   # The directory the session started in, so that both ends of a turn name the same project when
   # Claude changes directory between them.
-  local dir=${CLAUDE_PROJECT_DIR:-$PWD} client project gap id line interactive=true
+  local dir=${CLAUDE_PROJECT_DIR:-$PWD} client project gap id out interactive=true
   if [ "$(git config --global --type=bool --get baseline.timeRecording)" != true ] ||
      ! client=$(git -C "$dir" config --local --get baseline.timeClient) || [ -z "$client" ] ||
      ! project=$(git -C "$dir" config --local --get baseline.timeProject) || [ -z "$project" ]; then
@@ -39,17 +57,20 @@ main() {
   # cli, and an app built on the Agent SDK has a name of its own.
   [ "${CLAUDE_CODE_ENTRYPOINT:-}" != sdk-cli ] || interactive=false
   id=$(uuidgen || cat /proc/sys/kernel/random/uuid)
-  line=$(jq -ce --arg id "$id" --arg client "$client" --arg project "$project" \
+  out=$(jq -rce --arg id "$id" --arg client "$client" --arg project "$project" \
             --arg gap "$gap" --argjson interactive "$interactive" '
     {UserPromptSubmit: "turn_start", Stop: "turn_end", StopFailure: "turn_end",
      Interrupt: "turn_end", SessionEnd: "session_end"}[.hook_event_name] as $kind
     | if $kind == null then empty else
-        {v: 1, id: $id, ts: (now * 1000 | floor), kind: $kind, agent: "claude",
+        $kind, {v: 1, id: $id, ts: (now * 1000 | floor), kind: $kind, agent: "claude",
          session: (.session_id // ""), turn: (.prompt_id // ""), interactive: $interactive,
          client: $client, project: $project, gap_minutes: ($gap | tonumber),
          transcript_path: (.transcript_path // "")}
       end') || { failed "an event was not recorded: its input was not one this hook knows"; return; }
-  printf '%s\n' "$line" >> "$STATE/events.jsonl" || failed "an event was not recorded: events.jsonl could not be written"
+  # The kind is on the first line and the event on the second.
+  printf '%s\n' "${out#*$'\n'}" >> "$STATE/events.jsonl" ||
+    { failed "an event was not recorded: events.jsonl could not be written"; return; }
+  start_sink "${out%%$'\n'*}"
 }
 
-main > /dev/null 2>&1; exit 0
+exec > /dev/null 2>&1; main; exit 0
