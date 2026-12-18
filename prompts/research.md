@@ -24,6 +24,14 @@ its kind: `project`, `official`, `measured` or `opinion`, the first four kinds a
 counts only as far as the words quoted carry the claim. Reject a finding whose words do not
 carry its claim, and choose without it.
 
+Each finding also has a `standing`, which says whether a program looked for the quoted words before
+you were asked:
+
+- `found`: they are in the source's text, word for word. `around` holds them with the lines around
+  them. Read those lines: words that are there can still not carry the claim.
+- `unconfirmed`: there was no text to look in, so nothing shows that the words are in the source.
+  A finding marked unconfirmed counts as opinion at most, whatever its kind.
+
 Choose `cannot tell` where the findings do not settle the question, and where they are all on one
 side. A question heard from one side only is not settled.
 
