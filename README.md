@@ -312,8 +312,8 @@ and the sources, and one label:
 
 | Label | Meaning |
 |---|---|
-| `research: now` | Every agent would build it now. It goes in the current release goal, where the project has release goals. |
-| `research: later` | Every agent would build it, and not all of them now. `/next` offers it after the rest of its release goal. |
+| `research: now` | Every agent would build it now. Where the project has release goals, it goes in the current one, unless it is in a later one already. |
+| `research: later` | Every agent would build it, and not all of them now. It is taken out of the current release goal. While work on it has not started, `/next` offers it after the rest of its release goal, or of the issues in none, and no later than an issue it blocks. |
 | `research: set aside` | Every agent set it aside, and research closed it. |
 | `research: undecided` | The agents differ or cannot tell, or the issue is not research's to close. It is yours to decide, and the report puts it first. |
 
