@@ -48,6 +48,10 @@ There are five kinds of source, in this order of weight:
   lessons, its tracker. Look outside the project only for what the project cannot answer.
 - A search carries the question only: no code, no name of a person or of the project, and nothing
   from a file that is not public.
+- Keep each source's text as fetched, with a tool that returns the page's own text: one file for
+  each source, in one directory made for the run outside the project (`mktemp -d`). An answer
+  about a page, from a reader that summarises it, is not a quotation. Copy the words a finding
+  quotes from the kept file, in one piece.
 - List the ways the request could be built that keep the project's instructions and lessons. For
   each way, look for what speaks against it as well as for it, and write down what the findings
   say for and against it.
@@ -60,7 +64,10 @@ Write two files outside the project (`mktemp`), before any reviewer is asked:
 
 - **The questions**, in the shape `~/.claude/baseline/bin/baseline help` gives under
   `baseline research`: one question, how the request is best built, with the ways as its answers,
-  the request as what it is about, and the findings for and against each way.
+  the request as what it is about, and the findings for and against each way. Each finding names
+  where its words are: the kept file, as `kept`, or a tracked file of the project, as `file`.
+  Only one whose source could not be kept as text names neither. It is sent as unconfirmed, and
+  counts as opinion at most.
 - **Your own answers**, in the shape of a reviewer's reply
   (`~/.claude/baseline/prompts/research.schema.json`): your choice, your reason, and any finding
   you reject. Where you choose `cannot tell`, your reason names the way you would take all the
@@ -71,8 +78,11 @@ background task, with nothing around it but `--reviewers` where the request gave
 it finishes:
 
 ```bash
-~/.claude/baseline/bin/baseline research --questions /full/path/to/questions --answers /full/path/to/answers
+~/.claude/baseline/bin/baseline research --questions /full/path/to/questions --answers /full/path/to/answers --sources /full/path/to/sources
 ```
+
+A finding the output says was not sent, because its words are not in its source, goes no further:
+the report names it as dropped, and it is in no issue and no comment.
 
 After a failure, do what the command's own output says. Do not change your answers because of
 what a reviewer answered, and do not ask again to turn a split into an agreement.

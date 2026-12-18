@@ -67,21 +67,31 @@
 #       the review that starts with it (`codex,gemini`, or `gemini` alone). Otherwise the
 #       project's setting names them for every review in it: `git config baseline.reviewers
 #       "codex,gemini"`, run in the project. With neither, Codex reviews.
-#   baseline research --questions <file> --answers <file> [--reviewers <names>]
+#   baseline research --questions <file> --answers <file> [--sources <directory>] [--reviewers <names>]
 #       Ask the reviewers this project's reviews use (see review) the research questions in
 #       the questions file, all at once and each apart, compare their choices with the author's own,
 #       and print what came of each question with every agent's choice and reason: "agreed", with
 #       the answer, where the author and every reviewer chose it; "cannot tell" where every one of
 #       them said so; "split" where they differ in any way, however many chose the same. A split is
 #       a result and not a failure: nobody is asked again, and it exits 0. The outcomes are also
-#       written as JSON to a file the command names. The answers file holds the author's choice and
+#       written as JSON to a file the command names, with each finding's standing: found, not
+#       found or unconfirmed. The answers file holds the author's choice and
 #       reason for every question, in the shape of a reviewer's reply. The call is refused without
 #       it, and where it is tracked in the project, whose copy the reviewers read: no reviewer is
 #       shown it. The questions file is one JSON object, {"questions": [...]}: each question an id, the
 #       question, the answers to choose from, what it is about (an issue or a request) and its
 #       findings, each an id, the claim, the source, the words quoted from it, the day it was read
 #       (YYYY-MM-DD) and its kind: project, official, measured or opinion. A file in any other
-#       shape is refused, and nobody is asked. A reviewer is proven read-only first, is pointed at a
+#       shape is refused, and nobody is asked. A finding may also say where its words can be looked
+#       for, one of two ways: "kept", the name of a file in the --sources directory that holds the
+#       source's text as this run fetched it, or "file", the path of a tracked file of the project.
+#       The words are looked for there first: the same words in the same order, a run of white space
+#       counted as one, with no word or number cut at either end. Found: the finding is sent marked
+#       "found", with the lines around the words (three on each side, and no more than 1,000
+#       characters a side) and nothing else of the file. Not found: it is not sent, and the output
+#       names it. With neither, it is sent marked "unconfirmed". The --sources directory is given
+#       by its full path, is no link, and is outside every git repository; a name with a path in
+#       it, or that is a link, is refused. A reviewer is proven read-only first, is pointed at a
 #       copy of the tracked files as in a review, and is told the rules of evidence
 #       (prompts/research.md). Its reply holds one answer for each question asked: one of the
 #       answers offered or "cannot tell", a reason, and the findings it rejects, each with why
@@ -1596,7 +1606,7 @@ questions_problem() {
             elif (.answers | unique | length) != (.answers | length) then "question \(.id) offers one answer twice"
             elif any(.answers[]; . == "cannot tell") then "question \(.id) offers \"cannot tell\", which every agent may choose already"
             elif (.findings | type) != "array" then "question \(.id) has no list of findings"
-            elif ([.findings[] | type == "object" and keys == ["claim", "id", "kind", "quote", "read", "source"]] | all | not) then
+            elif ([.findings[] | type == "object" and (keys - ["file", "kept"]) == ["claim", "id", "kind", "quote", "read", "source"]] | all | not) then
               "a finding of question \(.id) is not exactly an id, a claim, a source, a quote, the day it was read and its kind"
             elif ([.findings[] | (.id | ident) and (.claim | text) and (.source | text) and (.quote | text)] | all | not) then
               "a finding of question \(.id) has an id that is not letters, digits, dots, hyphens and underscores, or no claim, source or quote"
@@ -1605,6 +1615,10 @@ questions_problem() {
             elif ([.findings[].kind | IN("project", "official", "measured", "opinion")] | all | not) then
               "a finding of question \(.id) has a kind that is not project, official, measured or opinion (what an agent recalls is never a finding)"
             elif ([.findings[].id] | unique | length) != (.findings | length) then "question \(.id) has two findings with one id"
+            elif any(.findings[]; has("kept") and has("file")) then "a finding of question \(.id) has both \"kept\" and \"file\", and its words are looked for in one place"
+            elif any(.findings[]; has("kept") and (.kept | ident | not)) then
+              "a finding of question \(.id) has a \"kept\" that is not the name of a file in the --sources directory: letters, digits, dots, hyphens and underscores, and no path"
+            elif any(.findings[]; has("file") and (.file | text and (test("[\n\t]") | not) | not)) then "a finding of question \(.id) has a \"file\" that is not the path of a file of the project"
             else empty end)
           // (if ([.questions[].id] | unique | length) != (.questions | length) then "two questions have one id" else "" end))
         end
@@ -1635,12 +1649,45 @@ research_problem() {
       end' "$1" 2>/dev/null || echo "its reply is not JSON"
 }
 
+# The directory $1 as --sources may name it: the path it is reached by, with no trailing slash. It
+# holds text the run fetched and nothing of the owner's, so a link, a spelling that could hide one,
+# and a directory of any git repository are refused.
+sources_dir() {
+  local d=$1
+  case "$d" in /*) ;; *) die "--sources needs the full path of a directory, not $1" ;; esac
+  case "$d/" in */./*|*/../*) die "--sources needs a path with no . or .. in it, not $1" ;; esac
+  while :; do case "$d" in ?*/) d=${d%/} ;; *) break ;; esac; done
+  [ ! -L "$d" ] || die "the --sources directory $1 is a link: name the directory itself"
+  [ -d "$d" ] || die "there is no --sources directory $1"
+  ! git -C "$d" rev-parse --git-dir >/dev/null 2>&1 ||
+    die "the --sources directory $1 is in a git repository. Keep what the run fetched in a directory of its own outside every project: a file of the project is named as \"file\"."
+  printf '%s\n' "$d"
+}
+
+# Where the words quoted by finding $3 of question $2 (both counted from 0) of the questions file $1
+# stand in the text on stdin, as one JSON object: found, with the lines around them, or not found.
+quote_standing() {
+  jq -Rsc --slurpfile q "$1" --argjson i "$2" --argjson j "$3" '
+    . as $text | $q[0].questions[$i].findings[$j].quote as $quote
+    | ([$quote | scan("\\S+") | gsub("(?<c>[\\[\\](){}.*+?^$|\\\\])"; "\\" + .c)] | join("\\s+")) as $words
+    # A quotation that starts or ends in the middle of a word or a number does not hold the same words.
+    | ((if $quote | test("\\A\\s*\\w") then "(?<!\\w)(?<!\\d[.,])" else "" end) + $words
+       + (if $quote | test("\\w\\s*\\z") then "(?!\\w|[.,]\\d)" else "" end)) as $re
+    | {i: $i, j: $j} + (first($text | match($re)) // null
+      | if . == null then {standing: "not found"}
+        else .offset as $o | (.offset + .length) as $e
+          | {standing: "found", around: (($text[0:$o] | .[-1000:] | split("\n") | .[-4:] | join("\n"))
+              + $text[$o:$e] + ($text[$e:] | .[0:1000] | split("\n") | .[0:4] | join("\n")))}
+        end)'
+}
+
 cmd_research() {
-  local questions="" answers="" mine named="" rset=0 reviewers="" why held REPO D R snap names r bad rid round=1 branch n
+  local questions="" answers="" sources="" mine named="" rset=0 reviewers="" why held REPO D R snap names r bad rid round=1 branch n i j where name from
   while [ $# -gt 0 ]; do
     case "$1" in
       --questions) [ $# -ge 2 ] || die "--questions needs a file"; questions=$2; shift 2 ;;
       --answers)   [ $# -ge 2 ] || die "--answers needs a file";   answers=$2;   shift 2 ;;
+      --sources)   { [ $# -ge 2 ] && [ -n "$2" ]; } || die "--sources needs a directory"; sources=$2; shift 2 ;;
       --reviewers) [ $# -ge 2 ] || die "--reviewers needs the names"; named=$2; rset=1; shift 2 ;;
       *) die "research: unknown argument '$1'" ;;
     esac
@@ -1658,6 +1705,7 @@ cmd_research() {
   # Held here, and written beside the replies only once every reviewer has answered.
   mine=$(cat "$answers") || die "cannot read the answers file $answers"
   held=$(git hash-object "$answers" 2>/dev/null) || die "research needs a git repository"
+  [ -z "$sources" ] || sources=$(sources_dir "$sources") || exit 3
   [ "$rset" -eq 0 ] || reviewers=$(reviewers_named "$named") || exit 3
   TIMEOUT=${BASELINE_REVIEW_TIMEOUT:-900}
   case "$TIMEOUT" in ''|*[!0-9]*) die "BASELINE_REVIEW_TIMEOUT must be a number of seconds" ;; esac
@@ -1675,7 +1723,7 @@ cmd_research() {
   find "$D" -mindepth 1 -maxdepth 1 -mtime +14 -exec rm -rf {} + 2>/dev/null
   rid="research-$(date +%s)-$$-$RANDOM"
   R="$D/$rid"
-  mkdir -p "$R" && cp "$questions" "$R/questions.json" || die "cannot create $R"
+  mkdir -p "$R" && cp "$questions" "$R/as-given.json" || die "cannot create $R"
 
   # The reviewers are pointed at a copy of the tracked files, as in a review.
   snap=$(snapshot) || die "git could not snapshot the working tree. Check that user.name and user.email are set."
@@ -1690,6 +1738,34 @@ cmd_research() {
   mkdir "$VIEW" && GIT_INDEX_FILE="$W/_index" git read-tree "$snap" &&
     GIT_INDEX_FILE="$W/_index" git checkout-index -a -f --prefix="$VIEW/" ||
     die "could not lay out a copy of the tracked files"
+
+  # Each finding's words are looked for where it says they are, before anyone is asked.
+  jq -r '.questions | to_entries[] | .key as $i | .value.findings | to_entries[] | .key as $j | .value
+    | [$i, $j, (if has("kept") then "kept", .kept elif has("file") then "file", .file else "none", "" end)]
+    | map(tostring) | join("\t")' "$R/as-given.json" > "$R/places" || die "cannot read $R/as-given.json"
+  while IFS=$(printf '\t') read -r i j where name; do
+    case "$where" in
+      kept)
+        [ -n "$sources" ] || die "a finding names the kept file $name, and the call names no --sources directory. Nothing was asked."
+        from="$sources/$name"
+        [ ! -L "$from" ] || die "the kept file $from is a link. Keep the text itself there. Nothing was asked."
+        { [ -f "$from" ] && [ -r "$from" ]; } || die "a finding names the kept file $name, and $sources holds no such file to read. Nothing was asked." ;;
+      file)
+        # A regular file in the tree that was laid out has no link in its path.
+        case "$(git ls-tree -z "$snap" -- "$name" 2>/dev/null | tr '\0' '\n')" in
+          100*"$(printf '\t')$name") from="$VIEW/$name" ;;
+          *) die "a finding names the file $name, which is not a tracked file of this project (a link is not one). Nothing was asked." ;;
+        esac ;;
+      *) printf '{"i":%s,"j":%s,"standing":"unconfirmed"}\n' "$i" "$j"; continue ;;
+    esac
+    quote_standing "$R/as-given.json" "$i" "$j" < "$from" || die "could not look for a finding's words in $from. Nothing was asked."
+  done < "$R/places" > "$R/standings" || die "could not write $R/standings"
+  # What is sent: every finding but those whose words were not found, each with its standing.
+  jq --slurpfile s "$R/standings" 'reduce $s[] as $f (.; .questions[$f.i].findings[$f.j] += ($f | del(.i, .j)))
+    | .questions[].findings |= map(select(.standing != "not found") | del(.kept))' "$R/as-given.json" > "$R/questions.json" ||
+    die "could not write $R/questions.json"
+  jq -r --slurpfile q "$R/as-given.json" 'select(.standing == "not found") | $q[0].questions[.i] as $x
+    | "finding \($x.findings[.j].id) of \($x.id) was not sent: the words it quotes are not in its source, \($x.findings[.j] | .kept // .file)"' "$R/standings"
   {
     cat "$ROOT/prompts/research.md"
     printf '\nToday is %s.\n\n## Rules and lessons\n\n' "$(date +%Y-%m-%d)"
@@ -1741,14 +1817,15 @@ cmd_research() {
   # makes a split: there is no majority.
   { printf '%s\n' "$mine" | jq -c '{by: "author", reply: .}'
     for r in $names; do jq -c --arg r "$r" '{by: $r, reply: .}' "$R/$r/reply.json"; done
-  } | jq -s --slurpfile q "$R/questions.json" '. as $agents
-    | {outcomes: [$q[0].questions[] | .id as $id
+  } | jq -s --slurpfile q "$R/as-given.json" --slurpfile s "$R/standings" '. as $agents
+    | {outcomes: [$q[0].questions | to_entries[] | .key as $i | .value | .id as $id | .findings as $findings
         | [$agents[] | .by as $by | .reply.answers[] | select(.id == $id) | {by: $by, choice, reason, rejected}] as $all
         | ([$all[].choice] | unique) as $chosen
         | {id, question,
            outcome: (if ($chosen | length) > 1 then "split" elif $chosen[0] == "cannot tell" then "cannot tell" else "agreed" end),
            answer: (if ($chosen | length) == 1 and $chosen[0] != "cannot tell" then $chosen[0] else null end),
            choices: [$all[] | {by, choice, reason}],
+           findings: [$s[] | select(.i == $i) | {finding: $findings[.j].id, standing}],
            rejected: [$all[] | .by as $by | .rejected[] | {finding: .id, by: $by, why}]}]}' > "$R/outcomes.json" ||
     die "the answers could not be compared: $R/outcomes.json could not be written"
   jq -r '.outcomes[] | "\n== \(.id): \(.outcome)\(if .answer then ", \(.answer)" else "" end)",
