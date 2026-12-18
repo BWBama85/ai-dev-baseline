@@ -344,7 +344,8 @@ Passed over, and named in the report, are:
   checkout the run was started in included, since a review in progress runs where its branch
   is checked out;
 - a release another session has started: a `Release <version>` pull request is open for it, or
-  merged with no tag yet, and this run did not open it;
+  merged with no tag yet, and this run did not open it, or a worktree's lock says that a run
+  waits with it for the daily cap;
 - under `milestone`, an issue outside that goal (`gh issue view <n> --json milestone`), and
   any release but `/release <name>`.
 
@@ -352,10 +353,12 @@ Work that is started and that no one holds, a piece an earlier run stopped on am
 taken up where it stands, not passed over. A piece is started where a branch of it exists here
 or on the remote (`git fetch`, then `git branch -a --list '<number>-*' '*/<number>-*'`).
 
-A worktree locked with this very request (`git worktree list --porcelain` prints `locked waiting
-for the daily cap: <the request>`) is not held by another session: the session that waited there
-has ended, and the owner has asked again. Unlock it (`git worktree unlock <the worktree>`) and
-take its piece, or its release, up there, where it stands.
+A run that waits for the daily cap locks its worktree, and `git worktree list --porcelain` prints
+`locked waiting for the daily cap with <the piece's command>, in the run <the request>`. Where the
+owner gave this session that very request, the session that waited there has ended and the owner
+has asked again: unlock it (`git worktree unlock <the worktree>`) and take its piece, or its
+release, up there, where it stands. A session another thread of a run started passes it over,
+whatever its request: the owner did not ask again there.
 
 Then do it: `/plan <n>` as `/plan` says, `/implement <n>` from step 0 of this page, `/adopt` as
 `/adopt` says, and `/release <version>` as `/release` says, leaving the waiting pull requests of
@@ -395,9 +398,10 @@ A review that asked no reviewer because the machine's daily cap on review tokens
 not end a run. The cap lifts at midnight, local time, and the run waits for that and goes on:
 
 1. Commit what the piece has. Leave its worktree on its branch, so that no other session takes
-   the piece, and record the wait there, with the owner's request as this session has it:
-   `git worktree lock --reason "waiting for the daily cap: <the request>" <the worktree>`. Start
-   no other piece.
+   the piece, and record the wait there, with the piece's command (`/implement <n>`, or
+   `/release <version>`) and the owner's request as this session has it:
+   `git worktree lock --reason "waiting for the daily cap with <the piece's command>, in the run <the request>" <the worktree>`.
+   Start no other piece.
 2. Tell the owner that the run is waiting and until when, and give them the commands that raise
    the cap, all from the review's output. Say that after raising it they tell this session to go
    on, and that if this session ends first, the same request, run again, takes the piece up where
