@@ -599,6 +599,7 @@ t "the prompt carries the task"         has "$STUB/codex.prompt" "Make it count 
 t "the prompt carries today's date"     has "$STUB/agy.prompt" "Today is $(date +%Y-%m-%d)."
 t "the prompt carries the project's lessons" has "$STUB/codex.prompt" "Project-lesson-marker"
 t "the prompt carries the shared lessons" has "$STUB/agy.prompt" "# Baseline lessons"
+t "the prompt carries the CI standards, whole" sh -c 'awk "/^## /{on=(\$0==\"## CI\")} on && !/^## /" "$2" > "$3" && test "$(grep -c "^- \*\*" "$3")" = 7 && ! grep -vxFf "$1" "$3"' _ "$STUB/codex.prompt" "$SRC/rules/baseline.md" "$T/ci.rules"
 t "the prompt lists the repository's files" has "$STUB/agy.prompt" "## Files in the repository"
 t "round 1 says it is the round in which the whole change is open" has "$STUB/codex.prompt" "the one round in which the whole change is open"
 t "the prompt carries committed work"   has "$STUB/codex.prompt" "+two"
@@ -2426,8 +2427,21 @@ t "and reports every issue with its outcome" says "$ADOPT_SKILL" "What was added
 t "/implement waits for the whole adoption, its issues planned" says "$SRC/skills/implement/SKILL.md" "- \`NOT SET UP\`: follow \`/adopt\` first, as its own change, and see it landed on the default branch (its steps 5 and 6) before you branch for this task."
 t "and holds no Reviewers line"         not has "$T/ready.out" "no longer read"
 
-# The CI requirement: the rules state it, and /adopt writes it into a project's GitHub Actions.
-t "the rules state the CI requirement" says "$SRC/rules/baseline.md" "Where a project has CI, it runs every check it should and nothing nobody reads: every tree that lands on the default branch has passed the project's full CI, a newer push to a pull request stops the run on its older head, and no tree is run in full twice."
+# The CI standards: the rules state them, and /adopt writes what it can into a project's GitHub Actions.
+t "the rules hold every project to the CI standards" says "$SRC/rules/baseline.md" 'These standards hold for every project'"'"'s check and for its CI, in any language and on any host.'
+t "unless its own instructions settle it" says "$SRC/rules/baseline.md" 'A project'"'"'s own instructions can set another limit, or settle a point another way with the reason.'
+t "and add no CI to a project without" says "$SRC/rules/baseline.md" 'A project without CI gets none added: the standards apply to its check.'
+t "the budget is ten minutes, for the check and for CI alike" says "$SRC/rules/baseline.md" '- **Budget.** The project'"'"'s check, run locally, and CI on a pull request, from its start to its verdict, each take ten minutes at most.'
+t "what lands has passed the full CI, once" says "$SRC/rules/baseline.md" '- **What lands is checked.** Every tree that lands on the default branch has passed the project'"'"'s full CI, a newer push to a pull request stops the run on its older head, and no tree is run in full twice.'
+t "a slow proof runs on a change to what it reads" says "$SRC/rules/baseline.md" '- **Slow proofs run when they can change.** A mutation run, a stress run, a browser or platform matrix or the like runs on a pull request that changes what it reads.'
+t "and otherwise its last pass stands" says "$SRC/rules/baseline.md" 'Where its inputs have not changed, its last pass stands.'
+t "a job is there because someone acts on it" says "$SRC/rules/baseline.md" '- **Nothing nobody reads.** A job, a matrix entry or a schedule is there because someone acts on its result.'
+t "and a schedule that keeps failing goes or is fixed" says "$SRC/rules/baseline.md" 'A schedule that keeps failing is fixed or removed.'
+t "jobs have a time limit, and dependencies a cache" says "$SRC/rules/baseline.md" '- **No waste in a run.** Every job has a time limit where the host has one, and dependencies come from a cache keyed on the lockfile where installing them takes real time.'
+t "the required result always reports" says "$SRC/rules/baseline.md" '- **The required result always reports.** What to leave out is decided inside the run, never by a filter that stops the run from starting.'
+t "and no check is dropped to be fast" says "$SRC/rules/baseline.md" '- **No check is dropped to be fast.** The budget is met by removing repeated work, running parts in parallel and moving slow proofs, and whatever leaves the pull request'"'"'s run is named with where it runs instead.'
+t "the README sums them up with the budget's own limits" says "$SRC/README.md" '- A project'"'"'s check and its CI are held to one short set of standards, the "CI" section of `rules/baseline.md`: among them, ten minutes at most for the check run locally and for CI on a pull request, no tree run in full twice, and no check dropped to be fast.'
+t "and that a project can settle a point itself" says "$SRC/README.md" 'A project'"'"'s own instructions can set another limit, or settle a point another way with the reason. Every review prompt includes the standards.'
 t "/adopt adds no CI"                   says "$ADOPT_SKILL" "Do not add CI to a project that has none."
 t "it changes only a workflow of a fixed shape, as the file reads" says "$ADOPT_SKILL" "Where the CI is GitHub Actions, look at each workflow under \`.github/workflows/\` that runs on \`pull_request\`. \`/adopt\` changes one only where the file has this shape, leaving out what this page adds (the \`concurrency\` and the job \`tested\` below, and the \`needs\` and condition that \`tested\` gives other jobs):"
 t "whose triggers are a bare pull_request and a push to the default branch alone" says "$ADOPT_SKILL" "- Its triggers are \`pull_request\` with no settings, and \`push\` with \`branches: [<the default branch>]\` alone, or no \`push\` at all."
