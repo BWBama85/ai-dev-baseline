@@ -29,6 +29,7 @@ main() {
     cat > /dev/null
     return
   fi
+  umask 077   # client names and paths are for the owner's account alone
   mkdir -p "$STATE"
   gap=$(git -C "$dir" config --local --get baseline.timeGapMinutes) || gap=10
   case "$gap" in

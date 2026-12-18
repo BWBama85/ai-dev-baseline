@@ -3913,6 +3913,8 @@ rm -rf "$SPOOL"
 git -C "$TIMED" worktree add -q "$T/timed worktree" -b side
 git -C "$TIMED" config baseline.timeGapMinutes 25
 fire Stop "$T/timed worktree"
+t "what is recorded is readable by the owner's account alone" test "$(find "$SPOOL" -prune -perm 700; find "$SPOOL/events.jsonl" -perm 600)" = "$SPOOL
+$SPOOL/events.jsonl"
 t "a worktree of the project records under its names and its own gap" jq -e '.project == "website" and .gap_minutes == 25' "$SPOOL/events.jsonl"
 git -C "$TIMED" config baseline.timeGapMinutes soon
 fire Stop
