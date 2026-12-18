@@ -561,7 +561,8 @@ anything outdated, deprecated or superseded.
   the reason. Every review prompt includes the standards.
 - `/implement` times the check and the pull request's CI. One that takes longer than the budget is
   filed in that project as a planned issue, unless an open issue covers it already, and the work in
-  hand goes on. One slow run on a busy machine or host does not count.
+  hand goes on. With no tracker, it is written to a plan file instead. One slow run on a busy machine
+  or host does not count.
 - Review is done by other models, not by more test machinery. They are asked for concrete defects
   only: no style notes and no wording debates.
 

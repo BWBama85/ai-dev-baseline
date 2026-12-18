@@ -25,8 +25,8 @@ brings an older setup up to date by itself.
   own instructions settle it with a reason. With no tracker, the report lists the gaps.
 - **A run that has outgrown the budget is filed when it is seen.** `/implement` times the check and
   the pull request's CI, and files one that takes longer than the budget as a planned issue, once,
-  with its slowest parts. One slow run on a busy machine or host does not count, and the work in
-  hand is not held up.
+  with its slowest parts. With no tracker, it is written to a plan file instead. One slow run on a
+  busy machine or host does not count, and the work in hand is not held up.
 
 ### Changed
 
