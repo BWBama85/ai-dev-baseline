@@ -22,7 +22,8 @@ machine and every project uses. README.md says what it does for a user.
   answer from the owner, short of the three cases in "Run to the end" in `rules/baseline.md`.
 - **One footprint per project:** the block `/adopt` writes into its AGENTS.md, the
   `linguist-generated` marks it adds to `.gitattributes` for generated files, and the changes the
-  CI requirement needs in the GitHub Actions workflows it already has.
+  CI standards need in the GitHub Actions workflows it already has. What `/adopt` does not change
+  itself goes in the project's tracker, as issues.
 - **The installer owns only** symlinks into this clone, its hook entries (the update hook, and the
   hooks that record Claude's time where the owner turned those on), and its no-prompt entries.
 
@@ -114,7 +115,7 @@ An issue titled `lesson: ...` is a lesson some project found that holds everywhe
 - PR review: codex
 - Release: tag
 - Issues: planned
-- Setup: 2
+- Setup: 3
 
 ### Lessons
 

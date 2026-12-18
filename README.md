@@ -186,7 +186,7 @@ sees the project is not set up and runs `/adopt`, which adds one block to `AGENT
 - PR review: codex
 - Release: none
 - Issues: planned
-- Setup: 2
+- Setup: 3
 
 ### Lessons
 
@@ -197,15 +197,22 @@ That block, plus an `@AGENTS.md` line in `CLAUDE.md`, a `linguist-generated` mar
 `.gitattributes` for each generated file it finds, and the CI changes below, is the whole
 footprint. `AGENTS.md` is the one instruction file Claude, Codex and Gemini all read. No config
 file, state directory, per-project hook or CI is added. Where the project already has CI on
-GitHub Actions, a workflow of a plain shape is changed so that a newer push to a pull request
-stops the run on the older head, and a merge whose exact tree is that of a merged pull request's
+GitHub Actions, a workflow of a plain shape is changed so that its jobs have a time limit, a newer
+push to a pull request stops the run on the older head, and a merge whose exact tree is that of a merged pull request's
 head is not run in full again, where GitHub's records show that the head held the base it was
 merged into and that the same workflow passed that head; a push those records do not cover runs
-in full: the "CI" section of `rules/baseline.md` asks this of every project. Any
-other workflow is left as it is and named in `/adopt`'s report. Removing the block, the
+in full. Any other workflow is left as it is and named in `/adopt`'s report. Removing the block, the
 `@AGENTS.md` line and any `linguist-generated` lines it added, and reverting those workflow
 changes, undoes it.
-What `/plan` then does in the project's tracker, below, stays there.
+What `/adopt` and `/plan` put in the project's tracker, below, stays there.
+
+On an adoption and on every refresh, `/adopt` also times the project's check and, where the host
+keeps them, its recent CI runs on pull requests, and compares the project with each standard in the
+"CI" section of `rules/baseline.md`. Each one that the project misses, and that `/adopt` does not
+fix itself, is filed in the project's tracker as a planned issue, with what was measured and what
+must still be checked afterwards. A gap is not filed where an open issue covers it, or where the
+project's own instructions settle it with a reason. With no tracker, the report lists the gaps.
+
 A project with a command that runs only the tests of what changed can add
 `- Check changed: <command>` after `Check`: a fix made during a review then runs that, and the
 full check runs before the first round and on the commit that ships.
