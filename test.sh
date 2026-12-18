@@ -2462,7 +2462,8 @@ t "/adopt times the check" says "$ADOPT_SKILL" '- Run the check once, and time i
 t "holds the project to the standards before the change lands" says "$ADOPT_SKILL" '- Hold the project to the CI standards, as "The CI standards" below says. Do it before the change lands, so that it is done where the change then waits for the owner to merge it.'
 t "on an adoption and every refresh, against each standard" says "$ADOPT_SKILL" 'On an adoption and on every refresh, one that changes nothing else included, compare the project with each standard in `rules/baseline.md` ("CI").'
 t "on any host, and without CI" says "$ADOPT_SKILL" 'That holds for CI on any host, and for a project without CI, where the standards apply to its check.'
-t "measuring before it judges" says "$ADOPT_SKILL" '**Measure before you judge.** The check'"'"'s time is that of the run above, where it passed. Note it where other work slowed the machine meanwhile. Where the host keeps them, take the times of recent CI runs on pull requests as well.'
+t "measuring before it judges" says "$ADOPT_SKILL" '**Measure before you judge.** The check'"'"'s time is that of the run above, where it passed. Note it where other work slowed the machine meanwhile. Where the host keeps them, take the times of recent CI runs on pull requests as well: for each of the last twenty pull request heads whose CI ran once and passed whole, the time from the start of its first run to the end of its last one.'
+t "CI's times are those of heads that passed at once" says "$ADOPT_SKILL" 'Leave out a head with a run that failed, was cancelled, was run again or has not finished. The median of those times is what is held to the budget.'
 t "each gap it does not fix is a planned issue there" says "$ADOPT_SKILL" 'Each standard that the project misses, and that `/adopt` does not fix itself, is filed in that project as an issue of its own, sized and written as `/plan` steps 2 and 3 say and carrying its mark.'
 t "which names the standard, the measurement and what must still be checked" says "$ADOPT_SKILL" 'The issue names the standard, what was measured, and what must still be checked afterwards.'
 t "quotes a workflow's own reason" says "$ADOPT_SKILL" 'Where a workflow does on purpose what a standard rules out, and its file gives the reason (runs that queue instead of stopping the older one), the issue quotes that reason, so that whoever builds it answers it.'
@@ -2492,19 +2493,6 @@ esac
 printf '%s\n' "$src" | jq -r "$filter"
 STUBEOF
 chmod +x "$T/bin-ci/gh"
-# The command that prints CI's times, run as /adopt gives it, over runs from a file.
-sed -n 's/^ *\(gh run list --event pull_request .*\)$/\1/p' "$ADOPT_SKILL" > "$T/ci-times.sh"
-cat > "$T/bin-ci/gh-runs" <<'STUBEOF'
-gh() { local f; while [ $# -gt 0 ]; do [ "$1" != "--jq" ] || f=$2; shift; done; jq -r "$f" "$STUB/ci.times"; }
-STUBEOF
-ci_times() { BASH_ENV="$T/bin-ci/gh-runs" bash "$T/ci-times.sh"; }
-run_of() { printf '{"headSha":"%s","attempt":%s,"conclusion":"%s","startedAt":"2026-01-01T00:%s:00Z","updatedAt":"2026-01-01T00:%s:00Z"}' "$@"; }
-# Three heads pass, one of them in two workflows; a head that was run again, one that failed and a cancelled run do not count.
-printf '[%s,%s,%s,%s,%s,%s,%s]' "$(run_of a 1 success 00 04)" "$(run_of b 1 success 00 05)" "$(run_of b 1 success 02 12)" \
-  "$(run_of c 1 success 10 30)" "$(run_of d 2 success 00 59)" "$(run_of e 1 failure 00 01)" "$(run_of c 1 cancelled 00 01)" > "$STUB/ci.times"
-t "CI's times are per pull request head, first start to last end" test "$(ci_times)" = "3 heads: median 12 minutes, longest 20"
-echo '[]' > "$STUB/ci.times"
-t "and no passed run is said to be none" test "$(ci_times)" = "no passed runs"
 ci() { # ci <merged tree> <head tree> <merged_at> <base> <runs>: what tested decides
   rm -f "$STUB/ci.calls" "$STUB/ci.down" "$STUB/ci.behind" "$T/ci.output"
   echo "{\"commit\": {\"tree\": {\"sha\": \"$1\"}}}" > "$STUB/ci.merged"
