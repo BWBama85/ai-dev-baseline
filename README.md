@@ -71,7 +71,8 @@ output and reasoning tokens as well. It holds no code and no finding text. Each 
 what its review has used so far, and `baseline usage` prints the rounds and tokens by day and by
 project, over the last seven days or `--days <n>`. Once the reviews on your machine have used
 2,000,000 tokens in a local day, counted from that record, a round asks no reviewer: it says what
-the day used and by which projects, and that goes to you. The cap lifts at midnight, local time.
+the day used and by which projects, and that goes to you. A run that keeps going (see
+"Issues and stacked pull requests") waits instead. The cap lifts at midnight, local time.
 Only you set another cap, for every day or for one day:
 `git config --global baseline.dailyTokens 3000000`, or
 `git config --global baseline.2026-12-16.dailyTokens 3000000`.
@@ -293,7 +294,10 @@ more pieces of work, each the one `/next` offers, and cuts a release when one co
 `/implement milestone <name>` builds every open issue in that release goal, then cuts its release
 where `/next` offers it; where it does not (the project cuts no releases, or an earlier goal still
 has work), the run ends there and says what `/next` offered instead. Only your request starts a run. It stops at its bound, when nothing is left, or at
-anything that needs you, and says how to carry on. In T3 Code each piece after the first starts
+anything that needs you, and says how to carry on. Where the daily cap on review tokens is
+reached, it tells you so, waits for the cap to lift at midnight and goes on by itself, as long as
+its session stays open. If the session ends first, the same request, run again, takes the work up
+where it stands. If you raise the cap meanwhile, tell the session to go on. In T3 Code each piece after the first starts
 in a thread of its own, and the finished thread is settled once the next one is running.
 
 ## Research

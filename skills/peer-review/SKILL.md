@@ -94,7 +94,9 @@ round.
   change who reviews to get past it: only the owner does that. Only a cause you cannot act on
   (signing in to an account, an exhausted quota) goes to the owner, with the exact command.
   Reaching the machine's daily cap on review tokens is such a cause: give the owner what the
-  output says, and never raise the cap yourself. Only the owner raises it.
+  output says. Only a run that goes on taking work (`/implement` step 8) does not stop there: it
+  waits for the cap to lift, as that step says. Never raise the cap yourself, in a run or outside
+  one. Only the owner raises it.
 - **Exit 3, `refused`**: the change is larger than a review takes (over 1,000 changed lines; over
   300 a round goes ahead and says it is larger than a layer should be). Nothing was sent. Do what
   the command's output says. Only the owner can let one review through, by asking for it in their

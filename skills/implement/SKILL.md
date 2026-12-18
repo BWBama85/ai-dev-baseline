@@ -352,6 +352,11 @@ Work that is started and that no one holds, a piece an earlier run stopped on am
 taken up where it stands, not passed over. A piece is started where a branch of it exists here
 or on the remote (`git fetch`, then `git branch -a --list '<number>-*' '*/<number>-*'`).
 
+A worktree locked with this very request (`git worktree list --porcelain` prints `locked waiting
+for the daily cap: <the request>`) is not held by another session: the session that waited there
+has ended, and the owner has asked again. Unlock it (`git worktree unlock <the worktree>`) and
+take its piece, or its release, up there, where it stands.
+
 Then do it: `/plan <n>` as `/plan` says, `/implement <n>` from step 0 of this page, `/adopt` as
 `/adopt` says, and `/release <version>` as `/release` says, leaving the waiting pull requests of
 its step 2 that this run did not open as they are (read their `SKILL.md` where they are not
@@ -368,20 +373,45 @@ to take, only a piece that stops for the owner ends it:
 - Nothing is left: `/next` says `nothing`, or every command it prints is passed over.
 - The command it would take is the one the run has just carried out.
 - A piece stops for the owner: a review stopped without a pass and the smaller change that
-  replaced it stopped as well, the day's review tokens reached the machine's cap, a reviewer's
-  quota is used up, a pull request waits for the owner (`Merge: manual`), a release step needs a
-  person, or any other cause the rules send to the owner.
+  replaced it stopped as well, a reviewer's quota is used up, a pull request waits for the owner
+  (`Merge: manual`), a release step needs a person, or any other cause the rules send to the
+  owner. The daily cap on review tokens is not one: the run waits for it to lift, as below.
 
 Within a run, step 7's report is given once, at the end, for every piece in order: its command,
 what came of it (merged and in which pull request, released, planned, passed over and why, or
 the stop and why), and what each review cost, from the last line of its review (`used by this
-review so far`). Where it stopped, say what to run to carry on.
+review so far`). It names each wait for the daily cap, with the piece it was in and how long it
+took. Where it stopped, say what to run to carry on.
 
 When a run stops on a piece, it commits what the piece has and detaches that piece's worktree
 from its branch (`git switch --detach`), so that no worktree holds it. The same request, run
 again, then carries on from the tracker and the repository, not from what the earlier run took:
 an issue the request names that is already closed is done, `n` counts from the new request, and
 the stopped piece is taken up where it stands.
+
+### Waiting for the daily cap
+
+A review that asked no reviewer because the machine's daily cap on review tokens is reached does
+not end a run. The cap lifts at midnight, local time, and the run waits for that and goes on:
+
+1. Commit what the piece has. Leave its worktree on its branch, so that no other session takes
+   the piece, and record the wait there, with the owner's request as this session has it:
+   `git worktree lock --reason "waiting for the daily cap: <the request>" <the worktree>`. Start
+   no other piece.
+2. Tell the owner that the run is waiting and until when, and give them the commands that raise
+   the cap, all from the review's output. Say that after raising it they tell this session to go
+   on, and that if this session ends first, the same request, run again, takes the piece up where
+   it stands: give them that request.
+3. Wait with `sleep <seconds>` as a background task, to just after midnight, or where that is
+   longer than one background command may run, for as long as one may (in Claude Code two hours,
+   and only where the call's `timeout` asks for them). When it ends, look at `date`: until the day
+   has changed, start the next one.
+4. Once the day has changed, or the owner says to go on, unlock the worktree
+   (`git worktree unlock <the worktree>`), run the same review again and go on from its result.
+   Where it finds the cap reached again, wait again.
+
+Only the cap is waited for: a reviewer's own quota that is used up, and a record of use that
+cannot be read, go to the owner and stop the run. Never raise the cap yourself.
 
 ### A fresh thread for each piece
 
@@ -394,8 +424,8 @@ as above. Where the run ends there, it gives the report. Otherwise:
    started in, with this thread's model and modes. Its message holds the owner's request with
    what is left of its bound (`/implement milestone <name>`, or `/implement --continue <m>`
    with the pieces still to take), and nothing else from the run but its threads so far, in
-   order: each one's link, the command it carried out, what came of it and what its reviews
-   cost. A thread started this
+   order: each one's link, the command it carried out, what came of it, what its reviews cost and
+   each wait for the daily cap, with how long it took. A thread started this
    way is a run the owner's request began, and the bound it was given is that request's.
 2. Read it with `t3_thread_read` until it shows that it has started its work. Where
    `t3_thread_launch` fails, or the read shows that the new thread failed, was interrupted or was

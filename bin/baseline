@@ -951,7 +951,7 @@ day_use() {
 # Is there room under today's cap for round $round, or for the call $CALL names? When there is
 # none, says why and returns 1.
 cap_room() {
-  local day cap use total t p
+  local day cap use total t p who
   day=$(date +%Y-%m-%d)
   cap=$(daily_cap "$day") || exit 3
   if ! use=$(day_use "$day"); then
@@ -969,7 +969,10 @@ cap_room() {
     "$(jq -nr 'now | localtime | .[2] += 1 | mktime | gmtime | strftime("%Y-%m-%d")')"
   printf 'Only the owner raises it: for today alone, git config --global baseline.%s.dailyTokens <tokens>;\n' "$day"
   printf 'for every day, git config --global baseline.dailyTokens <tokens>.\n'
-  printf '\n== result: FAIL. The daily cap on review tokens is reached. That goes to the owner, with the lines above.\n'
+  who='That goes to the owner, with the lines above.'
+  [ -n "${CALL:-}" ] ||
+    who='A run that goes on taking work (/implement step 8) waits for the cap to lift. Anywhere else this goes to the owner, with the lines above.'
+  printf '\n== result: FAIL. The daily cap on review tokens is reached. %s\n' "$who"
   return 1
 }
 

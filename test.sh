@@ -1199,6 +1199,7 @@ t "it says what the day used, and the cap" says "$T/review.out" "have used 20000
 t "by which projects"                   grep -qE "^ +1500000 tokens  $T/proj A\$" "$T/review.out"
 t "when the cap lifts"                  has "$T/review.out" "The cap lifts at midnight, local time"
 t "and how the owner raises it for the day" has "$T/review.out" "git config --global baseline.$DAY.dailyTokens <tokens>"
+t "and that a run that goes on taking work waits, and anyone else asks the owner" says "$T/review.out" "== result: FAIL. The daily cap on review tokens is reached. A run that goes on taking work (/implement step 8) waits for the cap to lift. Anywhere else this goes to the owner, with the lines above."
 git -C "$PROJ" config baseline.dailyTokens 9000000
 git -C "$PROJ" config "baseline.$DAY.dailyTokens" 9000000
 fresh
@@ -1481,6 +1482,7 @@ fresh; answered; spent "$T/proj A" 2000000; N=$(wc -l < "$USAGE")
 t "at the day's cap no reviewer is asked: exit 2" rc_is 2 research --questions "$Q"
 t "  nobody"                              not test -e "$STUB/codex.n"
 t "  and it says so"                      says "$T/research.out" "baseline research: the call was not started. The reviews on this machine have used"
+t "  and that it goes to the owner"       says "$T/research.out" "== result: FAIL. The daily cap on review tokens is reached. That goes to the owner, with the lines above."
 t "  and records nothing"                 test "$(wc -l < "$USAGE")" = "$N"
 cp "$T/usage.keep" "$USAGE"
 
@@ -2744,7 +2746,7 @@ t "a release that comes up is cut"      says "$IMPL_SKILL" 'A release `/next` of
 t "it ends at its bound"                says "$IMPL_SKILL" '- The bound is reached: `n` pieces after the request'"'"'s own issue, where it named one, or under `milestone`, that goal'"'"'s release published.'
 t "or when nothing is left"             says "$IMPL_SKILL" '- Nothing is left: `/next` says `nothing`, or every command it prints is passed over.'
 t "or when the same work comes back"    says "$IMPL_SKILL" '- The command it would take is the one the run has just carried out.'
-t "or when a piece stops for the owner" says "$IMPL_SKILL" '- A piece stops for the owner: a review stopped without a pass and the smaller change that replaced it stopped as well, the day'"'"'s review tokens reached the machine'"'"'s cap, a reviewer'"'"'s quota is used up, a pull request waits for the owner (`Merge: manual`), a release step needs a person, or any other cause the rules send to the owner.'
+t "or when a piece stops for the owner" says "$IMPL_SKILL" '- A piece stops for the owner: a review stopped without a pass and the smaller change that replaced it stopped as well, a reviewer'"'"'s quota is used up, a pull request waits for the owner (`Merge: manual`), a release step needs a person, or any other cause the rules send to the owner. The daily cap on review tokens is not one: the run waits for it to lift, as below.'
 t "and reports every piece with its cost" says "$IMPL_SKILL" 'Within a run, step 7'"'"'s report is given once, at the end, for every piece in order: its command, what came of it (merged and in which pull request, released, planned, passed over and why, or the stop and why), and what each review cost, from the last line of its review (`used by this review so far`).'
 t "a stopped piece is let go"           says "$IMPL_SKILL" 'When a run stops on a piece, it commits what the piece has and detaches that piece'"'"'s worktree from its branch (`git switch --detach`), so that no worktree holds it.'
 t "run again, it carries on from the tracker" says "$IMPL_SKILL" 'The same request, run again, then carries on from the tracker and the repository, not from what the earlier run took: an issue the request names that is already closed is done, `n` counts from the new request, and the stopped piece is taken up where it stands.'
@@ -2754,7 +2756,7 @@ t "and carried on from its lowest unapproved layer" says "$IMPL_SKILL" 'A starte
 t "a run may take n pieces with no issue of its own" says "$IMPL_SKILL" '- `/implement --continue <n>`, with no issue: up to `n` pieces of work, from the first.'
 t "with T3 Code's thread tools, each piece after the first in a thread of its own" says "$IMPL_SKILL" 'Where this session has T3 Code'"'"'s thread tools (`t3_thread_launch`, `t3_thread_read`, `t3_thread_organize`), each piece after the first starts in a thread of its own, so that no thread carries the earlier pieces in its context.'
 t "the next thread starts in this project and checkout, as this one" says "$IMPL_SKILL" '1. Start the next thread with `t3_thread_launch`, in this project and the checkout the run was started in, with this thread'"'"'s model and modes.'
-t "given the request and what is left of its bound, and nothing else" says "$IMPL_SKILL" 'Its message holds the owner'"'"'s request with what is left of its bound (`/implement milestone <name>`, or `/implement --continue <m>` with the pieces still to take), and nothing else from the run but its threads so far, in order: each one'"'"'s link, the command it carried out, what came of it and what its reviews cost.'
+t "given the request and what is left of its bound, and nothing else" says "$IMPL_SKILL" 'Its message holds the owner'"'"'s request with what is left of its bound (`/implement milestone <name>`, or `/implement --continue <m>` with the pieces still to take), and nothing else from the run but its threads so far, in order: each one'"'"'s link, the command it carried out, what came of it, what its reviews cost and each wait for the daily cap, with how long it took.'
 t "the finished thread reads the next one until it has started" says "$IMPL_SKILL" '2. Read it with `t3_thread_read` until it shows that it has started its work.'
 t "a thread that fails to start leaves the finished one, and stops the run" says "$IMPL_SKILL" 'Where `t3_thread_launch` fails, or the read shows that the new thread failed, was interrupted or was cancelled before it started its work, leave this thread as it is: the run stops here, and the report says so.'
 t "one started but not seen to start is where the run goes on" says "$IMPL_SKILL" 'Where the read shows neither that it started nor that it failed, leave this thread as it is too, and say in its report that the run goes on in that thread, with its link, once it starts: do not report the run as stopped, and do not run the request again.'
@@ -2763,6 +2765,23 @@ t "a run settles only its own threads"  says "$IMPL_SKILL" 'A run settles only i
 t "the last thread lists every thread"  says "$IMPL_SKILL" 'The last thread'"'"'s report lists every thread of the run, in order, with what each did.'
 t "and without the tools the run stays in one session" says "$IMPL_SKILL" 'Without those tools, the run carries on in the same session, as above.'
 t "/release takes a run as its go-ahead" says "$SRC/skills/release/SKILL.md" 'A run the owner asked for (`/implement` step 8) is that request for the release it reaches.'
+
+# A run that reaches the daily cap on review tokens waits for it to lift (#840).
+t "the daily cap does not end a run" says "$IMPL_SKILL" 'A review that asked no reviewer because the machine'"'"'s daily cap on review tokens is reached does not end a run.'
+t "the run waits for midnight and goes on" says "$IMPL_SKILL" 'The cap lifts at midnight, local time, and the run waits for that and goes on:'
+t "it commits, keeps its branch, records the wait and starts nothing else" says "$IMPL_SKILL" '1. Commit what the piece has. Leave its worktree on its branch, so that no other session takes the piece, and record the wait there, with the owner'"'"'s request as this session has it: `git worktree lock --reason "waiting for the daily cap: <the request>" <the worktree>`. Start no other piece.'
+t "it tells the owner until when, and how to raise the cap" says "$IMPL_SKILL" '2. Tell the owner that the run is waiting and until when, and give them the commands that raise the cap, all from the review'"'"'s output.'
+t "and what to do after raising it, or if the session ends" says "$IMPL_SKILL" 'Say that after raising it they tell this session to go on, and that if this session ends first, the same request, run again, takes the piece up where it stands: give them that request.'
+t "it waits longer than one background command may run" says "$IMPL_SKILL" '3. Wait with `sleep <seconds>` as a background task, to just after midnight, or where that is longer than one background command may run, for as long as one may (in Claude Code two hours, and only where the call'"'"'s `timeout` asks for them). When it ends, look at `date`: until the day has changed, start the next one.'
+t "then it runs the same review again" says "$IMPL_SKILL" '4. Once the day has changed, or the owner says to go on, unlock the worktree (`git worktree unlock <the worktree>`), run the same review again and go on from its result.'
+t "and waits again where the cap is reached again" says "$IMPL_SKILL" 'Where it finds the cap reached again, wait again.'
+t "a used-up quota and an unreadable record still stop it" says "$IMPL_SKILL" 'Only the cap is waited for: a reviewer'"'"'s own quota that is used up, and a record of use that cannot be read, go to the owner and stop the run. Never raise the cap yourself.'
+t "the same request, run again, takes over the worktree that waited" says "$IMPL_SKILL" 'A worktree locked with this very request (`git worktree list --porcelain` prints `locked waiting for the daily cap: <the request>`) is not held by another session: the session that waited there has ended, and the owner has asked again. Unlock it (`git worktree unlock <the worktree>`) and take its piece, or its release, up there, where it stands.'
+t "the report names each wait" says "$IMPL_SKILL" 'It names each wait for the daily cap, with the piece it was in and how long it took.'
+t "/peer-review gives a reached cap to the owner, but for such a run" says "$SRC/skills/peer-review/SKILL.md" 'Reaching the machine'"'"'s daily cap on review tokens is such a cause: give the owner what the output says. Only a run that goes on taking work (`/implement` step 8) does not stop there: it waits for the cap to lift, as that step says.'
+t "and Claude never raises it" says "$SRC/skills/peer-review/SKILL.md" 'Never raise the cap yourself, in a run or outside one. Only the owner raises it.'
+t "the README says a run waits instead" says "$SRC/README.md" 'A run that keeps going (see "Issues and stacked pull requests") waits instead.'
+t "and how the wait ends" says "$SRC/README.md" 'Where the daily cap on review tokens is reached, it tells you so, waits for the cap to lift at midnight and goes on by itself, as long as its session stays open. If the session ends first, the same request, run again, takes the work up where it stands. If you raise the cap meanwhile, tell the session to go on.'
 
 # The baseline's own releases are signed, and the signature is checked before the tag is pushed.
 t "a release tag of the baseline is signed" says "$SRC/AGENTS.md" 'Every release tag is signed: an install refuses any other, and checks it against the `allowed_signers` of the release it is on.'
