@@ -18,8 +18,9 @@ has are worth building. Claude and every reviewer answer apart, from sources tha
   the work is planned on Claude's choice, with the others' choices and reasons in the issue. `/plan`
   asked to research as well does the same. Only your request starts research.
 - **`/research all issues`**, or `/research` with issue numbers, judges existing issues against what
-  the project is for. The first takes every open issue with none of research's labels; numbers also
-  judge one again. Each issue judged gets a comment with the reasons and the sources, and one
+  the project is for. The first goes through the open issues with none of research's labels, the
+  second through the ones you name, labelled or not; the README says which of them are not judged.
+  Each issue judged gets a comment with the reasons and the sources, and one
   label: `research: now`, `research: later`, `research: set aside` or `research: undecided`. On a
   host without labels, the comment's first line says it.
   **An issue that every agent set aside is closed** as not planned, unless work on it has started or

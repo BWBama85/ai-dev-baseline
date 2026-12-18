@@ -314,8 +314,11 @@ your request starts it.
 
 **Existing issues.** `/research all issues`, or `/research` with issue numbers, asks of each one
 whether it is worth building, for whom and how soon. The first goes through every open issue that
-carries none of research's labels, so run again it takes only what is not yet judged. Numbers name
-issues to judge whether they carry a label or not, except one that research closed and you reopened.
+carries none of research's labels, so run again it takes only what is not yet judged. The second
+goes through the issues you name, labelled or not. Either way a parent and its layers are judged
+once, on the parent, and some issues are not judged: a closed one, one of another repository, one
+whose work is already on the default branch, one that is not work to build, and one that research
+closed and you reopened.
 
 Each is judged against the `Goal` line of the project's block. Where the block has none, Claude
 writes the line, from your request's words where they say what the project is for and otherwise from
