@@ -2400,6 +2400,14 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
    | .later = (.later and (.started | not))
    | .key = [(if .started then 0 else 1 end), ((.ms as $m | $goals | index($m)) // ($goals | length)), (if .later then 1 else 0 end), .created, .n]]
 | map(select((.close or .nothing) | not)) as $work
+# A started stack in no goal holds the release back. One in a goal does not: where the release is
+# due, the current goal is empty, so a goal that work is in is a later one.
+| ($goals[0]) as $g
+| ($release != "none" and $release != "" and $g != null and $ahead > 0
+   and ([$open[] | select(.milestone.title == $g)] | length) == 0
+   and ([$work[] | select(.layers != null and .started and .key[1] == ($goals | length))] | length) == 0) as $due
+# The release that is due comes before what is started for a later goal.
+| ($work | map(if $due and .started and .key[1] < ($goals | length) then .key[0] = 0.3 else . end)) as $work
 # What waits on $u, directly or through other waiting work: $u takes the earliest place among them.
 | def behind($u; $seen): [$work[] | select(.n as $x | $seen | index($x) | not)
       | select(any(.blockers[]; .here and (.n as $b | $u.members | index($b))))] as $w
@@ -2413,10 +2421,6 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
    + (if $setup == "" then [] else [{action: "adopt", key: [0.5], own: [0.5],
        title: "The project'"'"'s setup is older than what /adopt now writes"}] end)
    | sort_by(.key, .own)) as $ready
-| ($goals[0]) as $g
-| ($release != "none" and $release != "" and $g != null and $ahead > 0
-   and ([$open[] | select(.milestone.title == $g)] | length) == 0
-   and ([$work[] | select(.layers != null and .started)] | length) == 0) as $due
 | (if ($ready | length) > 0 and $ready[0].key[0] == 0 then $ready[0]
    elif $due then {action: "release"}
    elif ($ready | length) > 0 then $ready[0]

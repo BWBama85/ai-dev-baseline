@@ -300,9 +300,10 @@ On a host without stacked pull requests the layers land one at a time.
 **A run that keeps going.** `/implement <issue> --continue <n>` builds the issue, then up to `n`
 more pieces of work, each the one `/next` offers, and cuts a release when one comes up.
 `/implement --continue <n>`, with no issue, takes up to `n` pieces of work, from the first.
-`/implement milestone <name>` builds every open issue in that release goal, then cuts its release
-where `/next` offers it; where it does not (the project cuts no releases, or an earlier goal still
-has work), the run ends there and says what `/next` offered instead. Only your request starts a run. It stops at its bound, when nothing is left, or at
+`/implement milestone <name>` builds every open issue in that release goal. Once the goal has no
+open issue left it cuts the goal's release, whatever is started outside the goal. It ends without
+the release only where the project cuts no releases, nothing has merged since the last release, or
+an earlier goal still has an open issue, and then says why and what `/next` offered instead. Only your request starts a run. It stops at its bound, when nothing is left, or at
 anything that needs you, and says how to carry on. Where the daily cap on review tokens is
 reached, it tells you so, waits for the cap to lift at midnight and goes on by itself, as long as
 its session stays open. If the session ends first, the same request, run again, takes the work up

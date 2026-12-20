@@ -32,8 +32,8 @@ The order it follows: work that is started and unfinished comes first, then a re
 due, then `/adopt` where the setup on the default branch is older than what `/adopt` now
 writes, then the current release goal's issues (the open milestone with the lowest version
 above the last release), later goals in version order, and issues in no goal, the oldest first
-within each. An issue that is not started and carries the label `research: later` comes after
-the rest of its goal, or of the issues in no goal; no other label of research's changes the
+within each. Where a release is due, work that is started for a later goal comes after
+it. An issue that is not started and carries the label `research: later` comes after the rest of its goal, or of the issues in no goal; no other label of research's changes the
 order. A parent whose open sub-issues are its layers is one piece of work, offered as the
 parent. An issue that blocks another is offered no later than the one it blocks. An issue without
 `/plan`'s mark is offered to plan, not to build, and so is a stack with a layer without it, as
@@ -41,7 +41,7 @@ parent. An issue that blocks another is offered no later than the one it blocks.
 issue is closed. A layer that has sub-issues of its own, open or closed, was split: its own
 layers stand in its place, bottom first, with their marks, blocking links and progress. A release is due where the project's `Release` line is not `none`, the
 current goal has no open issue, changes have merged since the last release, and no started stack
-still has a layer to merge.
+in no goal still has a layer to merge. A started stack in a later goal does not hold it back.
 
 - Exit 1: the tracker could not be read. Say so, with what it printed.
 - `next: unknown`: there is no tracker to read here. Where `/plan` wrote a plan file, its first

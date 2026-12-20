@@ -2850,7 +2850,12 @@ t "the request's own issue after a release cut short" says "$IMPL_SKILL" '- `/im
 t "a request split by /plan counts its first issue only" says "$IMPL_SKILL" 'Where `/plan` turns the request'"'"'s own issue into issues of their own, the first of them not passed over is that piece, and the rest come through `/next`.'
 t "each piece in a worktree of its own" says "$IMPL_SKILL" 'Each piece is built in a git worktree the run adds for it: from the up-to-date default branch, or, for a piece already started, on its branch, a stack as step 2 carries one on.'
 t "and never the starting checkout"     says "$IMPL_SKILL" 'The run never changes the checkout it was started in, so that work another session has there, a review in progress included, is left as it is.'
-t "it takes a release cut short, then its own issue, then what /next offers, in that order" says "$IMPL_SKILL" 'At the start, and after each piece, the run takes the first of these commands that is not passed over: - `/release <tag>` for a release cut short, where the project'"'"'s `Release` line is `tag` and the host publishes releases: the newest version tag, found as `/release` step 2 finds the last release, that the host has not published (`gh release view <tag>` fails); - `/implement <the request'"'"'s own issue>`, where it named one and it is not yet done; - what `/next` prints (`~/.claude/baseline/bin/baseline next`): its `next:` line, then its `ready:` lines in order.'
+t "it takes a release cut short, then its own issue, then what /next offers, in that order" says "$IMPL_SKILL" 'At the start, and after each piece, the run takes the first of these commands that is not passed over: - `/release <tag>` for a release cut short, where the project'"'"'s `Release` line is `tag` and the host publishes releases: the newest version tag, found as `/release` step 2 finds the last release, that the host has not published (`gh release view <tag>` fails); - `/implement <the request'"'"'s own issue>`, where it named one and it is not yet done; - `/release <name>` under `milestone <name>`, once that goal has no open issue left, as below; - what `/next` prints (`~/.claude/baseline/bin/baseline next`): its `next:` line, then its `ready:` lines in order.'
+t "a goal with no open issue left is released, whatever is started outside it" says "$IMPL_SKILL" 'A run under `milestone <name>` whose goal has no open issue left cuts that goal'"'"'s release, whatever is started outside the goal and whether or not `/next` offers it: the owner named the release.'
+t "and where it is not"                 says "$IMPL_SKILL" 'Unless that release is passed over or stops for the owner, as below, the run ends without it only where the project cuts no releases, nothing has merged since the last release, or an earlier goal (an open milestone for a version between the last release and `<name>`) still has an open issue.'
+t "the run then ends, saying why"       says "$IMPL_SKILL" 'Where the goal has no open issue left to take and the run does not take its release, the run ends there, and says why and what `/next` offered instead.'
+t "the README says when a goal is released" says "$SRC/README.md" 'Once the goal has no open issue left it cuts the goal'"'"'s release, whatever is started outside the goal.'
+t "and when it is not"                  says "$SRC/README.md" 'It ends without the release only where the project cuts no releases, nothing has merged since the last release, or an earlier goal still has an open issue, and then says why and what `/next` offered instead.'
 t "and while one is left, only a stop for the owner ends the run" says "$IMPL_SKILL" 'The run ends with its report when one of these comes first. While a release cut short is left to take, only a piece that stops for the owner ends it:'
 t "a release cut short comes first"     says "$IMPL_SKILL" '- `/release <tag>` for a release cut short, where the project'"'"'s `Release` line is `tag` and the host publishes releases: the newest version tag, found as `/release` step 2 finds the last release, that the host has not published (`gh release view <tag>` fails);'
 t "then what /next offers, in its order" says "$IMPL_SKILL" '- what `/next` prints (`~/.claude/baseline/bin/baseline next`): its `next:` line, then its `ready:` lines in order.'
@@ -3867,6 +3872,19 @@ t "said without a count"                says_next "why:       The current releas
 nx '[(i(5) | goal("v1.2.0")), (i(10) | .subIssues.nodes = [sub(11; "CLOSED"), sub(12; "OPEN")]), i(12)]' "v1.1.0 v1.2.0"; release_stubs
 nxt
 t "nor while a started stack has a layer to merge" says_next "next:      /implement 10"
+nx '[(i(5) | goal("v1.2.0")), (i(10) | goal("v1.2.0") | .subIssues.nodes = [sub(11; "CLOSED"), sub(12; "OPEN")]), (i(12) | goal("v1.2.0"))]' "v1.1.0 v1.2.0"; release_stubs
+nxt
+t "a started stack in a later goal does not hold the release back" says_next "next:      /release v1.1.0"
+t "and is ready after it, before new work" sh -c 'grep "^ready:" "$1" | tr -s " " | paste -s -d "|" - | grep -qx "ready: /implement 10 issue 10|ready: /implement 5 issue 5"' _ "$T/next.out"
+release_stubs 0; nxt
+t "with no release due, it is first"    says_next "next:      /implement 10"
+nx '[(i(5) | goal("v1.2.0") | .closedByPullRequestsReferences.nodes = [{number: 30, state: "OPEN"}])]' "v1.1.0 v1.2.0"; release_stubs
+nxt
+t "nor does a started issue in a later goal" says_next "next:      /release v1.1.0"
+t "which is ready after it"             says_next "ready:     /implement 5  issue 5"
+nx '[(i(5) | goal("v1.2.0") | .closedByPullRequestsReferences.nodes = [{number: 30, state: "OPEN"}]), (i(6) | .closedByPullRequestsReferences.nodes = [{number: 31, state: "OPEN"}])]' "v1.1.0 v1.2.0"; release_stubs
+nxt
+t "a started issue in no goal still comes before the release" says_next "next:      /implement 6"
 nx '[(i(20) | goal("v1.2.0")), (i(10) | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), i(11), (i(12) | .subIssues.nodes = [sub(17; "CLOSED")]),
      (i(40) | .subIssues.nodes = [sub(41; "OPEN")]), (i(41) | .subIssues.nodes = [{number: 3, state: "OPEN", repository: {nameWithOwner: "example/other"}}])]' "v1.1.0 v1.2.0"; release_stubs
 nxt
@@ -3932,7 +3950,8 @@ t "an unmarked one is offered to plan"  says "$NEXT_SKILL" 'An issue without `/p
 t "an issue research marked later comes after the rest" says "$NEXT_SKILL" 'An issue that is not started and carries the label `research: later` comes after the rest of its goal, or of the issues in no goal; no other label of research'"'"'s changes the order.'
 t "and blocked work waits"              says "$NEXT_SKILL" 'Work that waits on an open issue outside it is not offered until that issue is closed.'
 t "and a split layer is built through its own layers" says "$NEXT_SKILL" 'A layer that has sub-issues of its own, open or closed, was split: its own layers stand in its place, bottom first, with their marks, blocking links and progress.'
-t "and when a release is due"           says "$NEXT_SKILL" 'A release is due where the project'"'"'s `Release` line is not `none`, the current goal has no open issue, changes have merged since the last release, and no started stack still has a layer to merge.'
+t "and when a release is due"           says "$NEXT_SKILL" 'A release is due where the project'"'"'s `Release` line is not `none`, the current goal has no open issue, changes have merged since the last release, and no started stack in no goal still has a layer to merge. A started stack in a later goal does not hold it back.'
+t "which comes before what is started for a later goal" says "$NEXT_SKILL" 'Where a release is due, work that is started for a later goal comes after it.'
 t "with no tracker, the plan file"      says "$NEXT_SKILL" '- `next: unknown`: there is no tracker to read here. Where `/plan` wrote a plan file, its first layer not yet merged is next; where there is none, say that nothing is recorded. A `ready:` line for `/adopt` there comes after a layer already started and before one that is not.'
 t "and it starts nothing"               says "$NEXT_SKILL" 'Do not start the work: the owner runs the command.'
 

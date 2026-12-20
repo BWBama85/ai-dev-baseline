@@ -351,8 +351,16 @@ passed over:
   host publishes releases: the newest version tag, found as `/release` step 2 finds the last
   release, that the host has not published (`gh release view <tag>` fails);
 - `/implement <the request's own issue>`, where it named one and it is not yet done;
+- `/release <name>` under `milestone <name>`, once that goal has no open issue left, as below;
 - what `/next` prints (`~/.claude/baseline/bin/baseline next`): its `next:` line, then its
   `ready:` lines in order.
+
+A run under `milestone <name>` whose goal has no open issue left cuts that goal's release,
+whatever is started outside the goal and whether or not `/next` offers it: the owner named the
+release. Unless that release is passed over or stops for the owner, as below, the run ends without
+it only where the project cuts no releases, nothing has merged since the last release, or an
+earlier goal (an open milestone for a version between the last release and `<name>`) still has an
+open issue.
 
 Where `/plan` turns the request's own issue into issues of their own, the first of them not
 passed over is that piece, and the rest come through `/next`.
@@ -391,9 +399,9 @@ The run ends with its report when one of these comes first. While a release cut 
 to take, only a piece that stops for the owner ends it:
 
 - The bound is reached: `n` pieces after the request's own issue, where it named one, or under
-  `milestone`, that goal's release published. Where the goal has no open issue left to take
-  and `/next` does not offer `/release <name>` (the project cuts no releases, or an earlier goal
-  still has work), the run ends there and says what `/next` offered instead.
+  `milestone`, that goal's release published. Where the goal has no open issue left to take and
+  the run does not take its release, the run ends there, and says why and what `/next` offered
+  instead.
 - Nothing is left: `/next` says `nothing`, or every command it prints is passed over.
 - The command it would take is the one the run has just carried out.
 - A piece stops for the owner: a review stopped without a pass and the smaller change that
