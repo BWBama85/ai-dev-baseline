@@ -402,7 +402,7 @@ to take, only a piece that stops for the owner ends it:
   `milestone`, that goal's release published. Where the goal has no open issue left to take and
   the run does not take its release, the run ends there, and says why and what `/next` offered
   instead.
-- Nothing is left: `/next` says `nothing`, or every command it prints is passed over.
+- Nothing is left: each of the commands the run chooses from, above, is absent or passed over.
 - The command it would take is the one the run has just carried out.
 - A piece stops for the owner: a review stopped without a pass and the smaller change that
   replaced it stopped as well, a reviewer's quota is used up, a pull request waits for the owner

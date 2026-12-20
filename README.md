@@ -302,8 +302,9 @@ more pieces of work, each the one `/next` offers, and cuts a release when one co
 `/implement --continue <n>`, with no issue, takes up to `n` pieces of work, from the first.
 `/implement milestone <name>` builds every open issue in that release goal. Once the goal has no
 open issue left it cuts the goal's release, whatever is started outside the goal. It ends without
-the release only where the project cuts no releases, nothing has merged since the last release, or
-an earlier goal still has an open issue, and then says why and what `/next` offered instead. Only your request starts a run. It stops at its bound, when nothing is left, or at
+the release only where another session has started that release, a step of it needs you, the
+project cuts no releases, nothing has merged since the last release, or an earlier goal still has
+an open issue, and then says why and what `/next` offered instead. Only your request starts a run. It stops at its bound, when nothing is left, or at
 anything that needs you, and says how to carry on. Where the daily cap on review tokens is
 reached, it tells you so, waits for the cap to lift at midnight and goes on by itself, as long as
 its session stays open. If the session ends first, the same request, run again, takes the work up
