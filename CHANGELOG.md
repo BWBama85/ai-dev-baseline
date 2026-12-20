@@ -3,6 +3,35 @@
 Installs follow the newest `v*` tag, so each entry here reaches every project the next time work
 starts there.
 
+## 4.14.1
+
+A run over a release goal now reaches its release where it used to stop short, and leaves the
+checkout you started it in up to date.
+
+### Changed
+
+- **A run brings the checkout it was started in up to date**, before it cuts a release and when it
+  ends, by fast-forward only. Until now it never touched that checkout, which ended the run behind,
+  and a project whose own release procedure needs the default branch checked out could not be
+  released by a run. Where the checkout is on another branch, has uncommitted or untracked files, or
+  cannot be fast-forwarded, it is left exactly as it is, and the report says which of these it was
+  and gives the command that updates it.
+
+### Fixed
+
+- **`/implement milestone <name>` cuts the goal's release once the goal has no open issue left**,
+  whatever is started outside the goal. Work started for a later release used to stop it. The run
+  still ends without the release where another session has started it, a step of it needs you, the
+  project cuts no releases, nothing has merged since the last release, or an earlier goal has an
+  open issue, and it says why.
+- **`/next` offers a release that is due before work started for a later one.** Started work that is
+  in no goal still comes first, and a started stack in no goal still holds the release back.
+
+### For working on the baseline itself
+
+- **`./test.sh` takes about three minutes instead of ten or more.** Its parts run side by side, each
+  in a home directory of its own, and `./test.sh <part>` runs one alone. No test was taken out.
+
 ## 4.14.0
 
 Every project's check and its CI are held to one short set of standards: fast, cheap, and still
