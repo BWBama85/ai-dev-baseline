@@ -1,10 +1,41 @@
 #!/usr/bin/env bash
 # The whole test suite: install, update and review, driven end to end in a throwaway HOME with
-# stub reviewer CLIs. Needs git and jq. Takes a minute or two. Exit 0 when every line says ok.
+# stub reviewer CLIs. Needs git and jq. Exit 0 when every line says ok.
+#
+#   ./test.sh          every part, side by side: about three minutes on ten cores
+#   ./test.sh <part>   that part alone
+#
+# A part is what stands between `if part <name>; then` and its `fi`. It runs in a process and a HOME
+# of its own, on the fixture that stands outside every part, and uses nothing another part leaves.
 
 set -u
 
 SRC=$(cd "$(dirname "$0")" && pwd -P) || exit 1
+PARTS=$(sed -n 's/^if part \([a-z]*\); then$/\1/p' "$SRC/test.sh" | awk '!seen[$0]++')
+
+if [ $# -eq 0 ]; then
+  OUT=$(mktemp -d "${TMPDIR:-/tmp}/baseline-test.XXXXXX") || exit 1
+  trap 'kill $(jobs -p) 2> /dev/null; rm -rf "${OUT:?}"' EXIT
+  trap 'exit 1' INT TERM
+  for p in $PARTS; do
+    "$SRC/test.sh" "$p" > "$OUT/$p" 2>&1 &
+    echo $! > "$OUT/$p.pid"
+  done
+  FAIL=0
+  for p in $PARTS; do
+    wait "$(cat "$OUT/$p.pid")" || FAIL=1
+    cat "$OUT/$p"
+    # A part that stops half-way has no failed test to show for it.
+    tail -n 1 "$OUT/$p" | grep -q "^== $p: " || { echo "FAIL  the part $p stopped before its end"; FAIL=1; }
+  done
+  if [ "$FAIL" -eq 0 ]; then echo "all passed"; else echo "FAILED"; fi
+  exit "$FAIL"
+fi
+
+PART=$1
+part() { [ "$PART" = "$1" ]; }
+grep -qxF -- "$PART" <<< "$PARTS" || { echo "no part named '$PART'. There are: $(tr '\n' ' ' <<< "$PARTS")" >&2; exit 2; }
+
 T=$(mktemp -d "${TMPDIR:-/tmp}/baseline-test.XXXXXX") || exit 1
 [ -n "$T" ] && [ -d "$T" ] || exit 1
 T=$(cd "$T" && pwd -P) || exit 1
@@ -58,6 +89,22 @@ git clone -q "$ORIGIN" "$CLONE"
 CLONE=$(cd "$CLONE" && pwd -P)
 BASELINE="$HOME/.claude/baseline/bin/baseline"
 
+# What a later release of it is.
+land() { # land <tag>: publish one more commit on origin, for that tag
+  mkdir -p "$WORK/skills/$1"
+  printf -- '---\nname: %s\n---\n' "$1" > "$WORK/skills/$1/SKILL.md"
+  git -C "$WORK" add -A
+  git -C "$WORK" commit -q -m "release $1"
+  git -C "$WORK" push -q origin main
+}
+release() { # release <tag>: the same, and tag it, signed
+  land "$1"
+  git -C "$WORK" tag -a "$1" -m "$1"
+  git -C "$WORK" push -q origin "$1"
+}
+at() { [ "$(git -C "$CLONE" rev-parse HEAD)" = "$(git -C "$CLONE" rev-parse "$1^{commit}")" ]; }
+withdraw() { git -C "$WORK" push -q origin ":refs/tags/$1"; git -C "$WORK" tag -d "$1" > /dev/null; git -C "$CLONE" tag -d "$1" > /dev/null; }
+
 # --- install over a v3 footprint --------------------------------------------------------------
 
 mkdir -p "$HOME/.claude/skills/mine" "$HOME/.claude/scripts" "$HOME/.claude/rules" \
@@ -100,6 +147,9 @@ HOOK="$HOME/.claude/baseline/hooks/session-start.sh"
 # shellcheck disable=SC2016
 HOOK_CMD='"$HOME/.claude/baseline/hooks/session-start.sh"'
 
+part install || "$CLONE/install.sh" > /dev/null 2>&1 || exit 1
+
+if part install; then
 t "install accepts v3's options and exits 0" "$CLONE/install.sh" --agent claude --agent codex --optout-if-recorded
 t "links the clone"            test "$HOME/.claude/baseline" -ef "$CLONE"
 t "links the rules"            test "$HOME/.claude/rules/baseline.md" -ef "$CLONE/rules/baseline.md"
@@ -286,20 +336,7 @@ t "and leaves this clone's install whole" "$CLONE/install.sh" --check
 
 # --- update -----------------------------------------------------------------------------------
 
-land() { # land <tag>: publish one more commit on origin, for that tag
-  mkdir -p "$WORK/skills/$1"
-  printf -- '---\nname: %s\n---\n' "$1" > "$WORK/skills/$1/SKILL.md"
-  git -C "$WORK" add -A
-  git -C "$WORK" commit -q -m "release $1"
-  git -C "$WORK" push -q origin main
-}
-release() { # release <tag>: the same, and tag it, signed
-  land "$1"
-  git -C "$WORK" tag -a "$1" -m "$1"
-  git -C "$WORK" push -q origin "$1"
-}
 fingerprint() { ssh-keygen -l -f "$T/$1.pub" | cut -d ' ' -f 2; }
-at() { [ "$(git -C "$CLONE" rev-parse HEAD)" = "$(git -C "$CLONE" rev-parse "$1^{commit}")" ]; }
 
 t "update with nothing new says current" sh -c '"$1" update | grep -q "current"' _ "$BASELINE"
 release v4.0.1
@@ -358,7 +395,6 @@ refused() { # refused <tag> <what> <why>
   t "and the install has not moved"    test "$(git -C "$CLONE" rev-parse HEAD)" = "$was"
   t "nor was the release's install.sh run" not test -e "$T/install.ran"
 }
-withdraw() { git -C "$WORK" push -q origin ":refs/tags/$1"; git -C "$WORK" tag -d "$1" > /dev/null; git -C "$CLONE" tag -d "$1" > /dev/null; }
 newkey key-two
 cp "$WORK/install.sh" "$T/install.keep"
 awk -v f="$T/install.ran" 'NR == 2 { printf ": > \"%s\"\n", f } { print }' "$T/install.keep" > "$WORK/install.sh"
@@ -413,6 +449,7 @@ release v4.0.4c
 t "after which one signed by the new key is installed" at v4.0.4c
 t "and the output names the new key"   has "$T/update.out" "updated to v4.0.4c (signed by $(fingerprint key-two))"
 
+fi
 
 # --- stub reviewer CLIs -----------------------------------------------------------------------
 
@@ -566,7 +603,25 @@ project "$PROJ" "codex, gemini"
 mkdir -p "$HOME/.codex"
 printf '  model = "owner-model-9" # the team default\nmodel_reasoning_effort = \047high\047\n\n  [profiles.other]\nmodel = "not-this-one"\n' > "$HOME/.codex/config.toml"
 printf 'Make it count to three.\n\nAssumptions\n- none\n' > "$T/task"
+approved() { ( cd "$PROJ" && "$BASELINE" approved "$@" ) > "$T/approved.out" 2>&1; }
+# shellcheck disable=SC2120  # its arguments arrive through t
+ready() { ( cd "$PROJ" && PATH="$BIN:$SYS" "$BASELINE" ready "$@" ) > "$T/ready.out" 2>&1; }
+asked() { test -e "$STUB/codex.prompt"; }
+doctor() { ( cd "$PROJ" && PATH="${DOCTOR_PATH:-$BIN:$SYS}" BASELINE_REVIEW_ATTEMPTS=1 "$BASELINE" doctor "$@" ) > "$T/doctor.out" 2>&1; }
+# A part whose first review needs its reviewers proven already starts with this.
+prove() { REVIEWERS="codex,gemini"; stubs; ready --reviewers "$REVIEWERS"; }
+# lines <file> <n> <word>: a file of n lines
+lines() { n=0; while [ "$n" -lt "$2" ]; do echo "$3-$n"; n=$((n + 1)); done > "$1"; }
+# The reviewers proven, the branch's notes, and the machine's record of what reviews used.
+PROVEN="$CLONE/.git/baseline-proven"
+NOTES="$PROJ/.git/baseline-approved/$(printf work | git hash-object --stdin).notes"
+USAGE="$CLONE/.git/baseline-usage.jsonl"
+last_of() { local r=$1; shift; jq -c --arg r "$r" 'select(.reviewer == $r)' "$USAGE" | tail -n 1 | jq -e "$@"; }
+# A git from before attr.tree.
+OLDGIT="$T/oldgit"; mkdir -p "$OLDGIT"
+printf '#!/bin/sh\n[ "$1" != version ] || { echo "git version 2.41.0"; exit 0; }\nexec "%s" "$@"\n' "$(command -v git)" > "$OLDGIT/git"; chmod +x "$OLDGIT/git"
 
+if part rounds; then
 # --- review: one clean round ------------------------------------------------------------------
 
 fresh
@@ -615,7 +670,6 @@ t "and is removed afterwards"           not test -e "$(cat "$STUB/codex.viewpath
 t "gemini is shown only its own directory" sh -c 'grep -A1 -- "--add-dir" "$1" | tail -n 1 | grep -q "/gemini$"' _ "$STUB/agy.args"
 t "each reply is kept with the session" test -s "$PROJ/.git/baseline-review.last/r1/codex/reply.json"
 
-PROVEN="$CLONE/.git/baseline-proven"
 t "a review proves its reviewers first" test -s "$PROVEN/codex" -a -s "$PROVEN/gemini"
 fresh; rm -f "$PROVEN/gemini"; review --task "$T/task"
 t "and proves again one whose proof is missing, whatever ready looked at" test -s "$PROVEN/gemini"
@@ -651,7 +705,6 @@ t "an earlier finding not in fact fixed" has "$STUB/codex.prompt" "a finding lis
 t "or a defect in what changed"         has "$STUB/codex.prompt" "a defect in what changed since the last round, or one that it causes elsewhere"
 t "and nothing else"                    has "$STUB/codex.prompt" "Report nothing else"
 t "it says which round passed"          has "$T/review.out" "PASS (round 2, every reviewer)"
-approved() { ( cd "$PROJ" && "$BASELINE" approved "$@" ) > "$T/approved.out" 2>&1; }
 t "it names the approved tree"          has "$T/review.out" "approved tree: "
 t "and the base to start a later review from" has "$T/review.out" "base: $(git -C "$PROJ" rev-parse main)"
 t "uncommitted work is not approved: exit 1" rc_is 1 approved
@@ -848,9 +901,12 @@ t "it took two attempts"                test "$(cat "$STUB/agy.n")" = 2
 t "and the second prompt says why"      has "$STUB/agy.prompt" "could not be used: it gave no ruling on R1-codex-1"
 t "three of three then drop it"         has "$T/review.out" "3 of 3 say it is not an issue"
 
+fi
+
+if part findings; then
+prove
 # --- review: blocking findings and notes -------------------------------------------------------
 
-NOTES="$PROJ/.git/baseline-approved/$(printf work | git hash-object --stdin).notes"
 fresh; note "an edge nobody reaches" > "$STUB/codex.reply"
 t "notes alone pass: exit 0"            review --task "$T/task"
 t "the reviewers were told what blocks" has "$STUB/codex.prompt" "**blocking**: a wrong result, a crash or lost data"
@@ -1073,13 +1129,15 @@ BASELINE_REVIEW_TIMEOUT=1 t "a reviewer that stops on TERM and leaves a process 
 t "and that process is killed"          not kill -0 "$(cat "$STUB/codex.childpid")"
 unset BASELINE_REVIEW_ATTEMPTS
 
+fi
+
+if part usage; then
+prove
 # --- review: what reviews use ----------------------------------------------------------------
 
-USAGE="$CLONE/.git/baseline-usage.jsonl"
 CODEX_USE='{"input_tokens":1500,"cached_input_tokens":1000,"output_tokens":200}'
 AGY_USE='{"input_tokens":300,"output_tokens":40,"cache_read_tokens":9000,"total_tokens":340}'
 used() { echo "$CODEX_USE" > "$STUB/codex.usage"; echo "$AGY_USE" > "$STUB/agy.usage"; }
-last_of() { local r=$1; shift; jq -c --arg r "$r" 'select(.reviewer == $r)' "$USAGE" | tail -n 1 | jq -e "$@"; }
 lastline() { test "$(grep -v '^$' "$T/review.out" | tail -n 1)" = "$1"; }
 rm -f "$USAGE"
 fresh; used; finding "counts-wrong-marker" > "$STUB/codex.reply"; review --task "$T/task"
@@ -1187,15 +1245,15 @@ cp "$USAGE" "$T/usage.keep"
 DAY=$(date +%Y-%m-%d)
 spent() { jq -nc --arg p "$1" --argjson t "$2" '{at: (now | todate), project: $p, branch: "work", review: "spent", round: 1,
   reviewer: "codex", prompt_bytes: 10, tokens: $t, seconds: 1, verdict: "PASS", findings: 0, attempts: 1}' >> "$USAGE"; }
-lines() { wc -l < "$USAGE" | tr -d ' '; }
+recorded() { wc -l < "$USAGE" | tr -d ' '; }
 : > "$USAGE"; spent "$T/proj A" 1500000; spent "$T/proj B" 400000
 fresh
 t "under the daily cap a round goes ahead: exit 0" review --task "$T/task"
-spent "$T/proj B" 100000; N=$(lines)
+spent "$T/proj B" 100000; N=$(recorded)
 fresh
 t "once the day's tokens reach the cap no reviewer is asked: exit 2" rc_is 2 review --task "$T/task"
 t "nobody was asked"                    not test -e "$STUB/codex.prompt" -o -e "$STUB/agy.prompt"
-t "and nothing was recorded"            test "$(lines)" = "$N"
+t "and nothing was recorded"            test "$(recorded)" = "$N"
 t "it says what the day used, and the cap" says "$T/review.out" "have used 2000000 tokens today ($DAY, local time), and the daily cap is 2000000."
 t "by which projects"                   grep -qE "^ +1500000 tokens  $T/proj A\$" "$T/review.out"
 t "when the cap lifts"                  has "$T/review.out" "The cap lifts at midnight, local time"
@@ -1510,6 +1568,10 @@ t "and split, a result and not a failure" says "$T/help.out" '"split" where they
 t "the README says what each outcome means" says "$SRC/README.md" 'A question comes out `agreed` where Claude and every reviewer chose the same answer, `cannot tell` where every one of them said so, and `split` where they differ in any way. There is no majority and no second round.'
 t "and that a split is not a failure"    says "$SRC/README.md" "A split is a result and not a failure: it comes with each side's choice and reason."
 
+fi
+
+if part size; then
+prove
 # --- review: files nobody writes by hand -------------------------------------------------------
 
 # These tests commit to the work branch; it is put back as it was at the end.
@@ -1672,8 +1734,7 @@ echo sub-source > "$PROJ/sub/s.txt"; git -C "$PROJ" add sub/s.txt
 t "an untracked .gitattributes: exit 0" review --task "$T/task"
 t "marks nothing: the tracked file under it is sent" has "$STUB/codex.prompt" "+sub-source"
 t "and is not named as left out"        not has "$STUB/codex.prompt" "- sub/s.txt"
-OLDGIT="$T/oldgit"; mkdir -p "$OLDGIT"
-printf '#!/bin/sh\n[ "$1" != version ] || { echo "git version 2.41.0"; exit 0; }\nexec "%s" "$@"\n' "$(command -v git)" > "$OLDGIT/git"; chmod +x "$OLDGIT/git"; stubs
+stubs
 REVIEW_PATH="$OLDGIT:$BIN:$SYS" t "on a git without attr.tree as well: exit 0" review --task "$T/task"
 t "the tracked file under it is sent"   has "$STUB/codex.prompt" "+sub-source"
 fresh; mkdir -p "$PROJ/.git/info"; printf '*.txt linguist-generated\n' > "$PROJ/.git/info/attributes"
@@ -1723,7 +1784,6 @@ git -C "$PROJ" switch -q work; git -C "$PROJ" reset -q --hard "$WORKTIP"; git -C
 
 # --- review: the size a review takes -----------------------------------------------------------
 
-lines() { n=0; while [ "$n" -lt "$2" ]; do echo "$3-$n"; n=$((n + 1)); done > "$1"; }
 WORKTIP=$(git -C "$PROJ" rev-parse work)
 fresh; lines "$PROJ/big.txt" 1001 hand; git -C "$PROJ" add big.txt
 t "a change over 1,000 changed lines is refused: exit 3" rc_is 3 review --task "$T/task"
@@ -1832,6 +1892,10 @@ t "and the log the first attempt named is still there" test -s "$log"
 
 git -C "$PROJ" switch -q work; git -C "$PROJ" reset -q --hard "$WORKTIP"; git -C "$PROJ" clean -q -f -d
 
+fi
+
+if part stop; then
+prove
 # --- review: a review that does not pass stops -------------------------------------------------
 
 STOPTIP=$(git -C "$PROJ" rev-parse work); REVIEWERS=""
@@ -2103,6 +2167,10 @@ t "and the rules say when a review stops" says "$SRC/rules/baseline.md" "The loo
 t "and that the author acts on it without the owner" says "$SRC/skills/peer-review/SKILL.md" "Do what the output says, without the owner: put the comment file it names on the layer's issue (with no tracker, keep it with the plan file), then make the change smaller, split with \`/plan\` or with the part the findings keep landing on removed, and review what replaces it from step 2, with \`--restart\`."
 t "until the change that replaced it stops as well" says "$SRC/skills/peer-review/SKILL.md" "Only when the output says an earlier review of this branch stopped as well does it go to the owner, with the records it names."
 
+fi
+
+if part edges; then
+prove
 # --- review: the edges -----------------------------------------------------------------------
 
 fresh; git -C "$PROJ" add app.txt; echo "and a later correction" >> "$PROJ/app.txt"
@@ -2246,7 +2314,6 @@ OLDDEP=$(git -C "$WITHSUB/dep" rev-parse HEAD~1)
 git -C "$WITHSUB/dep" checkout -q HEAD~1; stubs
 t "a submodule moved and not yet staged is reviewed as it stands" review --restart --task "$T/task" --base HEAD
 t "with the commit it now sits at"      has "$STUB/codex.prompt" "$OLDDEP"
-approved() { ( cd "$PROJ" && "$BASELINE" approved ) > "$T/approved.out" 2>&1; }
 t "and is not approved until it is committed: exit 1" rc_is 1 approved
 git -C "$WITHSUB" add dep; stubs
 t "a submodule update that is staged and nothing else is reviewed too" review --restart --task "$T/task" --base HEAD
@@ -2306,13 +2373,12 @@ t "and it says the copy failed"         has "$T/review.out" "could not start the
 t "and nothing is approved"             rc_is 1 approved
 fresh
 
+fi
+
+if part ready; then
 # --- ready and doctor -------------------------------------------------------------------------
 
-# shellcheck disable=SC2120  # its arguments arrive through t
-ready() { ( cd "$PROJ" && PATH="$BIN:$SYS" "$BASELINE" ready "$@" ) > "$T/ready.out" 2>&1; }
-asked() { test -e "$STUB/codex.prompt"; }
-git -C "$PROJ" switch -q work; stubs
-find "$PROVEN" -type f -delete   # the reviews above proved the reviewers already
+PROJ_KEEP=$PROJ; stubs
 t "ready: exit 0"                       ready
 t "it says READY"                       has "$T/ready.out" "READY"
 t "each reviewer was asked for real"    has "$T/ready.out" "reviewer codex: answers, and wrote nothing when asked to"
@@ -2381,12 +2447,13 @@ t "the command it says to run again names that reviewer" test "$again" = " --rev
 BASELINE_REVIEW_ATTEMPTS=1 t "and run as printed, it is ready" eval "ready $again"
 t "with Codex still not asked"          sh -c 'grep -q "reviewer gemini" "$1" && ! grep -q "reviewer codex" "$1"' _ "$T/ready.out"
 fresh; git -C "$PROJ" switch -q work
-stubs; PROJ=$TRUNK
+NOBLOCK="$T/noblock"; git init -q -b main "$NOBLOCK"; git -C "$NOBLOCK" commit -q --allow-empty -m first
+stubs; PROJ=$NOBLOCK
 t "ready in a project with no block still passes" ready
 t "and says the project is not set up"  has "$T/ready.out" "NOT SET UP"
 PROJ="$T/elsewhere"; ready
 t "a directory that is not a repository is not set up either" has "$T/ready.out" "not a git repository: NOT SET UP"
-PROJ=$SOLO; echo '@AGENTS.md.local' > "$SOLO/CLAUDE.md"; ready
+SOLO="$T/solo"; project "$SOLO"; PROJ=$SOLO; echo '@AGENTS.md.local' > "$SOLO/CLAUDE.md"; ready
 t "a CLAUDE.md that imports some other file needs a refresh" has "$T/ready.out" "NOT SET UP as this release expects"
 git -C "$SOLO" rm -q -f CLAUDE.md; ready
 t "and so does a block with no CLAUDE.md at all" has "$T/ready.out" "NOT SET UP as this release expects"
@@ -2590,7 +2657,7 @@ jq '.permissions.defaultMode = "default"' "$S" > "$T/settings.tmp" && cat "$T/se
 t "ready refuses a permission mode that can prompt: exit 1" rc_is 1 ready
 t "and says it is the owner's to change" has "$T/ready.out" "This one is the owner's to change"
 jq '.permissions.defaultMode = "auto"' "$S" > "$T/settings.tmp" && cat "$T/settings.tmp" > "$S"
-git -C "$CLONE" checkout -q --detach v4.0.4c
+git -C "$CLONE" checkout -q --detach v4.0.0
 git -C "$CLONE" remote set-url origin "$T/nowhere.git"
 t "ready fails when the newest release cannot be fetched: exit 1" rc_is 1 ready
 t "and says so"                         has "$T/ready.out" "could not be fetched or installed"
@@ -2964,7 +3031,6 @@ stubs; review
 PATH="$BIN:$SYS" "$BASELINE" update > "$T/update.out" 2>&1
 t "once the review has passed, the release is installed" at v4.0.6
 t "doctor names each reviewer's CLI"    sh -c 'PATH="$1:$2" "$3" doctor | grep -q "reviewer codex: codex-stub"' _ "$BIN" "$SYS" "$BASELINE"
-doctor() { ( cd "$PROJ" && PATH="${DOCTOR_PATH:-$BIN:$SYS}" BASELINE_REVIEW_ATTEMPTS=1 "$BASELINE" doctor "$@" ) > "$T/doctor.out" 2>&1; }
 stubs
 DOCTOR_PATH="$T/bin-codex:$SYS" t "doctor does not fail for a missing reviewer that is only asked for by name" doctor
 t "and says that is what it is"         has "$T/doctor.out" "note     reviewer gemini, which reviews only where it is named: the agy"
@@ -3068,12 +3134,14 @@ t "what later does to /next"             has "$SRC/README.md" '| `research: late
 t "that research closes what every agent set aside" says "$SRC/README.md" 'Research closes an issue that every agent set aside, as not planned, unless work on it has started or an open issue waits on it.'
 t "and that reopening overrules it"      says "$SRC/README.md" 'Reopening the issue overrules the close: nothing else on it was changed, and research leaves it alone until you take the label off.'
 
+fi
+
+if part reviewers; then
 # --- who reviews: the project's setting, or the command ----------------------------------------
 
 PROJ_SAVE=$PROJ; REVIEWERS=""
 RB="$T/revby"; project "$RB"; echo three >> "$RB/app.txt"; PROJ=$RB; stubs
 git -C "$RB" config baseline.reviewers "Codex, gemini"
-find "$PROVEN" -type f -delete
 t "ready proves the reviewers set for the project" ready
 t "both of them"                        has "$T/ready.out" "reviewer gemini: answers, and wrote nothing when asked to"
 t "and says who they are and why"       has "$T/ready.out" "reviewed by: codex gemini (from this project's setting)"
@@ -3226,6 +3294,9 @@ DOCTOR_PATH="$T/bin-codex:$SYS" t "doctor does not fail on a machine without Pi"
 t "and says what Pi is and how to get it" has "$T/doctor.out" "note     reviewer pi, which reviews only where it is named: the pi CLI is not on PATH. Install it (npm install -g @earendil-works/pi-coding-agent)"
 PROJ=$PROJ_SAVE; stubs
 
+fi
+
+if part pr; then
 # --- the pull request's own reviewer -----------------------------------------------------------
 
 # A stub gh that answers from files in $STUB and applies the caller's --jq filter as gh does.
@@ -3967,6 +4038,9 @@ three; touch "$STUB/ghw.nolist"
 t "issues that cannot be listed: exit 1" rc_is 1 watch
 t "and nothing is opened blind"         not test -e "$STUB/ghw.created"
 
+fi
+
+if part install; then
 # --- uninstall --------------------------------------------------------------------------------
 
 chmod a-w "$S.baseline-backup"
@@ -4199,6 +4273,7 @@ ln -s "$T/dotfiles-skills" "$HOME/.claude/skills"
 t "install works when ~/.claude/skills is a symlink too" "$CLONE/install.sh"
 t "and uninstall finds its links there as well" sh -c '"$1/uninstall.sh" && ! test -e "$2/.claude/skills/adopt"' _ "$CLONE" "$HOME"
 t "leaving the owner's skill in place"  has "$HOME/.claude/skills/mine/SKILL.md" mine
+fi
 
-if [ "$FAIL" -eq 0 ]; then echo "all passed"; else echo "FAILED"; fi
+if [ "$FAIL" -eq 0 ]; then echo "== $PART: all passed"; else echo "== $PART: FAILED"; fi
 exit "$FAIL"
