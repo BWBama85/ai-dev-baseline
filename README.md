@@ -311,6 +311,14 @@ its session stays open. If the session ends first, the same request, run again, 
 where it stands. If you raise the cap meanwhile, tell the session to go on. In T3 Code each piece after the first starts
 in a thread of its own, and the finished thread is settled once the next one is running.
 
+A run does not touch the checkout you started it in while a piece is being built. Before it cuts
+a release, and when it ends, it brings that checkout up to the host's default branch, by
+fast-forward only. Where the checkout is on another branch, has uncommitted or untracked files, or
+cannot be fast-forwarded, it is left exactly as it is, and the report says which of these it was
+and gives the command that updates it. A release procedure of the project's own that needs the
+default branch checked out is run there, once the checkout is up to date. Beyond that, a run
+changes nothing in it.
+
 ## Research
 
 Most requests need no research: the request and the code are enough, and `/plan` settles the rest.

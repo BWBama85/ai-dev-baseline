@@ -341,8 +341,28 @@ project's setup with `/adopt` and cutting a release count towards no bound. Ever
 through this page from step 0, with the request's `--reviewers` where it gave them, and is
 merged, or stops the run, before the next starts: a run never has two pieces in flight. Each
 piece is built in a git worktree the run adds for it: from the up-to-date default branch, or,
-for a piece already started, on its branch, a stack as step 2 carries one on. The run never changes the checkout it was started in, so that
-work another session has there, a review in progress included, is left as it is.
+for a piece already started, on its branch, a stack as step 2 carries one on. The run does not touch the checkout it was started in
+while a piece is being built, so that work another session has there, a review in progress
+included, is left as it is.
+
+The run brings that checkout up to the host's default branch, by fast-forward only, at two
+points: before it cuts a release, and when it ends. In that checkout:
+
+```bash
+git branch --show-current                             # the default branch, or leave it
+git status --porcelain --untracked-files=normal       # prints nothing, or leave it
+git fetch origin
+git merge --ff-only --no-overwrite-ignore origin/<default>
+```
+
+Run the merge outside your command sandbox, or not at all (in Claude Code, the call's
+`dangerouslyDisableSandbox`): the sandbox refuses writes to files such as `.claude/skills` and
+`.claude/settings.json`, and a merge that brings a change to one stops part-way and leaves the
+checkout changed. Where the checkout is on another branch, has uncommitted or untracked files, or
+cannot be fast-forwarded, leave it exactly as it is: the report says which of these it was and
+gives the command that updates it. A project's own release procedure (`Release: see <file>`)
+that needs the default branch checked out is run there, once the checkout is up to date. Beyond
+that, the run changes nothing in that checkout.
 
 At the start, and after each piece, the run takes the first of these commands that is not
 passed over:
