@@ -43,7 +43,7 @@ machine and every project uses. README.md says what it does for a user.
 | `bin/watch-releases`, `.github/workflows/watch.yml` | Once a day, lists new releases of the four CLIs in one issue |
 | `allowed_signers` | The public keys an install takes a release from |
 | `install.sh`, `uninstall.sh` | Links into `~/.claude`, and into Pi's agent directory where Pi is installed, settings entries, and their removal |
-| `test.sh` | Every test |
+| `test.sh` | Every test, in parts that run side by side; `./test.sh <part>` runs one |
 
 ## Adding a reviewer
 
