@@ -44,7 +44,7 @@ lets it run outside the sandbox without a permission prompt.
 
 In a worktree the session was not started in, `cd` into it first, in a call of its own, and again
 after a restart, which puts the session back where it started. Where the shell does not stay there,
-because the worktree is outside the session's directories, run `cd <the worktree> && <that call>`
+as when the worktree is outside the session's directories, run `cd <the worktree> && <that call>`
 outside your command sandbox instead (in Claude Code, the call's `dangerouslyDisableSandbox`).
 Inside the sandbox the review cannot write that worktree's session folder, and stops, naming it.
 

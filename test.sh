@@ -2768,7 +2768,7 @@ t "/implement says the same"            grep -qF 'given the file with `--task`, 
 # The author weighs a finding before fixing it, and a fix stays small. Each pin is a whole sentence.
 PR_SKILL="$SRC/skills/peer-review/SKILL.md"
 t "/peer-review enters a worktree in a call of its own, again after a restart" says "$PR_SKILL" 'In a worktree the session was not started in, `cd` into it first, in a call of its own, and again after a restart, which puts the session back where it started.'
-t "or reviews one the shell does not stay in outside the sandbox" says "$PR_SKILL" 'Where the shell does not stay there, because the worktree is outside the session'"'"'s directories, run `cd <the worktree> && <that call>` outside your command sandbox instead (in Claude Code, the call'"'"'s `dangerouslyDisableSandbox`).'
+t "or reviews one the shell does not stay in outside the sandbox" says "$PR_SKILL" 'Where the shell does not stay there, as when the worktree is outside the session'"'"'s directories, run `cd <the worktree> && <that call>` outside your command sandbox instead (in Claude Code, the call'"'"'s `dangerouslyDisableSandbox`).'
 t "/peer-review weighs every blocking finding before touching the code" says "$PR_SKILL" 'So weigh every blocking finding before you touch the code, with three questions:'
 t "asks whether a finding is part of the task" says "$PR_SKILL" '1. **Is it part of the task?** The task file says what the change is for and what "done" means.'
 t "whether the change can meet it in normal use" says "$PR_SKILL" '2. **Is it a failure the change can meet in normal use?** Not one that needs an input, a setup or an attacker the task gives no reason to expect.'

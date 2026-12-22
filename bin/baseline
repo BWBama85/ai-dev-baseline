@@ -578,7 +578,7 @@ take_lock() {
   return "$rc"
 }
 
-# Stop where folder $1 cannot be written: a lock that cannot be made there is held by nobody. The
+# Stop where folder $1 cannot be written: no lock can be taken there, whether or not one is held. The
 # system is asked, not the folder's mode, so a command sandbox that refuses the write counts.
 must_write() {
   [ -w "$1" ] || die "cannot write in $1, so nothing was saved. Where a command sandbox refuses it, run this outside the sandbox (/peer-review step 2 says how). Otherwise make the folder writable."
