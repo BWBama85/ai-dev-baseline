@@ -578,11 +578,18 @@ take_lock() {
   return "$rc"
 }
 
+# Stop where folder $1 cannot be written: a lock that cannot be made there is held by nobody. The
+# system is asked, not the folder's mode, so a command sandbox that refuses the write counts.
+must_write() {
+  [ -w "$1" ] || die "cannot write in $1, so nothing was saved. Where a command sandbox refuses it, run this outside the sandbox (/peer-review step 2 says how). Otherwise make the folder writable."
+}
+
 # Take the lock on the branch's record of notes, $1, which every worktree shares: a round adds
 # notes to it and `approved --notes` gives them outcomes. Held only while one of them rewrites it.
 notes_lock() {
   local n=0
   until LOCK="$1.lock" take_lock; do
+    must_write "${1%/*}"
     n=$((n + 1)); [ "$n" -lt 100 ] || return 1
     sleep 0.1
   done
@@ -1120,7 +1127,7 @@ cmd_review() {
 
   # One review at a time in a worktree. A lock left by a process that is gone is taken over.
   LOCK="$S.lock"
-  take_lock || die "a review is already running in this worktree (process $(lock_owner "$LOCK")). If none is, remove $LOCK and $LOCK.reclaim."
+  take_lock || { must_write "${S%/*}"; die "a review is already running in this worktree (process $(lock_owner "$LOCK")). If none is, remove $LOCK and $LOCK.reclaim."; }
   W=""
   trap '[ "$(lock_owner "$LOCK")" != "$$" ] || rm -f "${LOCK:?}"; [ -z "$W" ] || rm -rf "${W:?}"' EXIT
   prune_kept
@@ -1128,6 +1135,9 @@ cmd_review() {
   # The full name is read and trimmed, since the short form changes when a tag has the same name.
   branch=$(git symbolic-ref --quiet HEAD 2>/dev/null) && branch=${branch#refs/heads/} || branch="(detached)"
   A=$(approval_of "$branch") && [ -n "$A" ] || die "cannot find the git directory"
+  # The branch's record is in the git directory all worktrees share. A round that could not go on it
+  # would be lost after the reviewers have answered, so that is found out before they are asked.
+  mkdir -p "${A%/*}" 2>/dev/null; must_write "${A%/*}"
   # A branch that has gone the limit of rounds without a pass, or whose last round marked its review
   # to stop, stops here, whatever this call asks, --restart included.
   LIMIT=$(max_rounds) || exit 3
