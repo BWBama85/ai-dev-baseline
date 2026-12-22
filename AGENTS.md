@@ -93,6 +93,10 @@ audit over those paths; `/doctor prompt-audit <path>` starts the same audit for 
 types it. A release under which none of those files
 changed since the last release skips the audit
 (`git diff --quiet <last release> <that commit> -- rules skills prompts/review.md` exits 0).
+A new default model in Claude Code calls for the same audit, whether or not those files changed:
+it is run for the issue that lists that release of Claude Code ("Agent CLI releases to review"),
+over the files as `main` has them, and the comment that closes that issue stands in for the
+release's report.
 Each thing the audit finds is handled as any change is: filed as an issue the way `/plan` files
 one, or left with a reason in the release's report. What it finds does not hold up the release it
 was found in. The release's report gives the number of lines in `rules/` and `skills/` beside the
