@@ -263,7 +263,7 @@ active_review() {
     if [ "$(cat "$session/round" 2>/dev/null)" = 0 ] || [ -e "$session/carried" ]; then
       pid=$(lock_owner "$session.lock") || continue
       case "$pid" in ''|*[!0-9]*) continue ;; esac
-      kill -0 "$pid" 2>/dev/null || continue
+      running "$pid" || continue
     fi
     printf '%s\n' "$repo"; return 0
   done < <(find "$dir" -type f -mmin -1440 2>/dev/null)
@@ -553,6 +553,16 @@ lock_owner() {
   if [ -L "$1" ]; then readlink "$1"; else cat "$1"; fi 2>/dev/null
 }
 
+# Is process $1 running? `kill -0` fails for one that is gone, and also for one this call may not
+# signal, which in Claude Code's sandbox on macOS is every process the call did not start. Bash ends
+# its message with the process and the system's reason, in English under LC_ALL=C, and only "no such
+# process" is a no. On Linux that sandbox hides the process, which is then taken for gone.
+running() {
+  local why
+  why=$(LC_ALL=C; kill -0 "$1" 2>&1) && return 0
+  case "$why" in *"($1) - No such process") return 1 ;; esac
+}
+
 # Create file $1 holding this process's id, only if nothing is there: noclobber opens it with
 # O_EXCL, so of two processes creating it at once exactly one succeeds. A reader can find it empty
 # for a moment, which counts as held.
@@ -568,7 +578,7 @@ take_lock() {
   make_lock "$LOCK" && return 0
   pid=$(lock_owner "$LOCK") || return 1
   case "$pid" in ''|*[!0-9]*) return 1 ;; esac
-  ! kill -0 "$pid" 2>/dev/null || return 1
+  ! running "$pid" || return 1
   make_lock "$LOCK.reclaim" || return 1
   if [ "$(lock_owner "$LOCK")" = "$pid" ]; then
     rm -f "${LOCK:?}"
