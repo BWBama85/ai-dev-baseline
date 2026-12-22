@@ -947,6 +947,14 @@ t "and then go on it"                   has "$T/approved.out" "(N1): left: later
 echo $$ > "$NOTES.lock"; echo "N1: left much later" > "$T/outcomes"
 t "but not for ever: exit 3"            rc_is 3 approved --notes "$T/outcomes"
 rm -f "$NOTES.lock"
+# A record that cannot be written is not one somebody holds (#867). This sleep tells that it was called.
+mkdir "$T/bin-sleep"; printf '#!/bin/sh\n: > "%s"\n' "$T/slept" > "$T/bin-sleep/sleep"; chmod +x "$T/bin-sleep/sleep"
+chmod a-w "${NOTES%/*}"
+PATH="$T/bin-sleep:$PATH" t "outcomes that cannot be written are refused: exit 3" rc_is 3 approved --notes "$T/outcomes"
+chmod u+w "${NOTES%/*}"
+t "by the name of the folder"           has "$T/approved.out" "cannot write in ${NOTES%/*}, so nothing was saved."
+t "and not as a record somebody holds"  not has "$T/approved.out" "is locked by"
+t "nor is one waited for"               not test -e "$T/slept"
 rm "$NOTES"
 t "a branch with no record of notes, as an earlier release left it, is approved" approved
 
@@ -2215,7 +2223,7 @@ t "so is one an earlier release left as a symlink" review --task "$T/task"
 t "and it is gone at the end too"       not test -L "$PROJ/.git/baseline-review.lock"
 fresh; echo $$ > "$PROJ/.git/baseline-review.lock"
 t "a lock a live process holds refuses the review: exit 3" rc_is 3 review --task "$T/task"
-t "and names that process"              has "$T/review.out" "(process $$)"
+t "and names that process"              has "$T/review.out" "a review is already running in this worktree (process $$)."
 t "and leaves its lock alone"           test "$(cat "$PROJ/.git/baseline-review.lock")" = "$$"
 rm -f "$PROJ/.git/baseline-review.lock"
 fresh; echo 999999 > "$PROJ/.git/baseline-review.lock"; echo 2 > "$STUB/codex.slow"
@@ -2223,6 +2231,26 @@ fresh; echo 999999 > "$PROJ/.git/baseline-review.lock"; echo 2 > "$STUB/codex.sl
 ( cd "$PROJ" && PATH="$BIN:$SYS" "$BASELINE" review --task "$T/task" > "$T/race2.out" 2>&1; echo $? > "$T/race2.rc" ) &
 wait
 t "two reviews that find the same dead lock: exactly one runs" test "$(cat "$T/race1.rc" "$T/race2.rc" | sort | tr '\n' ' ')" = "0 3 "
+# A folder that cannot be written, as a command sandbox leaves the git directory of a worktree its
+# session was not started in, is not a review that is running (#867).
+fresh; git -C "$PROJ" worktree add -q -b boxed "$T/boxed" work
+BOX="$PROJ/.git/worktrees/boxed"; PROJ_SAVE=$PROJ; PROJ="$T/boxed"
+chmod a-w "$BOX"
+t "a review that cannot write its session folder is refused: exit 3" rc_is 3 review --task "$T/task"
+t "by the name of the folder"           has "$T/review.out" "cannot write in $BOX, so nothing was saved."
+t "and not as one that is already running" not has "$T/review.out" "already running"
+chmod u+w "$BOX"; echo 999999 > "$BOX/baseline-review.lock"; chmod a-w "$BOX"
+review --task "$T/task"
+t "nor is one that was killed there taken for one that runs" not has "$T/review.out" "already running"
+t "but the folder is named again"       has "$T/review.out" "cannot write in $BOX, so nothing was saved."
+chmod u+w "$BOX"
+t "and once it can be written, the review goes ahead" review --task "$T/task"
+PROJ=$PROJ_SAVE; git -C "$PROJ" worktree remove --force "$T/boxed"; git -C "$PROJ" branch -q -D boxed
+fresh; mkdir -p "${NOTES%/*}"; chmod a-w "${NOTES%/*}"
+t "a review that could not go on its branch's record is refused: exit 3" rc_is 3 review --task "$T/task"
+chmod u+w "${NOTES%/*}"
+t "by the name of that folder"          has "$T/review.out" "cannot write in ${NOTES%/*}, so nothing was saved."
+t "before a reviewer is asked"          not asked
 
 chmod -x "$CLONE"/reviewers/*
 BAD="$T/noline"; mkdir -p "$BAD"; git -C "$BAD" init -q -b main; echo one > "$BAD/a.txt"; git -C "$BAD" add -A; git -C "$BAD" commit -q -m first; echo two >> "$BAD/a.txt"
@@ -2739,6 +2767,8 @@ t "/implement says the same"            grep -qF 'given the file with `--task`, 
 
 # The author weighs a finding before fixing it, and a fix stays small. Each pin is a whole sentence.
 PR_SKILL="$SRC/skills/peer-review/SKILL.md"
+t "/peer-review enters a worktree in a call of its own, again after a restart" says "$PR_SKILL" 'In a worktree the session was not started in, `cd` into it first, in a call of its own, and again after a restart, which puts the session back where it started.'
+t "or reviews one the shell does not stay in outside the sandbox" says "$PR_SKILL" 'Where the shell does not stay there, as when the worktree is outside the session'"'"'s directories, run `cd <the worktree> && <that call>` outside your command sandbox instead (in Claude Code, the call'"'"'s `dangerouslyDisableSandbox`).'
 t "/peer-review weighs every blocking finding before touching the code" says "$PR_SKILL" 'So weigh every blocking finding before you touch the code, with three questions:'
 t "asks whether a finding is part of the task" says "$PR_SKILL" '1. **Is it part of the task?** The task file says what the change is for and what "done" means.'
 t "whether the change can meet it in normal use" says "$PR_SKILL" '2. **Is it a failure the change can meet in normal use?** Not one that needs an input, a setup or an attacker the task gives no reason to expect.'
