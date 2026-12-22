@@ -3,6 +3,36 @@
 Installs follow the newest `v*` tag, so each entry here reaches every project the next time work
 starts there.
 
+## 4.14.2
+
+`baseline review` no longer takes a folder it cannot write for a review that is running, nor, in
+Claude Code's sandbox on macOS, a running review for one that is gone.
+
+### Fixed
+
+- **A review that cannot write its lock says so.** It used to say that a review was already running,
+  with no process ID, and asked for two files to be removed that did not exist. A run met this when
+  its session was restarted in the middle of a piece of work: the session is then back in the
+  checkout it started in, and Claude Code's sandbox refuses writes to the git directory of the
+  worktree the piece is built in. The review now names the folder it cannot write and stops before
+  it asks a reviewer, so that a round is not paid for and then lost. `baseline approved --notes`
+  stops with the same message at once, where it used to wait about ten seconds for a holder that was
+  not there. `/peer-review` says how to call the review in such a worktree.
+- **On macOS, a review started inside Claude Code's sandbox leaves the lock of a running review
+  alone.** A call there cannot signal a process it did not start, and the review took that for a
+  process that was gone: it took the lock over and went on as if it were alone, which could cost the
+  running review a round its reviewers had already been asked for. It now says that a review is
+  already running, with its process ID, and stops. `baseline update` judged a review's first round
+  the same way, and could move the install while one ran. It now waits. A lock left by a review that
+  was killed is still taken over, unless another process has its process ID by now: the message then
+  names the two files to remove. Nothing changes on Linux, where the sandbox hides such a process
+  altogether: a review started inside it still takes over the lock of one that runs outside.
+
+### For working on the baseline itself
+
+- **A new default model in Claude Code calls for the prompt audit** of the rules, the skills and the
+  review prompt, as Claude Opus 5.6 did, whether or not they have changed since the last release.
+
 ## 4.14.1
 
 A run over a release goal now reaches its release where it used to stop short, and leaves the
