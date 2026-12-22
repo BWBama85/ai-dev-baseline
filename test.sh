@@ -2226,6 +2226,13 @@ t "a lock a live process holds refuses the review: exit 3" rc_is 3 review --task
 t "and names that process"              has "$T/review.out" "a review is already running in this worktree (process $$)."
 t "and leaves its lock alone"           test "$(cat "$PROJ/.git/baseline-review.lock")" = "$$"
 rm -f "$PROJ/.git/baseline-review.lock"
+# A process that may not be signalled is running as well: to a call inside Claude Code's sandbox on
+# macOS that is every process it did not start (#869). Process 1 is one for any user but root.
+fresh; echo 1 > "$PROJ/.git/baseline-review.lock"
+t "a lock whose process may not be signalled refuses the review: exit 3" rc_is 3 review --task "$T/task"
+t "and names that process as well"      has "$T/review.out" "a review is already running in this worktree (process 1)."
+t "and leaves that lock as it was"      test "$(cat "$PROJ/.git/baseline-review.lock")" = 1
+rm -f "$PROJ/.git/baseline-review.lock"
 fresh; echo 999999 > "$PROJ/.git/baseline-review.lock"; echo 2 > "$STUB/codex.slow"
 ( cd "$PROJ" && PATH="$BIN:$SYS" "$BASELINE" review --task "$T/task" > "$T/race1.out" 2>&1; echo $? > "$T/race1.rc" ) &
 ( cd "$PROJ" && PATH="$BIN:$SYS" "$BASELINE" review --task "$T/task" > "$T/race2.out" 2>&1; echo $? > "$T/race2.rc" ) &
@@ -2708,6 +2715,11 @@ sleep 1
 PATH="$BIN:$SYS" "$BASELINE" update > "$T/update.out" 2>&1
 t "a release waits while a first round is running" has "$T/update.out" "update deferred"
 wait
+# Process 1 is one that may not be signalled, for any user but root (#869).
+echo 1 > "$PROJ/.git/baseline-review.lock"
+PATH="$BIN:$SYS" "$BASELINE" update > "$T/update.out" 2>&1
+t "and where the process that runs it may not be signalled" has "$T/update.out" "update deferred"
+rm -f "$PROJ/.git/baseline-review.lock"
 PATH="$BIN:$SYS" "$BASELINE" update > "$T/update.out" 2>&1
 t "and is installed once that round has failed without completing" at v4.0.5a
 fresh; w0=$(git -C "$PROJ" rev-parse work); review --task "$T/task"; git -C "$PROJ" commit -q -am "what was reviewed"
