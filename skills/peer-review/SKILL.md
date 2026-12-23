@@ -116,8 +116,10 @@ round.
   the output says, without the owner: put the comment file it names on the layer's issue (with no
   tracker, keep it with the plan file), then make the change smaller, split with `/plan` or with
   the part the findings keep landing on removed, and review what replaces it from step 2, with
-  `--restart`. Only when the output says an earlier review of this branch stopped as well does it
-  go to the owner, with the records it names. A round a reviewer could not answer does not count
+  `--restart`. Only when the output says an earlier review of this branch stopped as well, or when
+  the change is a piece of a larger one whose review stopped (a comment on that one's issue, or
+  kept with the plan file, says so; the output does not), does it go to the owner, with the record
+  of each stop, instead of being made smaller. A round a reviewer could not answer does not count
   and is not compared, and `--restart` does not start the count over. What is compared is the
   blocking findings left to fix: one dropped or kept as a note is not counted. Only the owner sets another number, for the
   whole machine: `git config --global baseline.maxRounds <n>`.
