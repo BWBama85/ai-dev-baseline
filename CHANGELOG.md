@@ -3,6 +3,23 @@
 Installs follow the newest `v*` tag, so each entry here reaches every project the next time work
 starts there.
 
+## 4.14.3
+
+`/plan` splits an issue it has planned before, where the work turned out too large for one review or
+its review stopped without a pass.
+
+### Fixed
+
+- **A planned issue is split where it turned out too large, or its review stopped.** `/implement`
+  sends the first kind to `/plan`, and `/peer-review` may send the second. But `/plan` was told to
+  leave an issue it had already planned as it was, unless a review had refused the change or the
+  branch was larger than a layer may be. An issue found too large before it was built, or one whose
+  review stopped on a change within the limits, could come back unsplit. A planned issue that nobody
+  asks to split is still left as it is.
+- **The split takes along what a stopped review left open.** Each blocking finding still open is
+  quoted in the issue of the layer that takes the code it is about. The layers are built on new
+  branches, whose reviewers would otherwise not be told what was open on the old one.
+
 ## 4.14.2
 
 `baseline review` no longer takes a folder it cannot write for a review that is running, nor, in
