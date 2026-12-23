@@ -32,9 +32,10 @@ branch red has it fixed and goes on.
   `/implement`, and counts towards no bound of a run. With `Merge: manual` the fix waits for you to
   merge it, and the release, asked for again, then goes on.
 - **`/implement` splits an issue that turns out to touch six or more files**, however few its lines.
-  `/plan` has done so since 4.8.0, but an issue found to need them only after it was planned was
-  built as one layer. Where such a change cannot be split, it is built whole, and its issue has at
-  least one line under `Done means` for each part of it.
+  `/plan` has done so since 4.8.0, and neither counts generated files, lockfiles or pure moves. But
+  an issue found to need that many only after it was planned was built as one layer. Where such a
+  change cannot be split, it is built whole, and its issue has at least one line under `Done means`
+  for each part of it.
 - **`/research` gives the command that closes an issue whose work is already done.** It said that
   `/plan` closes such an issue. `/plan` leaves one it has planned as it is, so that one stayed open,
   and `/next` went on offering it.
