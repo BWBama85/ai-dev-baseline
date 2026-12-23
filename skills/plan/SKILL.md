@@ -126,18 +126,25 @@ the address that shows the system's state, and what it shows once the change is 
      holds all of it; where those edits sit on the default branch, create a branch for them
      before committing.
   2. Build the layers as a stack on what the old branch was reviewed against (the default
-     branch, or the layer below it in an existing stack), bottom first, each passing the
-     project's check by itself. Carry the work over from the old branch one layer at a time; its
-     commits are not replayed, since they mix the layers. Take the files that belong wholly to
-     one layer with `git restore --source=<old branch> --staged --worktree -- <paths>` (which
-     also carries over a deletion), and a file several layers change by applying its hunks one
-     layer at a time.
+     branch, or the layer below it in an existing stack, which the old branch first leaves as
+     `/implement` step 2 says), bottom first, each passing the project's check by itself. Carry
+     the work over from the old branch one layer at a time; its commits are not replayed, since
+     they mix the layers. Before each layer, switch to the old branch, merge into it what that
+     layer will stand on (the up-to-date default branch, or the layer below it), and switch
+     back. This rewrites nothing, and without it a file taken from the old branch undoes what
+     has merged since, or what a review put into the layer below. What is left to carry over is
+     then `git diff <what the layer will stand on> <old branch>`. Take a file whose changes
+     there all belong to the layer with
+     `git restore --source=<old branch> --staged --worktree -- <paths>` (which also carries over
+     a deletion), and of any other file only the hunks that do. A layer that stood on the old
+     branch comes last: its own work is carried over in the same way, from its branch onto a new
+     one.
   3. Nothing is rebased or force-pushed except by `gh stack`, on the new stack's own branches.
      The old branch is never rewritten.
   4. Work on the old branch that belongs to no layer, something it grew that no issue asked
-     for, is filed as an issue of its own, written as this step writes one, or dropped. The
-     report says which, piece by piece.
-  5. Once the stack's pull requests are open, close the old pull request, where there is one,
+     for or that a review took out of a layer, is filed as an issue of its own, written as this
+     step writes one, or dropped. The report says which, piece by piece.
+  5. Once the stack's pull requests are open, close each old pull request, where there is one,
      with a comment naming them:
      `gh pr close <old number> --comment "Split into the stack #<bottom>, ..., #<top>."`
      Leave the old branch in place: deleting a branch is the owner's to ask for.
