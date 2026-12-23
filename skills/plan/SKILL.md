@@ -115,11 +115,14 @@ the address that shows the system's state, and what it shows once the change is 
   Where the host's tracker has no sub-issues or blocking links, list the layers in order in the
   parent issue and name the parent in each layer's issue.
 - **An issue you were asked to split** becomes the parent: leave its text as it is and file the
-  layers under it.
+  layers under it. Where its parts could all land in any order, and it is not itself a layer of a
+  stack, there is nothing to stack: file each part as its own issue, naming the original, and close
+  the original with a comment that lists them. A closed issue holds nothing back, so the parts
+  first take over its release goal and its blocking links, each link on the parts it concerns.
 - **A branch that already exists and has to be split** (its review was refused or stopped, or it
-  is larger than step 2 allows a layer): the branch's issue becomes the parent, and its layers are
-  filed under it as for an issue you were asked to split. Where the branch has no issue, first
-  file one that says what the branch is for, and that is the parent. Where the branch's review
+  is larger than step 2 allows a layer): the branch's issue becomes the parent or is closed, as
+  for an issue you were asked to split. Where the branch has no issue, first
+  file one that says what the branch is for, and split that. Where the branch's review
   stopped, quote each blocking finding it left open in the issue of the layer that takes the code
   it is about: the reviewers of a new branch are not shown what was open on the old one. Then:
   1. Commit everything the review covered, uncommitted edits included, so that the old branch
@@ -138,13 +141,14 @@ the address that shows the system's state, and what it shows once the change is 
      `git restore --source=<old branch> --staged --worktree -- <paths>` (which also carries over
      a deletion), and of any other file only the hunks that do. A layer that stood on the old
      branch comes last: its own work is carried over in the same way, from its branch onto a new
-     one.
+     one. A part that is an issue of its own is built in the same way, on a branch of its own from
+     the default branch.
   3. Nothing is rebased or force-pushed except by `gh stack`, on the new stack's own branches.
      The old branch is never rewritten.
   4. Work on the old branch that belongs to no layer, something it grew that no issue asked
      for or that a review took out of a layer, is filed as an issue of its own, written as this
      step writes one, or dropped. The report says which, piece by piece.
-  5. Once the stack's pull requests are open, close each old pull request, where there is one,
+  5. Once the new pull requests are open, close each old pull request, where there is one,
      with a comment naming them:
      `gh pr close <old number> --comment "Split into the stack #<bottom>, ..., #<top>."`
      Leave the old branch in place: deleting a branch is the owner's to ask for.
