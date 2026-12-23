@@ -213,8 +213,10 @@ Then ship the layer (step 6, as far as its pull request) and start the next one 
 
 **A change to a layer that has layers above it** (a finding on its pull request, something a
 later layer showed was missing): check that layer out with `gh stack checkout <branch>`, make the
-change, check it, commit it and take it through this step. Then `gh stack rebase --upstack`
-carries the layers above onto it, locally. A layer above keeps its pass where what it adds to
+change, check it, commit it and take it through this step. Then
+`gh stack rebase --upstack --no-trunk` carries the layers above onto it, locally. Run from the
+lowest layer without `--no-trunk`, it also moves that layer onto a default branch that has moved,
+and the layer loses the pass it has just had. A layer above keeps its pass where what it adds to
 the layer below, its own patch, is still the patch that passed: `baseline approved <branch>`
 exits 0 and says so. Where it answers no only for a note whose fix the rebase rewrote, record
 that outcome again with `--notes`, as above. A layer whose own patch changed (a conflict

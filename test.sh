@@ -2926,6 +2926,7 @@ t "and carried on from its lowest unapproved layer" says "$IMPL_SKILL" 'A starte
 t "the layers a layer was split into take its place, then those above it on new branches" says "$IMPL_SKILL" 'Where a layer was split (step 1), the layers it was split into take its place in the stack, and after them come the layers that stood above it, each on a new branch (`/plan` step 3).'
 t "which gh stack add cannot do while the split layer's branch is in the stack" says "$IMPL_SKILL" 'While its own branch is still in the stack, `gh stack add` can only put them on top of the work they were split from.'
 t "so then, and only then, the stack is made anew without it" says "$IMPL_SKILL" 'Only then, first end the stack and make it anew from the layers below that branch: ```bash gh stack unstack # its branches and pull requests stay gh stack init <the layers below> # bottom first; where there are none, the first new layer ```'
+t "a fixed layer's own pass outlives bringing the layers above onto it" says "$IMPL_SKILL" 'Then `gh stack rebase --upstack --no-trunk` carries the layers above onto it, locally. Run from the lowest layer without `--no-trunk`, it also moves that layer onto a default branch that has moved, and the layer loses the pass it has just had. A layer above keeps its pass where what it adds to the layer below, its own patch, is still the patch that passed: `baseline approved <branch>` exits 0 and says so.'
 t "a run may take n pieces with no issue of its own" says "$IMPL_SKILL" '- `/implement --continue <n>`, with no issue: up to `n` pieces of work, from the first.'
 t "with T3 Code's thread tools, each piece after the first in a thread of its own" says "$IMPL_SKILL" 'Where this session has T3 Code'"'"'s thread tools (`t3_thread_launch`, `t3_thread_read`, `t3_thread_organize`), each piece after the first starts in a thread of its own, so that no thread carries the earlier pieces in its context.'
 t "the next thread starts in this project and checkout, as this one" says "$IMPL_SKILL" '1. Start the next thread with `t3_thread_launch`, in this project and the checkout the run was started in, with this thread'"'"'s model and modes.'
@@ -3646,11 +3647,11 @@ git -C "$STK" switch -q work
 t "a layer reviewed with the layer below named as its base is approved" sapproved layer2
 git -C "$STK" switch -q layer2; stack
 t "a layer of a stack cannot be reviewed against any other base: exit 3" rc_is 3 sreview --restart --task "$T/task" --base main
-t "and it says to leave --base out"      has "$T/review.out" "Review it without --base"
+t "and it says to leave --base out"      has "$T/review.out" "'layer2' is a layer on top of 'work', which is not at the base given. Review it without --base, after gh stack rebase --upstack --no-trunk from 'work' if that has moved."
 git -C "$STK" switch -q work; git -C "$STK" commit -q --allow-empty -m "the layer below, ahead of the one above"
 git -C "$STK" switch -q layer2; stack
 t "nor against the layer below once that has moved ahead of it: exit 3" rc_is 3 sreview --restart --task "$T/task" --base work
-t "and it says the layer is not on top"  has "$T/review.out" "is not on top of 'work'"
+t "and it says the layer is not on top, with the command that leaves the default branch out" has "$T/review.out" "this layer is not on top of 'work' as it is now. Run gh stack rebase --upstack --no-trunk from 'work', then review again."
 git -C "$STK" rebase -q work
 git -C "$STK" switch -q work
 
@@ -3660,7 +3661,7 @@ t "and it says why"                      has "$T/approved.out" "the layer below,
 git -C "$STK" switch -q layer2
 stack
 t "a layer that is not on top of the one below is refused: exit 3" rc_is 3 sreview --task "$T/task"
-t "with the command that fixes it"       has "$T/review.out" "gh stack rebase --upstack"
+t "with the command that fixes it"       has "$T/review.out" "this layer is not on top of 'work' as it is now. Run gh stack rebase --upstack --no-trunk from 'work', then review again."
 git -C "$STK" rebase -q work
 stack; finding "counts wrong" > "$STUB/codex.reply"; sreview --task "$T/task" --reviewers codex,gemini
 t "a layer's review cannot change reviewers between rounds either: exit 3" rc_is 3 sreview --reviewers gemini
@@ -3669,7 +3670,7 @@ git -C "$STK" switch -q work; git -C "$STK" commit -q --allow-empty -m "and move
 git -C "$STK" switch -q layer2
 stack
 t "a review whose layer below moves between rounds cannot go on: exit 3" rc_is 3 sreview
-t "and it says to start again on the new one" has "$T/review.out" "has changed since this review began"
+t "and it says to start again on the new one" has "$T/review.out" "the layer below, 'work', has changed since this review began. Bring this layer onto it (gh stack rebase --upstack --no-trunk from 'work'), then start the review again: --restart --task <file>"
 t "with the reviewers it was asked for" has "$T/review.out" "--restart --task <file> --reviewers 'codex,gemini'"
 find "$STK/.git" -maxdepth 1 -name 'baseline-review' -exec rm -rf {} +
 stack true
@@ -3721,7 +3722,7 @@ t "as exactly what passed"               has "$T/approved.out" "is exactly what 
 git -C "$OWN" switch -q low
 printf 'a\nx\ny\nz\n' > "$OWN/lib.txt"; printf 'A\nB\n' > "$OWN/rep.txt"; echo other > "$OWN/other.txt"; git -C "$OWN" add -A; git -C "$OWN" commit -q -m "low, edited"
 t "once the layer below moves, the layer above is not yet on it: exit 1" rc_is 1 oapproved high
-t "and it says to bring it onto it"      has "$T/approved.out" "Bring high onto it (gh stack rebase --upstack)"
+t "and it says to bring it onto it"      has "$T/approved.out" "NOT APPROVED: the layer below, low, has changed since high passed. Bring high onto it (gh stack rebase --upstack --no-trunk), then ask again."
 git -C "$OWN" switch -q high
 # The line kept between the two replaced ones is gone below, so they are replaced in one hunk now,
 # which git renders as both removals before both additions.

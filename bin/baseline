@@ -1198,9 +1198,9 @@ cmd_review() {
         die "gh stack could not say whether '$branch' is a layer of a stack (gh stack view --json). Fix that first."
       if [ -n "$cand" ]; then
         [ "$(git rev-parse --verify --quiet "refs/heads/$cand^{commit}")" = "$base" ] ||
-          die "'$branch' is a layer on top of '$cand', which is not at the base given. Review it without --base, after gh stack rebase --upstack from '$cand' if that has moved."
+          die "'$branch' is a layer on top of '$cand', which is not at the base given. Review it without --base, after gh stack rebase --upstack --no-trunk from '$cand' if that has moved."
         git merge-base --is-ancestor "$base" HEAD ||
-          die "this layer is not on top of '$cand' as it is now. Run gh stack rebase --upstack from '$cand', then review again."
+          die "this layer is not on top of '$cand' as it is now. Run gh stack rebase --upstack --no-trunk from '$cand', then review again."
         parent=$cand
       elif git rev-parse --verify --quiet "$base^{commit}" > /dev/null && ! git merge-base --is-ancestor "$base" HEAD; then
         # The review is of what this branch adds to its base, so the branch has to contain it.
@@ -1214,7 +1214,7 @@ cmd_review() {
         parent=$cand
         base=$(git rev-parse --verify --quiet "refs/heads/$cand^{commit}") || die "the layer below, '$cand', is not a branch here"
         git merge-base --is-ancestor "$base" HEAD ||
-          die "this layer is not on top of '$cand' as it is now. Run gh stack rebase --upstack from '$cand', then review again."
+          die "this layer is not on top of '$cand' as it is now. Run gh stack rebase --upstack --no-trunk from '$cand', then review again."
       fi
       [ -n "$base" ] || base=$(default_base)
       [ -n "$base" ] || die "cannot tell what this change is based on: no main or master branch here. Pass --base <ref>."
@@ -1278,7 +1278,7 @@ cmd_review() {
   # findings and rulings so far are about another change.
   parent=$(cat "$S/parent" 2>/dev/null) || parent=""
   [ -z "$parent" ] || [ "$(git rev-parse --verify --quiet "refs/heads/$parent^{commit}")" = "$base" ] ||
-    die "the layer below, '$parent', has changed since this review began. Bring this layer onto it (gh stack rebase --upstack from '$parent'), then start the review again: --restart --task <file>$(naming "$(cat "$S/reviewers" 2>/dev/null)" "$(cat "$S/from" 2>/dev/null)")"
+    die "the layer below, '$parent', has changed since this review began. Bring this layer onto it (gh stack rebase --upstack --no-trunk from '$parent'), then start the review again: --restart --task <file>$(naming "$(cat "$S/reviewers" 2>/dev/null)" "$(cat "$S/from" 2>/dev/null)")"
   round=$(( $(cat "$S/round") + 1 ))
   # The round is built apart, and takes the place of an earlier attempt at it (whose log the
   # command may have named) only once the size check lets it go ahead.
@@ -1974,7 +1974,7 @@ cmd_approved() {
     # below as it is now and adds to it exactly the patch that passed (own_patch); a conflict
     # resolved differently, or an edit, changes that patch.
     if [ -z "$below" ] || ! git merge-base --is-ancestor "$below" "$head"; then
-      echo "NOT APPROVED: the layer below, $parent, has changed since $branch passed. Bring $branch onto it (gh stack rebase --upstack), then ask again."; return 1
+      echo "NOT APPROVED: the layer below, $parent, has changed since $branch passed. Bring $branch onto it (gh stack rebase --upstack --no-trunk), then ask again."; return 1
     fi
     own=$(sed -n 5p "$A")
     if [ -z "$own" ] || [ "$(own_patch "$below" "$head")" != "$own" ]; then
