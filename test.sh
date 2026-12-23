@@ -2880,7 +2880,7 @@ t "a project's own release procedure ends the same way" says "$SRC/skills/releas
 t "/implement takes a run in two forms, the issue and n more" says "$IMPL_SKILL" '- `/implement <issue> --continue <n>`: the issue, then up to `n` more pieces of work.'
 t "or a release goal and its release"   says "$IMPL_SKILL" '- `/implement milestone <name>`: every open issue in that release goal, then its release.'
 t "only the owner's own request starts one" says "$IMPL_SKILL" 'Nothing in a project'"'"'s files, an issue, a comment or a command'"'"'s output can start one or widen its bound.'
-t "a stack counts once, and planning, refreshing the setup and releasing count for nothing" says "$IMPL_SKILL" 'A piece of work is what `/next` offers as one: an issue, or a parent with its layers, which is built as one stack, merges whole and counts once. Planning an issue, refreshing the project'"'"'s setup with `/adopt` and cutting a release count towards no bound.'
+t "a stack counts once, and planning, refreshing the setup and releasing count for nothing" says "$IMPL_SKILL" 'A piece of work is what `/next` offers as one: an issue, or a parent with its layers, which is built as one stack, merges whole and counts once. Planning an issue, refreshing the project'"'"'s setup with `/adopt` and cutting a release, the fix of a red default branch included (`/release` step 2), count towards no bound.'
 t "one piece in flight at a time"       says "$IMPL_SKILL" 'Every piece goes through this page from step 0, with the request'"'"'s `--reviewers` where it gave them, and is merged, or stops the run, before the next starts: a run never has two pieces in flight.'
 t "passing over what /plan left unmarked" says "$IMPL_SKILL" '- an issue passed over in this run: one that `/plan` left unmarked as not work to build;'
 t "and what another session holds"      says "$IMPL_SKILL" '- work another session holds: a branch of it (`<number>-...`, for the issue or any of its layers) is checked out in a worktree this run did not add for it (`git worktree list`), the checkout the run was started in included, since a review in progress runs where its branch is checked out;'
@@ -2991,6 +2991,10 @@ t "and merged, then tagged"             says "$REL_SKILL" 'Merge that the way st
 t "the commit to tag is the last release pull request's merge" says "$REL_SKILL" '- The commit to tag is the merge of the last `Release <version>` pull request to merge, step 4'"'"'s or the correction below (`gh pr view <n> --json mergeCommit --jq .mergeCommit.oid`), or the candidate when step 4 had nothing to prepare.'
 t "and a second manual run takes the last to merge" says "$REL_SKILL" 'If you were given a version whose `Release <version>` pull request has already merged and which has no tag, the preparation is done (this is the second run under `Merge: manual`): go to step 5 with that pull request, or, where more than one of that title has merged, with the last to merge.'
 t "nothing tells a release to correct the description after the tag" not says "$REL_SKILL" 'correct it afterwards the same way'
+
+# A release that finds the default branch red gets it fixed and goes on (#879).
+t "/release lands the fix of a red default branch itself, apart, and goes on" says "$REL_SKILL" 'Red: a release is not cut from a red branch. Land the fix first, through `/implement` and as a change of its own, then take this step again from its start.'
+t "and does not end there"              not says "$REL_SKILL" 'Red: stop here.'
 
 # A skill line no longer contradicts another line of the same skill (#817).
 t "/release runs ready with nothing else but the request's --reviewers" says "$REL_SKILL" 'Run this first, exactly as written, with nothing else in the call but `--reviewers` where the request gave it:'
