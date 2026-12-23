@@ -150,7 +150,7 @@ the address that shows the system's state, and what it shows once the change is 
      step writes one, or dropped. The report says which, piece by piece.
   5. Once the new pull requests are open, close each old pull request, where there is one,
      with a comment naming them:
-     `gh pr close <old number> --comment "Split into the stack #<bottom>, ..., #<top>."`
+     `gh pr close <old number> --comment "Split into #<first>, ..., #<last>."`
      Leave the old branch in place: deleting a branch is the owner's to ask for.
 - **No tracker** (no remote, or a host without issues): write the same plan into a file, one
   section per layer in order. That file is what `/implement` works from.

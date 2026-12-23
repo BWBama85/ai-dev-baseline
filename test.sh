@@ -3061,7 +3061,7 @@ t "and a part that is an issue of its own goes on a branch of its own" says "$PL
 t "only gh stack rebases or force-pushes, on its own branches" says "$PLAN_SKILL" '3. Nothing is rebased or force-pushed except by `gh stack`, on the new stack'"'"'s own branches. The old branch is never rewritten.'
 t "work that belongs to no layer is filed or dropped" says "$PLAN_SKILL" '4. Work on the old branch that belongs to no layer, something it grew that no issue asked for or that a review took out of a layer, is filed as an issue of its own, written as this step writes one, or dropped. The report says which, piece by piece.'
 t "each old pull request is closed once the new ones are open" says "$PLAN_SKILL" '5. Once the new pull requests are open, close each old pull request, where there is one, with a comment naming them:'
-t "with a comment naming the stack"     says "$PLAN_SKILL" '`gh pr close <old number> --comment "Split into the stack #<bottom>, ..., #<top>."`'
+t "saying what it was split into, a stack or not" says "$PLAN_SKILL" '`gh pr close <old number> --comment "Split into #<first>, ..., #<last>."`'
 t "and the old branch is left in place" says "$PLAN_SKILL" 'Leave the old branch in place: deleting a branch is the owner'"'"'s to ask for.'
 t "the report names what went to no layer" says "$PLAN_SKILL" 'Where you split a branch that already exists, it also names that branch, and each piece of its work that went to no layer, with the issue it was filed as or the word dropped.'
 t "/implement points to it for an issue whose branch is too large" says "$IMPL_SKILL" 'So is an issue whose branch already exists and is too large: `/plan` step 3 says how that branch becomes a stack, and when its old pull request is closed.'
