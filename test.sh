@@ -3064,7 +3064,7 @@ t "each old pull request is closed once the new ones are open" says "$PLAN_SKILL
 t "saying what it was split into, a stack or not" says "$PLAN_SKILL" '`gh pr close <old number> --comment "Split into #<first>, ..., #<last>."`'
 t "and the old branch is left in place" says "$PLAN_SKILL" 'Leave the old branch in place: deleting a branch is the owner'"'"'s to ask for.'
 t "the report names what went to no layer" says "$PLAN_SKILL" 'Where you split a branch that already exists, it also names that branch, and each piece of its work that went to no layer, with the issue it was filed as or the word dropped.'
-t "/implement points to it for an issue whose branch is too large" says "$IMPL_SKILL" 'So is an issue whose branch already exists and is too large: `/plan` step 3 says how that branch becomes a stack, and when its old pull request is closed.'
+t "/implement points to it for an issue whose branch is too large, before its first review" says "$IMPL_SKILL" 'So is an issue whose branch already exists, has had no review yet and is too large: `/plan` step 3 says how that branch becomes a stack, and when its old pull request is closed.'
 t "the report gives every outcome and the order to build in" says "$PLAN_SKILL" 'The report lists every issue with its outcome, then the order to build in: release goal by version, then issues in no release goal, the oldest first within each, and an issue blocked by another always after it, with the `/implement` command for each piece of work as step 4 writes it.'
 
 # A layer is sized by its files as well as its lines (#782).
@@ -3073,6 +3073,7 @@ t "counting files as the lines are counted" says "$PLAN_SKILL" 'Files count as t
 t "or says what done means for each part" says "$PLAN_SKILL" 'A layer that cannot be split, because the project would not work after one of its parts without the others, has under `Done means` at least one line for each part of it.'
 t "an existing issue is sized by the same rule" says "$PLAN_SKILL" 'Where it must touch six or more files and cannot be split, they include a line for each part of it that has none.'
 t "and the README says so"              says "$SRC/README.md" 'A layer that must touch six or more files is split too, or, where it cannot be, its issue says what done means for each part of it.'
+t "/implement sends an issue to /plan for its files as well as its lines" says "$IMPL_SKILL" '- An issue that turns out to be too large for one review (`/plan` step 2: about 300 changed lines to aim for, 1,000 at most, which `baseline review` refuses to go past, and fewer than six files, however few the lines) is split with `/plan` before you build it, or, where a change to so many files cannot be split, gets from `/plan` a line under `Done means` for each part that has none.'
 
 # A Done-means line names what shows it, and the reviewers are given what the check printed (#781).
 t "the issue template asks each Done-means line for what shows it" has "$PLAN_SKILL" '- Each line names what to run, open or read, and what it shows when the layer is done.'
@@ -3165,7 +3166,7 @@ t "and what it asks of each"             says "$RES_SKILL" "Each is judged again
 t "only the owner's own request starts either form" says "$RES_SKILL" "Only the owner's own request starts either form. With no tracker, say that there are no issues to judge."
 t "what is left alone"                   says "$RES_SKILL" 'Pull requests, closed issues and issues of another repository are left alone.'
 t "a parent is judged once"              says "$RES_SKILL" 'A parent and its layers are judged once, on the parent.'
-t "work already done is not judged"      says "$RES_SKILL" 'An issue whose work is already on the default branch is not judged: the report names it with the commit, and `/plan` closes such an issue (its step 5).'
+t "work already done is not judged, and the report says what closes it" says "$RES_SKILL" '- An issue whose work is already on the default branch is not judged: the report names it with the commit and the command that closes it (`gh issue close <n> --comment "Done in <commit>"`).'
 t "nor what is not work to build"        says "$RES_SKILL" 'One that is not work to build (a question, an idea the owner is keeping) is not judged, and the report lists it.'
 t "nor an issue the owner reopened"      says "$RES_SKILL" 'An open issue that carries `research: set aside` is one that research closed and the owner reopened. It is not judged again, named or not, until the owner takes the label off, and the report lists it.'
 t "one with a branch is, and the report names it" says "$RES_SKILL" 'An issue with a branch or an open pull request is judged like any other, and the report names the branch.'
