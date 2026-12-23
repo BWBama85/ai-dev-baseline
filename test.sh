@@ -3001,6 +3001,7 @@ t "and does not end there"              not says "$REL_SKILL" 'Red: stop here.'
 t "a red release merge is not the commit to tag, the first green one after it is" says "$REL_SKILL" 'Where that commit is red (its CI has failed, or the project'"'"'s check where no CI runs for it), the commit to tag is instead the first one after it on the default branch that passes, which holds the fix.'
 t "with none yet, the fix lands first"  says "$REL_SKILL" 'Where none has passed once their CI has finished, land the fix first, as step 2 does for a red branch.'
 t "a release that finds its own merge red chooses the commit again" says "$REL_SKILL" '- Wait for the commit'"'"'s CI to pass, or run the project'"'"'s check on it where no CI runs for it. Red: do not tag it. Take this step again from its start, which says what to tag instead.'
+t "the README says which commit is tagged then" says "$SRC/README.md" 'Then it tags the exact merge commit, or, where that commit fails CI (or the project'"'"'s check, where no CI runs for it), the first one after it that passes, landing the fix first where none does.'
 
 # A skill line no longer contradicts another line of the same skill (#817).
 t "/release runs ready with nothing else but the request's --reviewers" says "$REL_SKILL" 'Run this first, exactly as written, with nothing else in the call but `--reviewers` where the request gave it:'
