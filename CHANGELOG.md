@@ -3,6 +3,32 @@
 Installs follow the newest `v*` tag, so each entry here reaches every project the next time work
 starts there.
 
+## 4.14.6
+
+A merge skips CI only where a passed run is known to have tested the very tree that landed. Every
+project is told to run `/adopt` once more, which brings its workflows in line.
+
+### Fixed
+
+- **A merge is no longer taken as tested because of a run against another branch.** In a workflow
+  `/adopt` has changed, the job `tested` skips the suites on the default branch where the tree that
+  landed has passed already. It took any passed run of the pull request's head as proof, where the
+  head held the base it was merged into. GitHub's record of a run names the head and not the merge
+  commit the run tested, so a head that had passed only while merged into another branch counted
+  too: for a pull request whose base was changed after its run, or for a second pull request with
+  the same head. `/adopt` now names the workflow's first plain checkout step after the commit it
+  checks out, and `tested` skips the suites only where that commit has the tree that landed. A
+  push it cannot prove this for runs in full. A merge whose head was behind the default branch is
+  now skipped too, where the run tested the tree that landed.
+
+### Changed
+
+- **`Setup` is 4.** `baseline ready` and `/next` tell each project set up before this release to run
+  `/adopt` again, and `/implement` does it before new work. A project whose workflows
+  `/adopt` does not change has only the `Setup` line to bring up to date for this release. A pull
+  request whose last run came before the refresh has no such name in its record, so its merge runs
+  in full.
+
 ## 4.14.5
 
 A fix at the bottom of a stack keeps the pass it has just had, and a release whose own merge fails CI
