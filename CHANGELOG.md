@@ -18,7 +18,7 @@ its review stopped without a pass.
   asks to split is still left as it is.
 - **The split takes along what a stopped review left open.** Each blocking finding still open is
   quoted in the issue of the layer that takes the code it is about. The layers are built on new
-  branches, and the reviewers of a new branch are not shown what was open on the old one.
+  branches, whose reviewers would otherwise not be told what was open on the old one.
 
 ## 4.14.2
 
