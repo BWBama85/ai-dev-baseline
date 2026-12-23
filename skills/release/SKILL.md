@@ -47,8 +47,8 @@ In this order, since each can change the answer to the next:
   out.
 - **A sound default branch.** Fetch. CI on the default branch's newest commit has passed. Where
   no CI runs for that commit (a project without CI, or one whose CI runs on pull requests only),
-  run the project's check on it. Red: stop here. A release is not cut from
-  a red branch, and fixing it is a task for `/implement`.
+  run the project's check on it. Red: a release is not cut from a red branch. Land the fix first,
+  through `/implement` and as a change of its own, then take this step again from its start.
 - **The last release** is the newest version tag in the project's own scheme that is reachable
   from the default branch. Its existing tags show the scheme (`v1.2.3`, or `1.2.3` with no
   prefix); use it wherever this page writes `vX.Y.Z`. For example
