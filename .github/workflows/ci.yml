@@ -1,5 +1,4 @@
 name: ci
-run-name: ${{ github.event_name == 'pull_request' && format('Pull request {0}, tested as {1}', github.event.pull_request.number, github.sha) || '' }}
 
 on:
   pull_request:
@@ -42,16 +41,17 @@ jobs:
              wf=$(gh api "repos/$REPO/actions/runs/$RUN" --jq .workflow_id) && [ -n "$wf" ] &&
              heads=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '.[] | select(.merged_at != null) | .head.sha'); then
             for head in $heads; do
-              # A run tests its head merged into a base, and records only the head. Its name, from
-              # run-name above, says which merge commit that was.
-              runs=$(gh api "repos/$REPO/actions/workflows/$wf/runs?event=pull_request&status=success&head_sha=$head" \
-                --jq '.workflow_runs[] | .html_url as $url | .display_title | capture("^Pull request [0-9]+, tested as (?<sha>[0-9a-f]{40})$") | "\(.sha) \($url)"') || continue
-              while read -r commit run; do
+              runs=$(gh api "repos/$REPO/actions/workflows/$wf/runs?event=pull_request&status=success&head_sha=$head" --jq '.workflow_runs[].id') || continue
+              for run in $runs; do
+                # A run tests its head merged into a base, and its record holds only the head. The
+                # name of its checkout step says which merge commit that was.
+                commit=$(gh api "repos/$REPO/actions/runs/$run/jobs?per_page=100" \
+                  --jq 'first(.jobs[].steps[]?.name | select(test("^Check out [0-9a-f]{40}$")) | .[10:])') || continue
                 [ -n "$commit" ] && [ "$(gh api "repos/$REPO/commits/$commit" --jq .commit.tree.sha)" = "$tree" ] || continue
-                echo "The tree of $SHA is the tree of $commit, which this workflow passed in $run. The suites do not run again."
+                echo "The tree of $SHA is the tree of $commit, which this workflow passed in run $run. The suites do not run again."
                 skip=true
                 break 2
-              done <<< "$runs"
+              done
             done
           fi
           [ "$skip" = true ] || echo "No passed run of this workflow covers the tree of $SHA: the suites run in full."
@@ -63,7 +63,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out ${{ github.sha }}
+        uses: actions/checkout@v7
       - name: Install shellcheck
         run: command -v shellcheck || sudo apt-get install -y shellcheck
       - name: Lint

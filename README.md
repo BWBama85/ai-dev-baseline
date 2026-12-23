@@ -201,9 +201,9 @@ footprint. `AGENTS.md` is the one instruction file Claude, Codex and Gemini all 
 file, state directory, per-project hook or CI is added. Where the project already has CI on
 GitHub Actions, a workflow of a plain shape is changed so that its jobs have a time limit, a newer
 push to a pull request stops the run on the older head, and a merge is not run in full again where
-GitHub's records show that the same workflow passed that exact tree for the merged pull request; a
-push those records do not cover runs in full. For that, a pull request's runs are named after the
-commit they tested, and no longer after its title. Any other workflow is left as it is and named
+GitHub's records show that the same workflow passed the merged pull request's head and that what
+that run tested had the exact tree that landed; a push those records do not cover runs in full. For
+that, the workflow's first checkout step is named after the commit it checks out. Any other workflow is left as it is and named
 in `/adopt`'s report. Removing the block, the `@AGENTS.md` line and any `linguist-generated` lines it added, and reverting those workflow
 changes, undoes it.
 What `/adopt` and `/plan` put in the project's tracker, below, stays there.
