@@ -3,6 +3,43 @@
 Installs follow the newest `v*` tag, so each entry here reaches every project the next time work
 starts there.
 
+## 4.14.4
+
+Splitting a branch no longer undoes what merged meanwhile, and a release that finds the default
+branch red has it fixed and goes on.
+
+### Fixed
+
+- **Splitting a branch keeps what has merged since.** `/plan` takes whole files over from the old
+  branch. Where the default branch had changed such a file in the meantime, the new layer took the
+  merged lines out again, and nothing reported a conflict. The same went for what a review had put
+  into the layer below. What a new layer will stand on is now merged into the old branch before
+  anything is taken from it, which adds to that branch and rewrites nothing.
+- **A layer of a started stack can be split where it stands.** Its parts take its place in the
+  stack, and the layers that stood above it follow them on new branches. Until now `gh stack add`
+  was refused there, or put the parts on top of the work they were split from.
+- **A planned issue is closed once it is split into parts that could land in any order.** Each part
+  is an issue of its own, and together they take over its release goal and its blocking links. The
+  original used to stay open: `/next` went on offering it as work to build, ahead of its own parts,
+  and its release goal did not empty. An issue whose parts depend on each other, or that is itself a
+  layer of a stack, still becomes the parent of its parts.
+- **A piece of a change whose review stopped goes to you when its own review stops as well.** Stops
+  are counted by branch, and the pieces are built on new ones. So this one read as a first stop: the
+  piece was split again, and more rounds were paid for. The first stop of any other change is still
+  handled without you.
+- **A release that finds the default branch red has it fixed first, and goes on.** `/release` used
+  to stop there, which left the fix to you. The fix lands as a change of its own, through
+  `/implement`, and counts towards no bound of a run. With `Merge: manual` the fix waits for you to
+  merge it, and the release, asked for again, then goes on.
+- **`/implement` splits an issue that turns out to touch six or more files**, however few its lines.
+  `/plan` has done so since 4.8.0, and neither counts generated files, lockfiles or pure moves. But
+  an issue found to need that many only after it was planned was built as one layer. Where such a
+  change cannot be split, it is built whole, and its issue has at least one line under `Done means`
+  for each part of it.
+- **`/research` gives the command that closes an issue whose work is already done.** It said that
+  `/plan` closes such an issue. `/plan` leaves one it has planned as it is, so that one stayed open,
+  and `/next` went on offering it.
+
 ## 4.14.3
 
 `/plan` splits an issue it has planned before, where the work turned out too large for one review or

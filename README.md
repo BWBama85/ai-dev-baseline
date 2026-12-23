@@ -42,7 +42,9 @@ you ──▶ Claude: ready ▶ understand ▶ build ▶ check ──▶ Codex �
    right size passes in one to three rounds. A review that has gone five without a pass stops, and
    so does one whose third or later round leaves no fewer blocking findings to fix than the round
    before it, since its fixes are making as many problems as they close: no reviewer is asked again, the findings still open go on the change's issue, and the change is
-   made smaller and reviewed anew. The owner can set another number for the machine with
+   made smaller and reviewed anew. When the review of the smaller change stops as well, or that of a
+   piece the change was split into, it goes to you, with the record of each stop. The owner can set
+   another number of rounds for the machine with
    `git config --global baseline.maxRounds <n>`. Each note gets an outcome before the change ships: fixed when that is cheap and
    plainly right, filed as an issue when it is real work, or left with its reason. The notes and
    their outcomes go in the pull request's body, and `baseline approved` refuses while one has
@@ -362,7 +364,8 @@ label, or, on a host without labels, the same words in the comment's first line:
 
 Research closes an issue that every agent set aside, as not planned, unless work on it has started
 or an open issue waits on it. Expect some of these to be wrong: the report lists each with its
-reason and the command that reopens it. Reopening the issue overrules the close: nothing else on
+reason and the command that reopens it. A parent's open layers in the same repository are closed
+with it, and the report has the command for each of those as well. Reopening the issue overrules the close: nothing else on
 it was changed, and research leaves it alone until you take the label off. Any other label you
 overrule by changing it.
 
@@ -378,8 +381,11 @@ one. The `Release:` line of its block says how:
 | `Release: tag` | A version tag on the default branch is the release. |
 | `Release: see <file>` | The project has its own release procedure, and `/release` follows it. |
 
-With `tag`, `/release` checks that the default branch is green and that something has merged
-since the last tag, and chooses the version from what changed. It reads the project's README, and
+With `tag` and with `see <file>`, `/release` needs a green default branch. Where it is red, the fix
+lands first, through `/implement` and as a change of its own.
+
+With `tag`, `/release` checks that something has merged since the last tag, and chooses the version
+from what changed. It reads the project's README, and
 the documentation the README links to inside the repository, against what the release holds, and
 lands the version, the changelog entry and the corrections the README needs through the same
 review as any change. Then it tags the exact merge commit, and only a commit the README
