@@ -389,11 +389,12 @@ from what changed. It reads the project's README, and
 the documentation the README links to inside the repository, against what the release holds, and
 lands the version, the changelog entry and the corrections the README needs through the same
 review as any change. Then it tags the exact merge commit, or, where that commit fails CI (or the
-project's check, where no CI runs for it), the first one after it that passes, landing the fix
-first where none does. It tags only a commit the README describes, and waits for whatever the tag
-starts (a build, a deploy): a failure there is fixed in a new patch release. Where the host has
-releases and the tag has none yet, it publishes the release, with the changelog entry as its notes,
-or the pull requests merged since the last release where the project keeps no changelog. A tag is never moved or deleted: a release that
+project's check, where no CI runs for it), the first one after it on the default branch that
+passes. Where none has passed once their CI has finished, it lands the fix first. It tags only a
+commit the README describes, and waits for whatever the tag starts (a build, a deploy): a failure
+there is fixed in a new patch release. Where the host has releases and the tag has none yet, it
+publishes the release, with the changelog entry as its notes, or the pull requests merged since the
+last release where the project keeps no changelog. A tag is never moved or deleted: a release that
 turns out wrong is followed by a patch.
 
 A project whose release needs more than that (a build script, an artifact, a migration step)
