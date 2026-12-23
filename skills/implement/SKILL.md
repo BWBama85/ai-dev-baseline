@@ -90,8 +90,10 @@ Work is tracked as issues, and one issue is one layer: one branch, one pull requ
   its parts, one that was open already included, each of which carries the mark or is planned
   first. One that `/plan` closed, or left unmarked as not work to build, is not built: say so.
 - An issue that turns out to be too large for one review (`/plan` step 2: about 300 changed lines
-  to aim for, 1,000 at most, which `baseline review` refuses to go past) is split with `/plan`
-  before you build it. So is an issue whose branch already exists and is too large: `/plan`
+  to aim for, 1,000 at most, which `baseline review` refuses to go past, and fewer than six files,
+  however few the lines) is split with `/plan` before you build it, or, where a change to so many
+  files cannot be split, gets from `/plan` a line under `Done means` for each part that has none.
+  So is an issue whose branch already exists, has had no review yet and is too large: `/plan`
   step 3 says how that branch becomes a stack, and when its old pull request is closed.
 - Read the project's instructions, including the lessons in its baseline block, and the code or
   system you are about to change.

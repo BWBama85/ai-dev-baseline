@@ -128,7 +128,7 @@ ready, and say that `/research`, run again once it has merged, carries on.
 - Pull requests, closed issues and issues of another repository are left alone.
 - A parent and its layers are judged once, on the parent.
 - An issue whose work is already on the default branch is not judged: the report names it with the
-  commit, and `/plan` closes such an issue (its step 5).
+  commit and the command that closes it (`gh issue close <n> --comment "Done in <commit>"`).
 - One that is not work to build (a question, an idea the owner is keeping) is not judged, and the
   report lists it.
 - An open issue that carries `research: set aside` is one that research closed and the owner
