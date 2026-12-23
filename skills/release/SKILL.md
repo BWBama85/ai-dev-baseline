@@ -107,7 +107,11 @@ nothing to prepare: go to step 5. Otherwise:
 
 - The commit to tag is the merge of the last `Release <version>` pull request to merge, step 4's
   or the correction below (`gh pr view <n> --json mergeCommit --jq .mergeCommit.oid`), or the
-  candidate when step 4 had nothing to prepare. Fetch, so that the commit is here, and confirm it is on the default branch
+  candidate when step 4 had nothing to prepare. Where that commit is red (its CI has failed, or the
+  project's check where no CI runs for it), the commit to tag is instead the first one after it on
+  the default branch that passes, which holds the fix. Where none has passed once their CI has
+  finished, land the fix first, as step 2 does for a red branch. Fetch, so that the commit is here,
+  and confirm it is on the default branch
   (`git merge-base --is-ancestor <commit> origin/<default>`).
 - Read again what it holds beyond the last release, as in step 2: that is this release,
   including anything that merged while it was being prepared.
@@ -123,7 +127,8 @@ nothing to prepare: go to step 5. Otherwise:
     choosing the version afresh and not the one you were given. In step 4 the given-up version's
     number and changelog entry become the new version's: the changelog never lists a release
     that did not happen.
-- Wait for the commit's CI to pass, or run the project's check on it where no CI runs for it.
+- Wait for the commit's CI to pass, or run the project's check on it where no CI runs for it. Red:
+  do not tag it. Take this step again from its start, which says what to tag instead.
 - Tag it and push the tag, nothing else:
 
   ```bash

@@ -2997,6 +2997,11 @@ t "nothing tells a release to correct the description after the tag" not says "$
 t "/release lands the fix of a red default branch itself, apart, and goes on" says "$REL_SKILL" 'Red: a release is not cut from a red branch. Land the fix first, through `/implement` and as a change of its own, then take this step again from its start.'
 t "and does not end there"              not says "$REL_SKILL" 'Red: stop here.'
 
+# A release whose own merge is red is tagged at the first green commit after it, which holds the fix (#886).
+t "a red release merge is not the commit to tag, the first green one after it is" says "$REL_SKILL" 'Where that commit is red (its CI has failed, or the project'"'"'s check where no CI runs for it), the commit to tag is instead the first one after it on the default branch that passes, which holds the fix.'
+t "with none yet, the fix lands first"  says "$REL_SKILL" 'Where none has passed once their CI has finished, land the fix first, as step 2 does for a red branch.'
+t "a release that finds its own merge red chooses the commit again" says "$REL_SKILL" '- Wait for the commit'"'"'s CI to pass, or run the project'"'"'s check on it where no CI runs for it. Red: do not tag it. Take this step again from its start, which says what to tag instead.'
+
 # A skill line no longer contradicts another line of the same skill (#817).
 t "/release runs ready with nothing else but the request's --reviewers" says "$REL_SKILL" 'Run this first, exactly as written, with nothing else in the call but `--reviewers` where the request gave it:'
 t "and no line of its step 0 forbids the --reviewers it requires" not says "$REL_SKILL" 'with nothing else in the call:'
