@@ -2173,7 +2173,7 @@ t "and when the loop ends"              says "$SRC/skills/peer-review/SKILL.md" 
 t "and that a failed round from the third is followed as it says" says "$SRC/skills/peer-review/SKILL.md" "From the third round without a pass, a failed round says how the review stands, and you follow what it says before any fix or dispute."
 t "and the rules say when a review stops" says "$SRC/rules/baseline.md" "The loop runs until every reviewer passes, or until the review stops: at five rounds without a pass, or from the third round at one that leaves no fewer blocking findings to fix than the round before it."
 t "and that the author acts on it without the owner" says "$SRC/skills/peer-review/SKILL.md" "Do what the output says, without the owner: put the comment file it names on the layer's issue (with no tracker, keep it with the plan file), then make the change smaller, split with \`/plan\` or with the part the findings keep landing on removed, and review what replaces it from step 2, with \`--restart\`."
-t "until the change that replaced it stops as well" says "$SRC/skills/peer-review/SKILL.md" "Only when the output says an earlier review of this branch stopped as well does it go to the owner, with the records it names."
+t "until the change that replaced it stops as well" says "$SRC/skills/peer-review/SKILL.md" "Only when the output says an earlier review of this branch stopped as well, or when the change is a piece of a larger one whose review stopped (a comment on that one's issue, or kept with the plan file, says so; the output does not), does it go to the owner, with the record of each stop, instead of being made smaller."
 
 fi
 
