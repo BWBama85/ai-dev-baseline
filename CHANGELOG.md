@@ -3,6 +3,33 @@
 Installs follow the newest `v*` tag, so each entry here reaches every project the next time work
 starts there.
 
+## 4.14.5
+
+A fix at the bottom of a stack keeps the pass it has just had, and a release whose own merge fails CI
+still gets its tag. Codex has to be 0.180.0 or later.
+
+### Changed
+
+- **The `codex` CLI has to be 0.180.0 or later.** Where your Codex `config.toml` sets a reasoning
+  effort, a review now passes it on with `--effort`, which 0.180.0 brought. That release also
+  deprecated the way it was passed until now, so each such review logged a warning. An older Codex
+  does not know the option, and no review runs there with an effort set until Codex is updated.
+
+### Fixed
+
+- **A fix to the lowest layer of a stack keeps its pass when the default branch has moved.**
+  `/implement` brings the layers above onto a fixed layer with `gh stack rebase --upstack`. Run from
+  the lowest layer, that also moved the layer itself onto the default branch. Where anything had
+  merged since the stack was started, the layer lost the pass it had just had, and its review was
+  paid for again. The command now has `--no-trunk`, which leaves the fixed layer where it is, and so
+  do the messages of `baseline` that give it.
+- **A release whose own merge is red is tagged at the first green commit after it.** `/release`
+  named the merge of its `Release <version>` pull request as the commit to tag, also where CI had
+  failed on it, and then waited for a pass that could not come. It now tags the first commit after it
+  on the default branch that passes, which holds the fix. Where none has passed once their CI has
+  finished, the fix lands first, as a change of its own. A release whose merge is green is tagged at
+  that merge, as before.
+
 ## 4.14.4
 
 Splitting a branch no longer undoes what merged meanwhile, and a release that finds the default
