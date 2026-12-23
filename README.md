@@ -154,10 +154,10 @@ is sent goes to the host that serves its model for your OpenRouter account.
 ## Install
 
 You need Claude Code, `git` 2.34 or later with OpenSSH's `ssh-keygen` 8.2 or later, `jq`, and the
-`codex` CLI signed in. Two more reviewers are there for when you name them, and each needs its CLI
-only then: `agy` (the Antigravity CLI, which is how Gemini is reached), and `pi` signed in to
-OpenRouter, which reviews with Kimi K3.1 Pro and is billed per token on your OpenRouter key. Works
-on macOS and Linux (WSL included), with any bash from 3.2.
+`codex` CLI 0.180.0 or later, signed in. Two more reviewers are there for when you name them, and
+each needs its CLI only then: `agy` (the Antigravity CLI, which is how Gemini is reached), and `pi`
+signed in to OpenRouter, which reviews with Kimi K3.1 Pro and is billed per token on your OpenRouter
+key. Works on macOS and Linux (WSL included), with any bash from 3.2.
 
 ```bash
 git clone https://github.com/BWBama85/ai-dev-baseline ~/Code/ai-dev-baseline

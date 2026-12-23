@@ -16,7 +16,7 @@
 command -v codex >/dev/null 2>&1 || { echo "the codex CLI is not on PATH. Install it (npm install -g @openai/codex) and sign in (codex login)."; exit 127; }
 [ "${1:-}" != "--version" ] || exec codex --version
 # Leaving the owner's config out also leaves out their choice of model, so that is passed on:
-# the model by its own flag, and the reasoning effort by -c, which has no flag of its own.
+# the model and the reasoning effort, each by its own flag (--effort needs Codex 0.180.0).
 cfg="${CODEX_HOME:-$HOME/.codex}/config.toml"
 set -- "$@" --
 for key in model model_reasoning_effort; do
@@ -24,7 +24,7 @@ for key in model model_reasoning_effort; do
     sed -nE "s/^[[:space:]]*${key}[[:space:]]*=[[:space:]]*[\"']([A-Za-z0-9._-]+)[\"'][[:space:]]*(#.*)?$/\1/p" | head -n 1)
   [ -z "$value" ] || case $key in
     model) set -- "$@" --model "$value" ;;
-    *) set -- "$@" -c "$key=\"$value\"" ;;
+    *) set -- "$@" --effort "$value" ;;
   esac
 done
 prompt=$1 schema=$2 reply=$3 view=$4
