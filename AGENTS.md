@@ -57,7 +57,7 @@ It reviews where it is named: in a project's `baseline.reviewers` setting, or wi
 Installs follow the newest `v*` tag that has no hyphen, not `main`: that tag is what "a new
 release" means, and every project picks it up the next time work starts there. `/release` cuts
 one (`Release: tag` in the block below): it bumps `VERSION` and adds the `CHANGELOG.md` entry in
-a pull request, and tags the merge commit once that has merged. A tag with a hyphen
+a pull request, and once that has merged tags the commit its step 5 names. A tag with a hyphen
 (`v4.1.0-rc.1`) is a pre-release that no install follows.
 
 Every release tag is signed: an install refuses any other, and checks it against the
