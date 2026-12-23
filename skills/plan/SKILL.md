@@ -40,9 +40,10 @@ Every issue this skill files or sizes, a parent included, gets two things:
   `gh issue list --state open --search "<key words>"`.
 - An issue that carries the mark has been sized already: report it, with its layers where it is a
   parent, and the command that builds it as step 4 writes it, and stop. The one exception is an
-  issue you were asked to split because its review refused it, or because its branch already
-  exists and is larger than step 2 allows a layer: that goes on at step 2, and step 3 says how
-  such a branch is split.
+  issue you were asked to split because it turned out, before it was built, to be too large for
+  one review, because its review refused it or stopped, or because its branch already exists and
+  is larger than step 2 allows a layer: that goes on at step 2, and step 3 says how a branch that
+  already exists is split.
 - Asked for the project's existing issues, or for an issue that does not carry the mark, go on at
   step 5.
 
@@ -115,8 +116,8 @@ the address that shows the system's state, and what it shows once the change is 
   parent issue and name the parent in each layer's issue.
 - **An issue you were asked to split** becomes the parent: leave its text as it is and file the
   layers under it.
-- **A branch that already exists and is too large** (its review was refused, or it is larger
-  than step 2 allows a layer): the branch's issue becomes the parent, and its layers are
+- **A branch that already exists and has to be split** (its review was refused or stopped, or it
+  is larger than step 2 allows a layer): the branch's issue becomes the parent, and its layers are
   filed under it as for an issue you were asked to split. Where the branch has no issue, first
   file one that says what the branch is for, and that is the parent. Then:
   1. Commit everything the review covered, uncommitted edits included, so that the old branch
