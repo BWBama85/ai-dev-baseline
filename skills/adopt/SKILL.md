@@ -68,7 +68,7 @@ part of adoption.
 - Merge: auto
 - PR review: codex
 - Release: none
-- Setup: 3
+- Setup: 4
 
 ### Lessons
 
@@ -133,8 +133,8 @@ and step 5 holds the project to every standard. Do not add CI to a project that 
 
 Where the CI is GitHub Actions, look at each workflow under `.github/workflows/` that runs on
 `pull_request`. `/adopt` changes one only where the file has this shape, leaving out what this
-page adds (the `concurrency` and the job `tested` below, and the `needs` and condition that
-`tested` gives other jobs):
+page adds (the `run-name`, the `concurrency` and the job `tested` below, and the `needs` and
+condition that `tested` gives other jobs):
 
 - Its triggers are `pull_request` with no settings, and `push` with `branches: [<the default
   branch>]` alone, or no `push` at all.
@@ -172,6 +172,14 @@ adoption and on every refresh, in the adoption's pull request. On a refresh, wha
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
   ```
 
+- Its top-level `run-name` is exactly this, in place of any it had. GitHub's record of a pull
+  request's run names the head and not the merge commit the run tested, so the run's name says it,
+  for `tested` below to read. Runs of any other event keep the name GitHub gives them.
+
+  ```yaml
+  run-name: ${{ github.event_name == 'pull_request' && format('Pull request {0}, tested as {1}', github.event.pull_request.number, github.sha) || '' }}
+  ```
+
 - It runs on a push to the default branch too: add that trigger where it lacks one, so that a
   tree no pull request's run covered is tested where it lands. Add the job `tested` below,
   exactly as written, and give every other job `needs: tested` and the condition
@@ -179,8 +187,8 @@ adoption and on every refresh, in the adoption's pull request. On a refresh, wha
 
   ```yaml
     tested:
-      # On a push to the default branch: has this workflow already passed this exact tree, on the
-      # head of the pull request that merged it? Only a proven yes skips the suites.
+      # On a push to the default branch: has this workflow already passed this exact tree, for the
+      # pull request that merged it? Only a proven yes skips the suites.
       if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
       runs-on: ubuntu-latest
       timeout-minutes: 5
@@ -204,35 +212,34 @@ adoption and on every refresh, in the adoption's pull request. On a refresh, wha
             skip=false
             if tree=$(gh api "repos/$REPO/commits/$SHA" --jq .commit.tree.sha) && [ -n "$tree" ] &&
                wf=$(gh api "repos/$REPO/actions/runs/$RUN" --jq .workflow_id) && [ -n "$wf" ] &&
-               prs=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '.[] | select(.merged_at != null) | "\(.head.sha) \(.base.sha // "")"'); then
-              while read -r head base; do
-                [ -n "$head" ] && [ -n "$base" ] || continue
-                [ "$(gh api "repos/$REPO/commits/$head" --jq .commit.tree.sha)" = "$tree" ] || continue
-                # A run tests the head merged into the base of its day. The base only moves on, so
-                # a head that holds the base it was merged into held every earlier one, and each run
-                # of it tested its tree. (A run's own record of its base is gone once it has merged.)
-                [ "$(gh api "repos/$REPO/compare/$base...$head" --jq .behind_by)" = 0 ] || continue
-                passed=$(gh api "repos/$REPO/actions/workflows/$wf/runs?event=pull_request&status=success&head_sha=$head" \
-                  --jq '.workflow_runs[0].html_url // ""') || continue
-                [ -n "$passed" ] || continue
-                echo "The tree of $SHA is the tree of pull request head $head, which this workflow passed in $passed. The suites do not run again."
-                skip=true
-                break
-              done <<< "$prs"
+               heads=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '.[] | select(.merged_at != null) | .head.sha'); then
+              for head in $heads; do
+                # A run tests its head merged into a base, and records only the head. Its name, from
+                # run-name above, says which merge commit that was.
+                runs=$(gh api "repos/$REPO/actions/workflows/$wf/runs?event=pull_request&status=success&head_sha=$head" \
+                  --jq '.workflow_runs[] | .html_url as $url | .display_title | capture("^Pull request [0-9]+, tested as (?<sha>[0-9a-f]{40})$") | "\(.sha) \($url)"') || continue
+                while read -r commit run; do
+                  [ -n "$commit" ] && [ "$(gh api "repos/$REPO/commits/$commit" --jq .commit.tree.sha)" = "$tree" ] || continue
+                  echo "The tree of $SHA is the tree of $commit, which this workflow passed in $run. The suites do not run again."
+                  skip=true
+                  break 2
+                done <<< "$runs"
+              done
             fi
             [ "$skip" = true ] || echo "No passed run of this workflow covers the tree of $SHA: the suites run in full."
             echo "skip=$skip" >> "$GITHUB_OUTPUT"
   ```
 
   `tested` lets the suites be skipped only where GitHub's own records of the pull request, the
-  commits and the runs prove it: the pushed commit has the tree of the head of a merged pull
-  request, the head holds the base that pull request was merged into, and this workflow passed
-  that head on `pull_request`. A run tests the head merged into the base of its day, and a head
-  that holds the last base held every earlier one, so the merge each run tested had that tree
-  too. Its log names that run and that head, and the jobs it skips report success. Every other
-  push runs in full, and so does one whose lookup fails. Nothing a pull request's author writes
-  (its title, body, branch name or commit messages) is read. Pull requests run as before, each in
-  full.
+  runs and the commits prove it: the pushed commit came from a merged pull request, this workflow
+  passed that pull request's head on `pull_request`, and the merge commit that run tested, which
+  its name gives, has the tree of the pushed commit. So a run that merged the same head into
+  another branch does not count, whether the pull request changed its base since or another pull
+  request shared its head. Its log names that run and that commit, and the jobs it skips report
+  success. Every other push runs in full: one whose lookup fails, and one whose pull request last
+  ran before the workflow had this `run-name`, among them. The `run-name` holds nothing that a pull
+  request's author writes (its title, body, branch name or commit messages). Pull requests run as
+  before, each in full.
 
 Any other workflow stays exactly as it is, whatever it misses: say in the report which part of
 the shape it lacks. So does CI that runs somewhere other than GitHub Actions. What either misses
