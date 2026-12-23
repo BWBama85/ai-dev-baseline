@@ -119,7 +119,9 @@ the address that shows the system's state, and what it shows once the change is 
 - **A branch that already exists and has to be split** (its review was refused or stopped, or it
   is larger than step 2 allows a layer): the branch's issue becomes the parent, and its layers are
   filed under it as for an issue you were asked to split. Where the branch has no issue, first
-  file one that says what the branch is for, and that is the parent. Then:
+  file one that says what the branch is for, and that is the parent. Where the branch's review
+  stopped, quote each blocking finding it left open in the issue of the layer that takes the code
+  it is about: the reviewers of a new branch are not shown what was open on the old one. Then:
   1. Commit everything the review covered, uncommitted edits included, so that the old branch
      holds all of it; where those edits sit on the default branch, create a branch for them
      before committing.
