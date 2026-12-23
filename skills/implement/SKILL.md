@@ -130,6 +130,18 @@ exactly as it is and do this task in a separate git worktree. Name a branch afte
   branch>` brings it here, the layers whose `baseline approved <branch>` exits 0 are kept as they
   are, work goes on at the lowest layer that does not, and `gh stack add` adds only the layers
   that have no branch yet.
+
+  Where a layer was split (step 1), its own branch and the layers above it leave the stack first:
+  `gh stack add` adds only at the top, which would put the new layers on the work they were split
+  from. A layer leaves when the stack is ended and made anew from the ones below:
+
+  ```bash
+  gh stack unstack                   # its branches and pull requests stay
+  gh stack init <the layers below>   # bottom first; where there are none, the first new layer
+  ```
+
+  Then the layers it was split into are added in its place, and after them, each on a new branch,
+  the layers that stood above it (`/plan` step 3).
 - **More than one, on a host without stacked pull requests, or from a fork:** one layer at a time. Take each from
   here to a merged pull request before you start the next. With `Merge: manual`
   that means stopping once a layer's pull request is ready: report it and the issues still to
