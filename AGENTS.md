@@ -119,7 +119,7 @@ An issue titled `lesson: ...` is a lesson some project found that holds everywhe
 - PR review: codex
 - Release: tag
 - Issues: planned
-- Setup: 3
+- Setup: 4
 
 ### Lessons
 
