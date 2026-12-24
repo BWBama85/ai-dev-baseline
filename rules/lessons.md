@@ -16,3 +16,4 @@ says when it applies and ends with where it came from, in brackets.
 - Review: where the task file records that part of the issue moved to another named issue (a split) or was settled by an owner decision, that record supersedes the issue's original text; do not flag the moved or decided behaviour as a dropped requirement.
 - A check that depends on what code means (operator precedence, assignment targets, name resolution) uses the language's own parser or compiler, never a hand-written token scan or precedence table.
 - When code relies on an outside service's records, probe them in the state the code will meet them in, a merged pull request and not an open one: a service can empty a record once its subject changes state (#796).
+- When a script limits how many jobs run at once, the limit is seen to hold, by counting what runs, before anything heavy is started behind it: in a `zsh` script `$(jobs -r | wc -l)` is always 0, so a limit built on it never applies (#897).

@@ -2542,6 +2542,7 @@ t "and a schedule that keeps failing goes or is fixed" says "$SRC/rules/baseline
 t "jobs have a time limit, and dependencies a cache" says "$SRC/rules/baseline.md" '- **No waste in a run.** Every job has a time limit where the host has one, and dependencies come from a cache keyed on the lockfile where installing them takes real time.'
 t "the required result always reports" says "$SRC/rules/baseline.md" '- **The required result always reports.** What to leave out is decided inside the run, never by a filter that stops the run from starting.'
 t "and no check is dropped to be fast" says "$SRC/rules/baseline.md" '- **No check is dropped to be fast.** The budget is met by removing repeated work, running parts in parallel and moving slow proofs, and whatever leaves the pull request'"'"'s run is named with where it runs instead.'
+t "and parallel parts stay within the machine's memory" says "$SRC/rules/baseline.md" 'No more parts run at once than the memory of the machine holds.'
 t "the README sums them up with the budget's own limits" says "$SRC/README.md" '- A project'"'"'s check and its CI are held to one short set of standards, the "CI" section of `rules/baseline.md`: among them, ten minutes at most for the check run locally and for CI on a pull request, no tree run in full twice, and no check dropped to be fast.'
 t "and that a project can settle a point itself" says "$SRC/README.md" 'A project'"'"'s own instructions can set another limit, or settle a point another way with the reason. Every review prompt includes the standards.'
 t "/adopt adds no CI"                   says "$ADOPT_SKILL" "Do not add CI to a project that has none."
@@ -2847,6 +2848,10 @@ t "a new lesson says when it applies and where it came from" says "$PR_SKILL" 'A
 t "and an older lesson is not rewritten" says "$PR_SKILL" 'A lesson written before this rule stays as it is.'
 t "step 3 writes a lesson that way"     says "$PR_SKILL" 'Where no test or check is written, and the same kind of mistake could happen in this project again, add one line under `### Lessons` in the project'"'"'s baseline block, written as "Keeping the lessons short" below says: the rule for the class of mistake, not the story of this one ("In a `$wpdb` query, escape user input (#412)", not "the search form had an injection bug").'
 
+# How a run that starts many heavy processes is started (#897). Each pin is a whole sentence.
+t "one heavy process is measured before several start, and what runs is counted" says "$SRC/rules/baseline.md" 'Before several heavy processes are started at once (browsers, test runs, builds, mutants), start one and read what it takes of the machine'"'"'s free memory; then start no more than fit, and count what runs to see that the limit holds.'
+t "and a run stopped for memory is not started again as it was" says "$SRC/rules/baseline.md" 'A run that was stopped for memory is not started again as it was.'
+
 # A check of a whole class of mistake waits for the second time the class comes up (#783). Each
 # pin is a whole sentence.
 t "a mistake caught the first time gets a test of what was wrong" says "$PR_SKILL" 'The first time a kind of mistake is caught, that is a test of the behaviour that was wrong, where the project has tests; a type or an assertion that is part of the fix stays in it.'
@@ -2863,6 +2868,7 @@ t "and how one is written then"         says "$SRC/README.md" 'Then a rule the p
 t "the README no longer adds a check the first time" not says "$SRC/README.md" 'Claude adds a check when a check can catch that class of mistake'
 t "the shared lessons' header agrees"   says "$SRC/rules/lessons.md" 'The list changes one line at a time: a line is added, changed or deleted, never merged with another, and at twenty the least specific line goes.'
 t "and asks a new line for when and where from" says "$SRC/rules/lessons.md" 'A new line says when it applies and ends with where it came from, in brackets.'
+t "a limit on jobs is seen to hold before anything heavy runs behind it (#897)" says "$SRC/rules/lessons.md" '- When a script limits how many jobs run at once, the limit is seen to hold, by counting what runs, before anything heavy is started behind it: in a `zsh` script `$(jobs -r | wc -l)` is always 0, so a limit built on it never applies (#897).'
 t "so does the comment /adopt writes"   says "$SRC/skills/adopt/SKILL.md" '<!-- One line per lesson, twenty at most, changed one line at a time and never merged; at twenty the least specific goes. A new line says when it applies and ends with where it came from, in brackets. "Review:" lines are for the reviewers. -->'
 t "and the README"                      says "$SRC/README.md" 'Twenty lines per list, changed one line at a time: a lesson is added, changed or deleted, never merged with another, and a full list loses its least specific line.'
 t "where a new lesson says when and where from" says "$SRC/README.md" 'A new one says when it applies and where it came from.'
