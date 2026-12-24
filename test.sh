@@ -2136,10 +2136,20 @@ sed "s|^use strict;|open(my \$new, '>', '$G/new-release'); use strict;|" "$SRC/b
 mv "$AUTO/bin/code.new" "$AUTO/bin/code.pl"
 t "a guard whose release was replaced is still there while it stops a command" sh -c 'sleep 0.5; kill -0 "$1"' _ "$FIRST"
 t "finishes that"                       within 15 not running stubborn.pl
-t "and ends"                            within 10 no_process
 level 60
+t "and goes on as the new release, with no other command" within 10 test -e "$G/new-release"
+within 10 guards 1
+kill -9 "$(guard_pid)"
+: > "$G/slow-list"
+session app "$LIGHT"
+within 5 running light.pl
 command_runs
-t "the next one is of the new release"  within 10 test -e "$G/new-release"
+sleep 2
+rm "$G/new-release"
+cp "$AUTO/bin/code.pl" "$AUTO/bin/code.new"
+mv "$AUTO/bin/code.new" "$AUTO/bin/code.pl"
+t "so does one that waits for a slow program" within 5 test -e "$G/new-release"
+rm "$G/slow-list"
 within 10 guards 1
 command_runs
 "$AUTO/bin/memory" end "$AUTO/.git/baseline-memory"

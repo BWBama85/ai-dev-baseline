@@ -6,8 +6,9 @@
 #
 #   memory load <state> [<days>]   Print, for each project, what its open sessions hold now, or what
 #                                  the guard recorded over the last <days> days.
-#   memory guard <state>           Watch the memory, until it is ended or turned off, this file has
-#                                  changed, or no session has run a command for half an hour.
+#   memory guard <state>           Watch the memory, until it is ended or turned off, or no session has
+#                                  run a command for half an hour. Once this file has changed it goes
+#                                  on as what is there now.
 #   memory start <state>           The same, apart from the hook that starts it.
 #   memory end <state>             End the guard that is running.
 #
@@ -591,11 +592,14 @@ sub guard {
     # $looked is the level at which nothing was found to stop. It looks again only once clearly less
     # is left, or the level has been well over the floor in between.
     my ($looked, $again, $asked, $weighed, $weighed_at, $active) = (undef, 0, time, 0, 100, time);
-    my $release = join ' ', (stat __FILE__)[1, 7, 9];
+    my $file = sub { join ' ', (stat __FILE__)[1, 7, 9] };
+    my $release = $file->();
     my $due = sub {
         my $now = $level->() // return 0;
         return $now <= $floor && time >= $again && (!defined $looked || $now <= $looked - 3);
     };
+    # What cuts short the wait for a program, but for one of a stop.
+    my $urgent = sub { $file->() ne $release || $due->() };
     while (1) {
         my $now = $level->();
         if (defined $now) {
@@ -606,7 +610,7 @@ sub guard {
                 $again = time + 30 unless defined $stopped;
             } elsif (time - $weighed >= $often || $now <= $weighed_at - 5 && time - $weighed >= 10) {
                 # Memory can be gone before a program has answered, so the level is watched meanwhile.
-                local $enough = $due;
+                local $enough = $urgent;
                 my $p = $table->();
                 my $c = $p ? commands($p) : {};
                 $active = time if %$c;
@@ -624,10 +628,15 @@ sub guard {
                 ($weighed, $weighed_at) = (time, $now);
             }
         }
-        # A new release starts its own at the next command.
-        return 0 if (join ' ', (stat __FILE__)[1, 7, 9]) ne $release;
+        # A new release: this process becomes its guard, which takes the lock that the exec lets go. A
+        # hook's own may have given up on that lock during a stop.
+        if ($file->() ne $release) {
+            close $pipe;
+            waitpid($helper, 0);
+            exec $^X, $0, @ARGV or return 1;
+        }
         if (time - $asked >= $often) {
-            local $enough = $due;
+            local $enough = $urgent;
             my $was = $floor;
             $floor = floor() // $floor;
             return 0 if $floor == 0;

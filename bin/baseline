@@ -141,7 +141,7 @@
 #       another floor, for the machine, or turns the guard off with 0: `git config --global
 #       baseline.memoryFloor 25`. It records what each project took in .git/baseline-memory.jsonl in
 #       the install, with no command's text. It ends by itself once no session has run a command for
-#       half an hour, and when a new release has replaced it.
+#       half an hour, and goes on as the new release once one has been installed.
 #       Exit 0 one is running already, or it is turned off · 1 it cannot write its files · 3 usage, or not macOS.
 #   baseline answer <thread-id> <reply-file>
 #       Reply to a review thread on a pull request and mark it resolved.
