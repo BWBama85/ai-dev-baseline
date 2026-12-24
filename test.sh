@@ -4883,9 +4883,12 @@ block "  on one line"                    "cat .env" 'A_PRIVATE_KEY="@B @1 @6 @2 
 block "  where a variable holds it"      "printenv" $'A_PRIVATE_KEY=@B\n@1\n@E'
 block "  with a password on it"          "head -n 5 key" $'@B\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-256-CBC,0123456789ABCDEF\n\n@1'
 block "  and where its end is not shown" "head -c 110 key" $'@B\n@1\n@3'
-for l in $'@2\n(done)' $'@2\ndone' $'@4\ndone' $'@5\ndone' $'@4\n'"$K2$K2  key"; do block "    and something else follows" "head -n 3 k.pem; ls" $'@B\n@1\n'"$l"$'\nTotal: 3 documents'; done
+block "    with quotes after it"        "head -c 110 a.json" $'"@B\\n@1\\n@3\\n"'
+block "  with something else after each" "cat a.html" $'@B<br/>\n@1<br/>\n@2 = 1\n@1<br/>\n@3<br/>\n@E<br/>'
+block "  in a table"                     "./report" $'| @B  |\n| @1  |\n| @2  |\n| @E  |'
+for l in $'@2\n(done)' $'@2\ndone' $'@4\ndone' $'@5\ndone' $'@4\n'"$K2$K2  key" $'@4\n'"$K2$K2 key"; do block "    and something else follows" "head -n 3 k.pem; ls" $'@B\n@1\n'"$l"$'\nTotal: 3 documents'; done
 for q in "" '\/' '\\/' '\u002B' '\\u002f'; do
-  L[4]=${L[1]:0:8}$q${L[2]:0:55}; L[5]=${L[1]:0:9}$q${L[2]:0:7}
+  L[4]=c0de$q${L[2]:0:59}; L[5]=42$q${L[2]:0:14}
   block "  in JSON, with a sign written as '$q'" "cat key.json" '{"k": "@B\n@4\n@1\n@5\n(and)\naVeryLongNameInAProgram\n", "b": 1}'
 done
 printf '%s\n' "const pem = key.replace(\"$B\", \"\").replace(\"$E\", someLongFunctionNameForTheRest);" "pem_header = \"$B\"" "  return MAXIMUMKEYLENGTH" "validateCertificateAndPrivateKey(pem)" "// $B stands before aVeryLongNameInAProgramThatIsNoKey" > "$T/shown"
