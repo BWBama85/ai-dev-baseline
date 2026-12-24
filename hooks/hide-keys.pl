@@ -37,6 +37,8 @@ my @beginnings = (
 );
 # In a quoted text the n of a line's end can stand right before it.
 $_->[3] = qr/(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))\Q$_->[0]\E([$_->[1]]+)/ for @beginnings;
+my $ANY = join '|', map { quotemeta $_->[0] } @beginnings;
+$ANY = qr/$ANY/;
 
 my $WORD = qr/key|token|secret|passw|pwd|salt|credential|authorization|bearer/i;
 # The names whose value is hidden unless it is plain. A mere `key` is as often that of a map.
@@ -64,6 +66,12 @@ sub changes {
     $kinds =~ tr/Aa0/./c;
     $kinds =~ tr/Aa0.//s;
     return (length($kinds) - 1) / ($length - 1);
+}
+
+# Whether a whole key with a known beginning stands in a text.
+sub known {
+    my $text = shift;
+    return $text =~ $ANY && grep { $text =~ $_->[3] && length $1 >= $_->[2] } @beginnings;
 }
 
 # Whether a value looks like one drawn by chance.
@@ -113,13 +121,14 @@ sub hide {
                 : $$text =~ /\G([^\s"'`<>&;,|(){}\[\]\\=]*={0,2})/gc;
             $value = $1;
         }
-        my $key = $value !~ /^\[key hidden/ && (chance($value)
-            || $cut && $value =~ /^[A-Za-z0-9_+\/=.-]{4,}$/ && ($between =~ /;s:/ || $value =~ /\d/ || pos $$text == length $$text)
+        my $key = $value !~ /^(?:\[key hidden|\z)/ && (chance($value) || known($value)
+            || $cut && $between =~ /;s:(\d+):/ && $1 > length $value
+            || $cut && $value =~ /^[A-Za-z0-9_+\/=.-]{4,}$/ && ($value =~ /\d/ || pos $$text == length $$text)
             || !$file && ($between =~ /[=:|\t]/ || $start > $after) && $name =~ $SURE && !plain($value));
         pos($$text) = $start, next unless $key;
         $name =~ s/^[.-]+//;
         # A name can be a key itself.
-        $name = 'no name' if chance($name);
+        $name = 'no name' if chance($name) || known($name);
         $clean .= substr($$text, $from, $start - $from) . "[key hidden: $name]";
         $from = $start + length $value;
         pos($$text) = $from;

@@ -4840,11 +4840,11 @@ row "so is each of several, in either sort of quotes" "sed -n '85,125p' conf.php
 \$acme['client_secret'] = \"[key hidden: client_secret]\";"
 row "and one a mask of the command's own has missed" "grep ACME conf.php | sed 's/\\(KEY\\|TOKEN\\).*/\\1 .../'" \
   "define('ACME_SECRET', '$K3');" "define('ACME_SECRET', '[key hidden: ACME_SECRET]');"
-for c in 'wp db query "SELECT LEFT(option_value, 120) FROM wp_options"' 'cat options.txt'; do
-  row "a key inside a stored array is hidden, and one that is cut off (${c%% *})" "$c" \
-    "a:3:{s:3:\"url\";s:4:\"acme\";s:7:\"api_key\";s:32:\"$K2\";s:6:\"secret\";s:40:\"${K1:0:9}" \
+for n in 1 9; do for c in 'wp db query "SELECT LEFT(option_value, 120) FROM wp_options"' 'cat options.txt'; do
+  row "a key inside a stored array is hidden, and one that is cut off (${c%% *}, $n)" "$c" \
+    "a:3:{s:3:\"url\";s:4:\"acme\";s:7:\"api_key\";s:32:\"$K2\";s:6:\"secret\";s:40:\"${K1:0:$n}" \
     'a:3:{s:3:"url";s:4:"acme";s:7:"api_key";s:32:"[key hidden: api_key]";s:6:"secret";s:40:"[key hidden: secret]'
-done
+done; done
 row "a key is hidden in what a search prints" "grep -rn acme ." \
   "./conf.php:88:define( 'ACME_TOKEN', '$K1' );" "./conf.php:88:define( 'ACME_TOKEN', '[key hidden: ACME_TOKEN]' );"
 for b in sk- AIza ghp_ xoxb-; do
@@ -4860,11 +4860,11 @@ Authorization: Bearer $K1
 ACME_KEY=[key hidden: ACME_KEY]
 Authorization: Bearer [key hidden: Authorization]
 "Authorization": "Bearer [key hidden: Authorization]"'
-row "a name that is a key itself is not repeated" "cat notes" "token_$K1: $K2" "token_$K1: [key hidden: no name]"
 K=sk-$(drawn 8 5 abcdefghijklmnopqrstuvwxyz)_$(drawn 8 6 abcdefghijklmnopqrstuvwxyz)
 row "a key alone on a line that a diff takes out is hidden, a short one of small letters too" "git diff" "-$K.
 -ACME_TOKEN=$K1" "-[key hidden: sk-...].
 -ACME_TOKEN=[key hidden: ACME_TOKEN]"
+row "  and with a name before it the whole value is" "cat a.php" "define('ACME_TOKEN', 'use $K here');" "define('ACME_TOKEN', '[key hidden: ACME_TOKEN]');"
 row "  and one at the start of a line in a quoted text" "cat a.json" "{\"log\": \"one\\n$K\\ntwo\"}" '{"log": "one\n[key hidden: sk-...]\ntwo"}'
 
 row "a password in words is hidden where the command shows no file, with signs and spaces in it" "printenv" "ACME_PASSWORD=correct-horse
@@ -4951,10 +4951,10 @@ t "where the stored copy cannot be read, what is shown is cleaned all the same" 
 [ -r "$LONG" ] || t "  and the log says so" grep -q ' a stored output was not cleaned: it could not be read$' "$HIDE_LOG"
 
 # A call that failed.
-jq -nc --arg k "$K1" '{hook_event_name: "PostToolUseFailure", tool_name: "Bash", tool_input: {command: "x"}, error: "Exit code 1\nACME_TOKEN=\($k)\noops"}' > "$T/call"
+jq -nc --arg k "$K1" --arg b sk- '{hook_event_name: "PostToolUseFailure", tool_name: "Bash", tool_input: {command: "x"}, error: "Exit code 1\nACME_TOKEN=\($k)\ntoken_\($k): \($k)\n\($b)token-in-small-letters: \($k)\noops"}' > "$T/call"
 hidden < "$T/call"
-t "after a call that failed the session is told that a key was shown, and under which name" jq -e '.hookSpecificOutput | .hookEventName == "PostToolUseFailure" and (.additionalContext | startswith("The output of this call shows a key (ACME_TOKEN)."))' "$T/hide.out"
-t "  and the note does not hold the key" not grep -qF "$K1" "$T/hide.out"
+t "after a call that failed the session is told that a key was shown, and under which name" jq -e '.hookSpecificOutput | .hookEventName == "PostToolUseFailure" and (.additionalContext | startswith("The output of this call shows a key (ACME_TOKEN, no name, sk-...)."))' "$T/hide.out"
+t "  and the note holds no key, not one that is a name either" not grep -qE "$K1|small-letters" "$T/hide.out"
 echo '{"hook_event_name": "PostToolUseFailure", "tool_name": "Bash", "tool_input": {"command": "x"}, "error": "Exit code 1\nno such file"}' > "$T/call"
 t "one that showed no key brings no note" unchanged cat "$T/call"
 
