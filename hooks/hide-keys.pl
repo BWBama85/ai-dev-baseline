@@ -49,7 +49,7 @@ my $SURE = qr/(?:token|secret|password|passwd|pwd|salt|authorization|bearer|(?:a
 my $BETWEEN = qr/\\*["'`]?\]?[ \t]*(?:=>|:=|=+|[:,|>]|;s:\d+:)[ \t]*|[ \t]+/;
 
 # What a header has before a key. With a separator after it, the word is a name itself.
-my $KIND = qr/(?:(?:Bearer|Basic|Token)[ \t]+(?![=:,|>]))?/i;
+my $KIND = qr/(?:(?:Bearer|Basic|Token)[ \t]++(?![=:,|>]))?/i;
 
 # What stands between two quotes, or before the end of the line where the second is missing. Inside a
 # text that is quoted itself backslashes stand before the first quote. As many stand before the second,
@@ -126,9 +126,10 @@ sub hide {
         my $key = $value !~ /^(?:\[key hidden|\z)/ && (chance($value) || $value =~ $WHOLE
             || $cut && $between =~ /;s:(\d+):/ && $1 > length $value
             || $cut && $value =~ /^[A-Za-z0-9_+\/=.-]{4,}$/ && ($value =~ /\d/ || pos $$text == length $$text)
-            # A word with a separator after it is the next name, and not the value of this one.
-            || !$file && ($between =~ /[=:|\t]/ || $start > $after) && $name =~ $SURE && !plain($value)
-                && ($start > $after || $line || $value !~ /$WORD.*[=:]$/ && $$text !~ /\G[ \t]*[=:]/));
+            || !$file && ($between =~ /[=:|\t]/ || $start > $after) && $name =~ $SURE && !plain($value));
+        # What was taken for a value can be the next name: then both it and its value go.
+        $value = substr($$text, $start, pos($$text) - $start) if $key && !$line && $start == $after && $value =~ $WORD
+            && $$text =~ /\G(?:(?<=[=:])|[ \t]*[=:])[=:>]*[ \t]*(?:(["'`])(?:(?!\1)[^\r\n])*+\1?|[^\s"'`]+)/gc;
         pos($$text) = $start, next unless $key;
         $name =~ s/^[.-]+//;
         # A name can be a key itself.
