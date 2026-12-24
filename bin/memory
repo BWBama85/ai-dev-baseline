@@ -7,8 +7,8 @@
 #   memory load <state> [<days>]   Print, for each project, what its open sessions hold now, or what
 #                                  the guard recorded over the last <days> days.
 #   memory guard <state>           Watch the memory, until it is ended or turned off, or no session has
-#                                  run a command for half an hour. Once this file has changed it goes
-#                                  on as what is there now.
+#                                  run a command for half an hour. Once this file has changed it starts
+#                                  what is there now, and ends.
 #   memory start <state>           The same, apart from the hook that starts it.
 #   memory end <state>             End the guard that is running.
 #
@@ -530,6 +530,9 @@ sub guard {
         }
     };
 
+    # A new release has put another file in the place of the one this was read from, which is still open.
+    my $replaced = sub { "@{[(stat DATA)[0, 1]]}" ne "@{[(stat __FILE__)[0, 1]]}" };
+
     # The helper stands ready beforehand: starting it at the floor took 0.3 seconds.
     my ($helper, $pipe) = helper($lock);
 
@@ -569,6 +572,7 @@ sub guard {
         my %times = (level => $at, paused_after => sprintf('%.2f', $after // 0) + 0, went_on_after => sprintf('%.2f', $took) + 0);
         if (!%gone) {
             return undef unless $ranked;
+            local $enough = $replaced;
             $record->(kind => 'none', %times, mb => int($worst ? $worst->{mb} : 0));
             $note->($ranked);
             return 0;
@@ -584,6 +588,7 @@ sub guard {
             signal('KILL', \%gone, $p) if time >= $kill;
         }
         # Only now: which project it was takes a program to find out, which can be slow to answer.
+        local $enough = $replaced;
         $record->(at => $when, kind => 'stopped', %times, project => $project->($worst->{claude}) // '(unknown)',
                   claude => $worst->{claude}, mb => int $worst->{mb}, processes => scalar @{$worst->{pids}});
         $note->($ranked);
@@ -597,8 +602,6 @@ sub guard {
         my $now = $level->() // return 0;
         return $now <= $floor && time >= $again && (!defined $looked || $now <= $looked - 3);
     };
-    # A new release has put another file in the place of the one this was read from, which is still open.
-    my $replaced = sub { "@{[(stat DATA)[0, 1]]}" ne "@{[(stat __FILE__)[0, 1]]}" };
     # What cuts short the wait for a program, but for one of a stop.
     my $urgent = sub { $replaced->() || $due->() };
     while (1) {
@@ -629,14 +632,11 @@ sub guard {
                 ($weighed, $weighed_at) = (time, $now);
             }
         }
-        # Start the new release's guard: a hook's own may have given up on the lock during a stop. One
-        # that takes the lock now, which the exec lets go, serves as well.
+        # Start the new release's guard: a hook's own may have given up on the lock during a stop. It is a
+        # process of its own, since macOS 27 can hold up one that becomes another program for a minute.
         if ($replaced->()) {
-            close $pipe;
-            waitpid($helper, 0);
-            sleep 0.1;
-            waitpid($_, POSIX::WNOHANG) for @abandoned;
-            exec $^X, $0, @ARGV or return 1;
+            fork or exec $^X, $0, 'start', @ARGV[1 .. $#ARGV] or POSIX::_exit(1);
+            return 0;
         }
         if (time - $asked >= $often) {
             local $enough = $urgent;

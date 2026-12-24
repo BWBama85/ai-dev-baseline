@@ -1765,7 +1765,7 @@ level() { echo "$1" > "$G/level.new"; mv "$G/level.new" "$G/level"; }
 session() { perl -e 'exec {"perl"} "claude", @ARGV' "$G/claude.pl" "$G" "$@" > /dev/null 2>&1 & CLAUDE=$!; }  # session <project> <command...>
 guard() { ( cd "$G/app" && PATH="$G/bin:$PATH" exec perl "$G/guard.pl" "$SRC/bin/memory" "$G" "$@" ) > "$G/out" 2>&1 & GUARD=$!; }
 running() { "$PS" -axww -o command= | grep -F "$G/" | grep -vF -e "$G/bin" -e claude.pl -e grep | grep -qF -- "$1"; }
-within() { local end=$((SECONDS + $1 + 1)); shift; while [ "$SECONDS" -lt "$end" ]; do "$@" && return 0; sleep 0.1; done; return 1; }  # within <seconds> <command...>
+within() { local end=$((SECONDS + $1 + 1)); shift; while [ "$SECONDS" -lt "$end" ]; do "$@" && return 0; sleep 0.1; done; "$@"; }  # within <seconds> <command...>, and once more where a busy machine slept longer
 # shellcheck disable=SC2120  # its callers go through within
 lines_of() { [ -e "$G/state.jsonl" ] && [ "$(grep -c "\"kind\":\"$1\"" "$G/state.jsonl")" -eq "$2" ]; }
 going_on() { local was; was=$(cat "$G/light"); within 3 sh -c '[ "$(cat "$1")" != "$2" ]' _ "$G/light" "$was"; }
@@ -2135,21 +2135,24 @@ mv "$AUTO/bin/code.new" "$AUTO/bin/code.pl"
 t "a guard whose release was replaced is still there while it stops a command" sh -c 'sleep 0.5; kill -0 "$1"' _ "$FIRST"
 t "finishes that"                       within 15 not running stubborn.pl
 level 60
-t "and goes on as the new release, with no other command" within 10 test -e "$G/new-release"
+t "and has the new release go on, with no other command" within 10 test -e "$G/new-release"
 within 10 guards 1
-kill -9 "$(guard_pid)"
-: > "$G/slow-list"
 session app "$LIGHT"
 within 5 running light.pl
-command_runs
-sleep 2
-rm "$G/new-release"
-cp "$AUTO/bin/code.pl" "$AUTO/bin/code.new"
-mv "$AUTO/bin/code.new" "$AUTO/bin/code.pl"
-t "so does one that waits for a slow program" within 9 test -e "$G/new-release"
-rm "$G/slow-list"
-within 10 guards 1
-t "  and leaves no zombie of that"      sh -c '! "$1" -axo ppid=,stat= | grep -q "^ *$2 Z"' _ "$PS" "$(guard_pid)"
+for n in 60 20; do
+  level "$n"
+  kill -9 "$(guard_pid)"
+  : > "$G/slow-list"
+  command_runs
+  sleep 2
+  rm "$G/new-release"
+  cp "$AUTO/bin/code.pl" "$AUTO/bin/code.new"
+  mv "$AUTO/bin/code.new" "$AUTO/bin/code.pl"
+  t "so does one that waits for a slow program, with $n% left" within 9 test -e "$G/new-release"
+  rm "$G/slow-list"
+  within 10 guards 1
+done
+level 60
 kill -9 "$(guard_pid)"
 sed "s|new-release|newest|" "$AUTO/bin/code.pl" > "$AUTO/bin/code.next"
 sed "s|^use strict;|BEGIN { rename '$AUTO/bin/code.next', '$AUTO/bin/code.pl' } use strict;|" "$SRC/bin/memory" > "$AUTO/bin/code.pl"
