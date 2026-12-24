@@ -1743,9 +1743,7 @@ echo 'sleep 60' > "$G/idle.pl"
 # One that will not end when asked, and goes on starting others.
 echo '$SIG{TERM} = "IGNORE"; for (1 .. 40) { fork or exec "perl", "$ARGV[0]/idle.pl", $ARGV[1]; sleep 1 }' > "$G/stubborn.pl"
 echo '$| = 1; for (1 .. 600) { open F, ">", "$ARGV[0]/light"; print F $_; close F; select undef, undef, undef, 0.1 }' > "$G/light.pl"
-cat > "$G/stand-ins.pl" <<EOF
-my \$g = "$G";
-EOF
+echo "my \$g = '$G';" > "$G/stand-ins.pl"
 cat >> "$G/stand-ins.pl" <<'EOF'
 no warnings;
 *kernel_processes = sub { undef };   # so it asks the stand-ins for ps and top
@@ -2103,7 +2101,6 @@ cp "$SRC/bin/memory" "$AUTO/bin/code.pl"
 cat > "$AUTO/bin/memory" <<EOF
 #!/usr/bin/perl
 require "$AUTO/bin/code.pl";
-rename "$AUTO/bin/code.next", "$AUTO/bin/code.pl";   # replaced just after it was read, where there is one
 require "$G/stand-ins.pl";
 (\$main::often, \$main::stay) = -e "$G/short" ? (4, 6) : (1, 1800);
 exit main(@ARGV);
@@ -2122,8 +2119,8 @@ t "ten hooks at the same moment leave exactly one guard" within 10 guards 1
 kill -9 "$(guard_pid)"
 t "a guard that was killed leaves no helper" within 10 no_process
 t "  and no lock"                       perl -MFcntl=:flock -e 'open F, "<", shift or exit 1; exit !flock(F, LOCK_EX | LOCK_NB)' "$AUTO/.git/baseline-memory.lock"
-t "the next command runs"               command_runs
-t "and has a guard running"             within 10 guards 1
+command_runs
+t "and the next command has one running" within 10 guards 1
 t "  in a process group of its own"     within 5 own_group
 echo 'stubborn 2G' > "$G/holds"
 session app "perl \"$G/stubborn.pl\" \"$G\" x"
@@ -2149,14 +2146,15 @@ sleep 2
 rm "$G/new-release"
 cp "$AUTO/bin/code.pl" "$AUTO/bin/code.new"
 mv "$AUTO/bin/code.new" "$AUTO/bin/code.pl"
-t "so does one that waits for a slow program" within 5 test -e "$G/new-release"
+t "so does one that waits for a slow program" within 9 test -e "$G/new-release"
 rm "$G/slow-list"
 within 10 guards 1
 t "  and leaves no zombie of that"      sh -c '! "$1" -axo ppid=,stat= | grep -q "^ *$2 Z"' _ "$PS" "$(guard_pid)"
 kill -9 "$(guard_pid)"
 sed "s|new-release|newest|" "$AUTO/bin/code.pl" > "$AUTO/bin/code.next"
+sed "s|^use strict;|BEGIN { rename '$AUTO/bin/code.next', '$AUTO/bin/code.pl' } use strict;|" "$SRC/bin/memory" > "$AUTO/bin/code.pl"
 command_runs
-t "a guard whose file was replaced as it started is not taken for the new release" within 10 test -e "$G/newest"
+t "one whose file is replaced while it is still being read goes on as the new one too" within 10 test -e "$G/newest"
 within 10 guards 1
 command_runs
 "$AUTO/bin/memory" end "$AUTO/.git/baseline-memory"

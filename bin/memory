@@ -29,10 +29,6 @@ use POSIX ();
 use Time::Local ();
 use Time::HiRes qw(time sleep);
 
-# Which file this is, read before the code below is: one that replaces it later is another release.
-my ($file, $release);
-BEGIN { $file = sub { join ' ', (stat __FILE__)[1, 7, 9] }; $release = $file->() }
-
 # How long a program may take to answer, in seconds, and what else ends the wait for one.
 our $patience = 60;
 our $enough;
@@ -373,6 +369,7 @@ sub helper {
         $SIG{$_} = 'IGNORE' for qw(TERM INT HUP);
         my %paused;
         while (<$from>) { $paused{$1} = $2 if /^(\d+) ([\d.]+)$/ }
+        POSIX::_exit(0) unless %paused;
         # With no table to check against they go on all the same: a paused process does not end by
         # itself, so its pid is still its own.
         my $p = table() // {map { ($_ => {start => $paused{$_}}) } keys %paused};
@@ -600,8 +597,10 @@ sub guard {
         my $now = $level->() // return 0;
         return $now <= $floor && time >= $again && (!defined $looked || $now <= $looked - 3);
     };
+    # A new release has put another file in the place of the one this was read from, which is still open.
+    my $replaced = sub { "@{[(stat DATA)[0, 1]]}" ne "@{[(stat __FILE__)[0, 1]]}" };
     # What cuts short the wait for a program, but for one of a stop.
-    my $urgent = sub { $file->() ne $release || $due->() };
+    my $urgent = sub { $replaced->() || $due->() };
     while (1) {
         my $now = $level->();
         if (defined $now) {
@@ -630,9 +629,9 @@ sub guard {
                 ($weighed, $weighed_at) = (time, $now);
             }
         }
-        # A new release: this process starts its guard, since a hook's own may have given up on the lock
-        # during a stop. One that takes the lock now, which the exec lets go, serves as well.
-        if ($file->() ne $release) {
+        # Start the new release's guard: a hook's own may have given up on the lock during a stop. One
+        # that takes the lock now, which the exec lets go, serves as well.
+        if ($replaced->()) {
             close $pipe;
             waitpid($helper, 0);
             sleep 0.1;
@@ -721,3 +720,4 @@ sub main {
 
 exit main(@ARGV) unless caller;
 1;
+__DATA__

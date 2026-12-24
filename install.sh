@@ -37,9 +37,8 @@ if [ "$(git config --global --type=bool --get baseline.timeRecording 2>/dev/null
     "PreToolUse": {"async": true}, "PostToolUse": {"async": true}, "PostToolUseFailure": {"async": true},
     "PermissionRequest": {"async": true}, "Elicitation": {"async": true}, "ElicitationResult": {"async": true}}'
 fi
-# The hook that starts the memory guard and tells a session what it stopped, on macOS. A hook that
-# exits 2 blocks the command, which is what bash does with a broken script, so what this one exits
-# with never counts.
+# The hook of the memory guard, on macOS. A hook that exits 2 blocks the command, which is what bash
+# does with a broken script, so what this one exits with never counts.
 MEMORY_CMD='"$HOME/.claude/baseline/hooks/memory.sh" 2> /dev/null || true'
 MEMORY=$([ "$(uname -s)" != Darwin ] && echo 0 || echo 1)
 # Pi's agent directory, found the way Pi finds it. Pi gets the same rules and skills where it is
