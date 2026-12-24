@@ -122,6 +122,13 @@
 #       tokens by day and by project, over the last <n> days (7 when not given), today included, in
 #       the machine's local time. A round counts once, however many reviewers it asked; a reviewer
 #       whose CLI reported no tokens adds none. Exit 0 · 1 the record could not be read · 3 usage.
+#   baseline load
+#       What the open Claude sessions hold in this Mac's memory now, by project: how much, in how many
+#       processes, and the command that holds the most, with how long ago it started. Then what the
+#       rest of the machine holds, and the share of memory the kernel counts as left. Memory is the
+#       physical footprint (top's MEM column), not the resident size ps shows. A process that no open
+#       session started counts to the rest of the machine.
+#       Exit 0 · 1 something could not be read, and it says what · 3 usage, or not macOS.
 #   baseline answer <thread-id> <reply-file>
 #       Reply to a review thread on a pull request and mark it resolved.
 #   baseline next
@@ -2584,6 +2591,12 @@ $rows
 ROWS
 }
 
+cmd_load() {
+  [ $# -eq 0 ] || die "load: unknown argument '$1'"
+  [ "$(uname -s)" = Darwin ] || die "load is for macOS: it reads what processes hold the way macOS counts it"
+  "$ROOT/bin/memory" load
+}
+
 main() {
   local cmd=${1:-help}
   [ $# -eq 0 ] || shift
@@ -2598,6 +2611,7 @@ main() {
     doctor)  cmd_doctor "$@" ;;
     next)    cmd_next "$@" ;;
     usage)   cmd_usage "$@" ;;
+    load)    cmd_load "$@" ;;
     version|--version) version ;;
     help|-h|--help) sed -n '2,/^# Runs on /p' "$ROOT/bin/baseline" | sed -e '$d' -e 's/^# \{0,1\}//' ;;
     *) die "unknown command '$cmd' (try: $SELF help)" ;;

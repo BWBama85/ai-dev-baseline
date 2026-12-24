@@ -1,0 +1,180 @@
+#!/usr/bin/perl
+# What the commands of Claude's sessions hold in this Mac's memory. `baseline load` runs it.
+#
+#   memory load    Print, for each project, what its open sessions hold now.
+#
+# A process belongs to the session it descends from. One whose parents have ended (a `nohup` job)
+# belongs to the session its process group's shell descends from, or that the environment it was
+# started with names. Any other is the rest of the machine's: nothing is given to a session by its
+# name or its folder.
+#
+# Memory is the physical footprint, `top`'s MEM column. `ps` shows the resident size, which leaves
+# out compressed and graphics memory.
+
+use strict;
+use warnings;
+use Cwd ();
+use JSON::PP ();
+
+# The output of a program, or undef where it could not be run, failed or said nothing.
+sub reading {
+    my $pid = open(my $out, '-|') // return undef;
+    if (!$pid) { open(STDERR, '>', '/dev/null'); exec(@_) or exit 127; }
+    local $/;
+    my $text = <$out>;
+    return close($out) && defined $text && $text =~ /\S/ ? $text : undef;
+}
+
+# Every process, by pid: parent, process group, seconds since it started, command line, and the
+# session that started it (`claude`) where its environment says one did. macOS shows no environment
+# for the programs it ships itself. The command line has the environment at its end: it is searched
+# here, and never printed.
+sub processes {
+    my $text = reading(qw(ps -axEww -o), 'pid=,ppid=,pgid=,etime=,command=') // return undef;
+    my %p;
+    for (split /\n/, $text) {
+        my ($pid, $ppid, $group, $days, $h, $m, $s, $command) =
+            /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)\s+(.*)/ or next;
+        my ($claude) = $command =~ / AI_AGENT=claude-code_\S*_agent(?: |$)/ ? $command =~ /.* CLAUDE_PID=(\d+)/ : ();
+        $p{$pid} = {ppid => $ppid, group => $group, command => $command, claude => $claude,
+                    age => ((($days // 0) * 24 + ($h // 0)) * 60 + $m) * 60 + $s};
+    }
+    return %p ? \%p : undef;
+}
+
+# The command line of one process, without the environment, which can hold secrets.
+sub command {
+    my ($pid) = @_;
+    return reading(qw(ps -ww -o command= -p), $pid) // '(ended meanwhile)';
+}
+
+# The physical footprint of every process in MB, by pid.
+sub footprints {
+    my $text = reading(qw(top -l 1 -n 5000 -stats), 'pid,mem') // return undef;
+    my %mb;
+    my %unit = (B => 1 / 1048576, K => 1 / 1024, M => 1, G => 1024);
+    $mb{$1} = $2 * $unit{$3} while $text =~ /^(\d+)\s+(\d+(?:\.\d+)?)([BKMG])[+-]?\s*$/mg;
+    return %mb ? \%mb : undef;
+}
+
+# The share of memory the kernel counts as left, in percent.
+sub level {
+    my ($n) = (reading(qw(sysctl -n kern.memorystatus_level)) // '') =~ /^(\d+)$/;
+    return $n;
+}
+
+# The folder each open session was started in, by the pid of its `claude`.
+sub sessions {
+    my $list = eval { JSON::PP::decode_json(reading(qw(claude agents --json)) // '') };
+    return undef unless ref $list eq 'ARRAY';
+    my %folder = map { ($_->{pid} => $_->{cwd}) } grep { ref $_ eq 'HASH' && $_->{pid} && $_->{cwd} } @$list;
+    utf8::encode($_) for values %folder;   # a path is bytes, as git and the terminal take it
+    return \%folder;
+}
+
+# The main folder of the repository $dir is in, a worktree's too, or $dir where it is in none.
+sub project {
+    my ($dir) = @_;
+    my $git = reading('git', '-C', $dir, 'rev-parse', '--git-common-dir') // return $dir;
+    chomp $git;
+    $git = Cwd::abs_path($git =~ m{^/} ? $git : "$dir/$git") // return $dir;
+    $git =~ s{/\.git$}{};
+    return $git;
+}
+
+# Which session and which of its commands each process belongs to: {pid => [session, command]}. A
+# command is a child of `claude` in a process group of its own, named by its pid, or what is left of
+# one that has ended, named by its group. The session's own programs (`claude`, its MCP servers)
+# have the command 0, and a process that belongs to no session is left out.
+sub owners {
+    my ($p, $sessions) = @_;
+    my (%owner, %left, %named);
+    for my $pid (keys %$p) {
+        my ($q, $below, %seen) = ($pid, 0);
+        while (!$sessions->{$q}) {
+            my $up = $p->{$q}{ppid};
+            if ($seen{$q}++ || $up <= 1 || !$p->{$up}) {
+                # The parents have ended. The shell that leads the group may still be there.
+                my $leader = $p->{$q}{group};
+                if ($p->{$leader} && !$seen{$leader}) { $up = $leader }
+                else { push @{$left{$leader}}, $pid; $q = undef; last }
+            }
+            ($below, $q) = ($q, $up);
+        }
+        $owner{$pid} = [$q, $below && $p->{$below}{group} == $below ? $below : 0] if defined $q;
+    }
+    for my $group (keys %left) {
+        for my $pid (@{$left{$group}}) {
+            my $claude = $p->{$pid}{claude} // next;
+            # An older process with that pid is the session itself, and not one that has it since.
+            $named{$group}{$claude} = 1 if $sessions->{$claude} && $p->{$claude} && $p->{$claude}{age} >= $p->{$pid}{age};
+        }
+        my @claude = keys %{$named{$group} // {}};
+        next unless @claude == 1;
+        $owner{$_} = [$claude[0], $group] for @{$left{$group}};
+    }
+    return \%owner;
+}
+
+# What the owner asked for, out of the shell line Claude Code wraps it in.
+sub asked {
+    my ($command) = @_;
+    if ($command =~ /\beval '(.*)' (?:< \/dev\/null )?&& pwd -P/) { ($command = $1) =~ s/'"'"'/'/g; }
+    $command =~ s/\s+/ /g;
+    utf8::decode($command);
+    $command = substr($command, 0, 67) . '...' if length $command > 70;
+    utf8::encode($command);
+    return $command;
+}
+
+sub span {
+    my ($s) = @_;
+    return $s < 60 ? "$s s" : $s < 3600 ? sprintf('%d min', $s / 60) : sprintf('%d h %d min', $s / 3600, $s / 60 % 60);
+}
+
+sub load {
+    my @failed;
+    my $sessions = sessions() // do { push @failed, 'the open sessions (claude agents --json)'; undef };
+    my $mb = footprints() // do { push @failed, 'what each process holds (top)'; undef };
+    my $p = processes() // do { push @failed, 'the processes (ps)'; undef };
+    my $level = level() // do { push @failed, 'the memory left (sysctl kern.memorystatus_level)'; undef };
+    if ($sessions && $mb && $p) {
+        my $owner = owners($p, $sessions);
+        my (%project, %of, %rest);
+        for my $claude (grep { $p->{$_} } keys %$sessions) {
+            $of{$claude} = project($sessions->{$claude});
+            $project{$of{$claude}}{sessions}++;
+        }
+        # Only what was measured is counted, in processes too, and what was not is named below.
+        for my $pid (keys %$mb) {
+            my ($claude, $command) = @{$owner->{$pid} // []};
+            my $sum = $claude ? $project{$of{$claude}} : \%rest;
+            my @sums = $command ? ($sum, $sum->{commands}{$command} //= {}) : ($sum);
+            for (@sums) { $_->{n}++; $_->{mb} += $mb->{$pid} }
+            next unless $command;
+            # What is left of a command that has ended is shown as its oldest process.
+            my $c = $sums[1];
+            $c->{oldest} = $pid if !$c->{oldest} || $pid == $command
+                || $c->{oldest} != $command && $p->{$pid}{age} > $p->{$c->{oldest}}{age};
+        }
+        print "What the open Claude sessions hold on this Mac, by project:\n";
+        print "  no session is open\n" unless %project;
+        for my $name (sort { $project{$b}{mb} <=> $project{$a}{mb} } grep { $project{$_}{n} } keys %project) {
+            my $sum = $project{$name};
+            printf "%8d MB in %4d processes, %d session%s  %s\n", $sum->{mb}, $sum->{n}, $sum->{sessions}, $sum->{sessions} == 1 ? '' : 's', $name;
+            my ($top) = sort { $b->{mb} <=> $a->{mb} } values %{$sum->{commands} // {}};
+            printf "%8s the most in one command: %d MB in %d, started %s ago: %s\n", '', $top->{mb}, $top->{n},
+                span($p->{$top->{oldest}}{age}), asked(command($top->{oldest})) if $top;
+        }
+        printf "%8d MB in %4d processes  the rest of the machine\n", $rest{mb}, $rest{n};
+        my $missing = grep { !defined $mb->{$_} } keys %$p;
+        print "Not measured, and in none of these numbers: $missing processes\n" if $missing;
+    }
+    print "Memory left, as the kernel counts it: $level%\n" if defined $level;
+    print "NOT READ: $_\n" for @failed;
+    return @failed ? 1 : 0;
+}
+
+my $what = shift // '';
+$what eq 'load' or die "memory: unknown command '$what'\n";
+exit load();

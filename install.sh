@@ -11,7 +11,7 @@
 #     its name and exact target, and those baseline v3 made there and under ~/.codex and ~/.gemini;
 #   - hook entries in ~/.claude/settings.json that run a script it installed: the update hook, and
 #     the hooks that record Claude's time where `git config --global baseline.timeRecording` is true;
-#   - the entries in that file that let `baseline ready|review|research|approved|pr|answer|next|usage|doctor` run outside the Bash sandbox
+#   - the entries in that file that let `baseline ready|review|research|approved|pr|answer|next|usage|load|doctor` run outside the Bash sandbox
 #     without a permission prompt (the reviewers' CLIs cannot start inside the sandbox).
 # Anything else at a path it wants is reported and left alone, a link of the owner's into this clone
 # included.
@@ -230,7 +230,7 @@ unsandboxed() {
   local p s
   # shellcheck disable=SC2088  # the literal tilde is one of the two texts to match
   for p in '~/.claude/baseline/bin/baseline' "$CLAUDE/baseline/bin/baseline"; do
-    for s in ready review research approved pr answer next usage doctor; do printf '%s %s *\n' "$p" "$s"; done
+    for s in ready review research approved pr answer next usage load doctor; do printf '%s %s *\n' "$p" "$s"; done
   done
 }
 EXCLUDE=$(unsandboxed | jq -R . 2>/dev/null | jq -s . 2>/dev/null)

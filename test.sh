@@ -189,7 +189,7 @@ t "doctor reports the install"  sh -c '"$1" doctor | grep -q "ok       no-prompt
 jq '.sandbox.excludedCommands -= ["~/.claude/baseline/bin/baseline research *"]' "$S" > "$T/settings.tmp" && cp "$T/settings.tmp" "$S"
 t "--check reports the research entries missing" rc_is 1 "$CLONE/install.sh" --check
 t "and install puts them back"  sh -c '"$1/install.sh" && "$1/install.sh" --check' _ "$CLONE"
-t "the README's No prompts paragraph names the command" says "$SRC/README.md" 'therefore adds `baseline ready|review|research|approved|pr|answer|next|usage|doctor` to `sandbox.excludedCommands` and to `permissions.allow`'
+t "the README's No prompts paragraph names the command" says "$SRC/README.md" 'therefore adds `baseline ready|review|research|approved|pr|answer|next|usage|load|doctor` to `sandbox.excludedCommands` and to `permissions.allow`'
 t "and so do the baseline rows of the README and AGENTS.md" sh -c 'grep -qF "| \`ready\`, \`review\`, \`research\`, \`approved\`" "$1" && grep -qF "| \`ready\`, \`review\`, \`research\`, \`approved\`" "$2"' _ "$SRC/README.md" "$SRC/AGENTS.md"
 t "AGENTS.md names the research prompt and its reply's shape" has "$SRC/AGENTS.md" '| `prompts/research.md`, `prompts/research.schema.json` |'
 t "an unknown option is refused" rc_is 2 "$CLONE/install.sh" --unistall
@@ -1576,6 +1576,118 @@ t "and split, a result and not a failure" says "$T/help.out" '"split" where they
 t "the README says what each outcome means" says "$SRC/README.md" 'A question comes out `agreed` where Claude and every reviewer chose the same answer, `cannot tell` where every one of them said so, and `split` where they differ in any way. There is no majority and no second round.'
 t "and that a split is not a failure"    says "$SRC/README.md" "A split is a result and not a failure: it comes with each side's choice and reason."
 
+fi
+
+if part memory; then
+
+# --- what each project's sessions hold on a Mac -------------------------------------------------
+
+t "the memory reader compiles"          perl -c "$SRC/bin/memory"
+t "install lets load run with no prompt, in both spellings" jq -e --arg c "$HOME/.claude/baseline/bin/baseline load *" '(.sandbox.excludedCommands | index($c)) and (.sandbox.excludedCommands | index("~/.claude/baseline/bin/baseline load *")) and (.permissions.allow | index("Bash(~/.claude/baseline/bin/baseline load *)")) and (.permissions.allow | index("Bash(\($c))"))' "$S"
+t "help lists load"                     sh -c '"$1" help | grep -qx "  baseline load"' _ "$BASELINE"
+t "load is documented in the README and AGENTS.md" sh -c 'grep -qF "\`load\`" "$1" && grep -qF "\`load\`" "$2"' _ "$SRC/README.md" "$SRC/AGENTS.md"
+
+# Stand-ins for the programs load reads: each prints its file, and fails where there is none.
+MAC="$T/mac"
+mkdir -p "$MAC"
+for n in uname top sysctl claude; do printf '#!/bin/sh\ncat "%s/%s.txt"\n' "$MAC" "$n" > "$MAC/$n"; done
+# shellcheck disable=SC2016
+printf '#!/bin/sh\ncase "$1" in -ww) sed -n "s/^$5 //p" "%s/commands.txt" ;; *) cat "%s/ps.txt" ;; esac\n' "$MAC" "$MAC" > "$MAC/ps"
+chmod +x "$MAC"/*
+APP="$T/an app"
+git init -q -b main "$APP"
+git -C "$APP" commit -q --allow-empty -m one
+git -C "$APP" worktree add -q "$T/app-worktree" 2> /dev/null
+mkdir "$T/plain földer"
+echo Darwin > "$MAC/uname.txt"
+echo 54 > "$MAC/sysctl.txt"
+jq -nc --arg a "$APP" --arg b "$T/app-worktree" --arg c "$T/plain földer" \
+  '[{cwd: $a, state: "blocked"}, {pid: 100, cwd: $a}, {pid: 200, cwd: $b}, {pid: 300, cwd: $c}]' > "$MAC/claude.txt"
+AGENT="AI_AGENT=claude-code_2-1-357_agent CLAUDE_PID"
+# 110 is a command of session 100: 112 is below it in a group of its own, and 113's parent has ended.
+# 120 is its MCP server. 401 and 402 are left of a command of session 200 that has ended, and only
+# 402 shows its environment. 500 names a session that has ended, 501 one whose pid a newer process
+# has, 502 a hook's, and 503 says nothing.
+cat > "$MAC/ps.txt" <<EOF
+    1     0     1 02-00:00:00 /sbin/launchd
+  100     1   100    01:00:00 claude
+  110   100   110       02:05 /bin/zsh -c source x && eval 'run the '"'"'tests'"'"'' < /dev/null && pwd -P >| /tmp/cwd
+  111   110   110       02:04 node a.js
+  112   111   112       02:03 node b.js
+  113     1   110       02:02 /bin/bash c.sh
+  120   100   100       59:00 npm exec server
+  200     1   200    03:00:00 claude
+  300     1   300       10:00 claude
+  401     1   400       08:20 /bin/bash left.sh
+  402   401   400       08:19 node left.js SECRET=1 $AGENT=200 HOME=/x
+  500     1   500       05:00 node old.js $AGENT=999
+  501     1   501       20:00 node older.js $AGENT=300
+  502     1   502       01:00 node hook.js AI_AGENT=claude-code_2-1-357_harness CLAUDE_PID=100
+  503     1   503       01:00 node claude $APP
+EOF
+cat > "$MAC/commands.txt" <<'EOF'
+110 /bin/zsh -c source x && eval 'run the '"'"'tests'"'"'' < /dev/null && pwd -P >| /tmp/cwd
+401 /bin/bash left.sh
+EOF
+cat > "$MAC/top.txt" <<'EOF'
+Processes: 15 total
+PhysMem: 15G used (3517M wired, 3699M compressor), 229M unused.
+
+PID    MEM
+0      100M
+1      10M
+100    200M+
+110    1024K
+111    1G
+112    500M-
+113    24M
+120    50M
+200    100M
+300    30M
+401    1M
+402    2G
+500    7M
+501    7M
+502    7M
+503    7M
+EOF
+load() { ( cd "$T" && PATH="$MAC:$PATH" "$BASELINE" load ) > "$T/load.out" 2>&1; }
+t "load reads the machine: exit 0"      load
+t "two sessions of one project, one in a worktree, make one line" grep -qxE " +3948 MB in +9 processes, 2 sessions  $APP" "$T/load.out"
+t "a session outside a repository is named by its folder" grep -qxE " +30 MB in +1 processes, 1 session  $T/plain földer" "$T/load.out"
+t "the command that holds the most is what is left of one that has ended" has "$T/load.out" 'the most in one command: 2049 MB in 2, started 8 min ago: /bin/bash left.sh'
+t "and no environment is printed"       not grep -qE 'SECRET|CLAUDE_PID' "$T/load.out"
+t "a process no open session started is the rest of the machine's" grep -qxE ' +138 MB in +6 processes  the rest of the machine' "$T/load.out"
+t "with the memory the kernel counts as left" grep -qx "Memory left, as the kernel counts it: 54%" "$T/load.out"
+cp "$MAC/top.txt" "$T/top.keep"
+sed 's/^402 .*/402    3M/' "$T/top.keep" > "$MAC/top.txt"
+load
+t "a command counts what is below it, in another group or with its parent gone" has "$T/load.out" "the most in one command: 1549 MB in 4, started 2 min ago: run the 'tests'"
+sed '/^112 /d' "$T/top.keep" | sed 's/^402 .*/402    3M/' > "$MAC/top.txt"
+load
+t "a process top did not measure is not counted as 0" has "$T/load.out" "the most in one command: 1049 MB in 3,"
+t "but named as not measured"           has "$T/load.out" "Not measured, and in none of these numbers: 1 processes"
+sed '/^100 /d; /^300 /d' "$T/top.keep" > "$MAC/top.txt"
+load
+t "where a session's claude was not measured, what it started still counts to its project" grep -qxE " +3748 MB in +8 processes, 2 sessions  $APP" "$T/load.out"
+t "and a session of which nothing was measured is not said to hold 0" sh -c '! grep -q "$2" "$1" && grep -q "none of these numbers: 2 processes" "$1"' _ "$T/load.out" "plain földer"
+cp "$T/top.keep" "$MAC/top.txt"
+for n in top ps claude sysctl; do
+  mv "$MAC/$n.txt" "$T/$n.away"
+  t "a failed reading of $n: exit 1"    rc_is 1 load
+  load
+  t "and it is said, and not printed as 0" sh -c 'grep -q "^NOT READ: .*$2" "$1" && ! grep -qE "(^| )0 MB|: 0?%" "$1"' _ "$T/load.out" "$n"
+  mv "$T/$n.away" "$MAC/$n.txt"
+done
+echo "not a number" > "$MAC/sysctl.txt"
+t "an odd reading of the level is a failed one" rc_is 1 load
+echo '[]' > "$MAC/claude.txt"; echo 54 > "$MAC/sysctl.txt"
+load
+t "with no session open it says so"     has "$T/load.out" "no session is open"
+t "an argument load does not know is refused: exit 3" rc_is 3 env PATH="$MAC:$PATH" "$BASELINE" load --weeks 2
+echo Linux > "$MAC/uname.txt"
+t "on another system load fails"        not load
+t "and says it is for macOS"            has "$T/load.out" "load is for macOS"
 fi
 
 if part size; then
@@ -3055,7 +3167,7 @@ t "the README lists every command help lists" help_in_readme "$SRC/README.md"
 sed 's/`usage`, //' "$SRC/README.md" > "$T/readme-without-usage.md"
 t "a README without usage is told apart" not cmp -s "$SRC/README.md" "$T/readme-without-usage.md"
 t "and fails the same case"             not help_in_readme "$T/readme-without-usage.md"
-t "AGENTS.md lists usage too"           has "$SRC/AGENTS.md" '| `bin/baseline` | `ready`, `review`, `research`, `approved`, `pr`, `usage`, `answer`, `next`, `update`, `doctor`, `version` |'
+t "AGENTS.md lists usage and load too"           has "$SRC/AGENTS.md" '| `bin/baseline` | `ready`, `review`, `research`, `approved`, `pr`, `usage`, `load`, `answer`, `next`, `update`, `doctor`, `version` |'
 t "the README says what the record holds and where" says "$SRC/README.md" '**What reviews use.** Every reviewer asked in a round adds one line to a record kept on your machine, outside every project: `.git/baseline-usage.jsonl` in the clone your install points at.'
 t "and what the daily cap does"         says "$SRC/README.md" 'Once the reviews on your machine have used 2,000,000 tokens in a local day, counted from that record, a round asks no reviewer: it says what the day used and by which projects, and that goes to you.'
 
@@ -3193,7 +3305,7 @@ t "evidence against the request is said, and it is planned" says "$RES_SKILL" '*
 t "what the report holds"                says "$RES_SKILL" "What was found, each finding with its source; the choice and who made it; each finding a reviewer rejected, and why; what the reviewers used, from the command's last lines; and then \`/plan\`'s report."
 t "/plan follows research first where asked" says "$SRC/skills/plan/SKILL.md" 'Asked to research a request as well, follow `/research` first (read `~/.claude/skills/research/SKILL.md` if it is not loaded) and plan from what that found.'
 t "and the issue says what was found"    says "$SRC/skills/plan/SKILL.md" 'An issue planned from research carries a section `## Research` after `Scope`: the findings the plan rests on, each with its source, and the way chosen with who chose it. It is on the parent where there are layers. `Goal` and `Done means` stay outcomes.'
-t "the README counts seven skills"       says "$SRC/README.md" 'one page of rules, seven skills, one script'
+t "the README counts seven skills"       says "$SRC/README.md" 'one page of rules, seven skills, two scripts'
 t "lists /research"                      has "$SRC/README.md" '| `/research` | `~/.claude/skills/research` | Finds the best-supported way to build a request, and judges existing issues against the project'"'"'s goal |'
 t "and says when to use it"              says "$SRC/README.md" 'Use `/research <what is wanted>`, or ask `/plan` to research as well, when they are not: when the answer depends on what the official documentation says today, or on what others have measured.'
 t "that it looks outside only for what the project cannot answer" says "$SRC/README.md" 'Claude reads the project first and looks outside it only for what the project cannot answer.'
