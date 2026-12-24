@@ -63,14 +63,6 @@ sub inside {
     return $inside{"$before$quote"} //= qr/((?:[^\\\n$quote]++|(?!(?:\\{$quoted})*+$same$quote)\\++$quote?)*+(?:\\{$quoted})*)/;
 }
 
-# A private key: what can stand between its first line and its last, with what a listing, a diff or a
-# quoted text puts beside each line; the whole lines of one whose end is not shown; and what is hidden of
-# it: each long run, and what a line ends with, but not its number.
-my $BLOCK = qr/(?:[A-Za-z0-9+\/=\s\\"'`,>|:.~\@#*_]|-(?!----)|-(?=-----END))*+/;
-my $BESIDE = qr/\\[nr]|[\s"'`,>|#*+-]|\d+[:\t-]/;
-my $BLOCK_LINES = qr/(?:$BESIDE*[A-Z][A-Za-z-]+: [A-Za-z0-9,-]+)*(?:$BESIDE*[A-Za-z0-9+\/]{24,}={0,2})+(?:$BESIDE*[A-Za-z0-9+\/=]+\z)?/;
-my $BLOCK_KEY = qr/(?:(?<=\\[nr]|\n[+])|(?<![A-Za-z0-9+\/,\\])(?!(?<=\n)[+]))(?!\d+[:\t-]|[+\/]+[^A-Za-z0-9+\/])(?:[A-Za-z0-9+\/]{24,}={0,2}|[A-Za-z0-9+\/]+={0,2}(?=["'`,.+| \t]*(?:\r|\n|\\[nr]|\z)))/;
-
 # How often a character is of another kind than the one before it, from 0 to 1. Among capitals, small
 # letters, digits and signs drawn by chance that is more than half, among words joined to a name a third.
 sub changes {
@@ -107,18 +99,42 @@ sub plain {
     return length $value < 8 || $value =~ /^[\d.,:-]+$|^[.~]?\/|^\W+$|^[\$<{(\[]|\$[{(]|\{\{|^\w+\(|^\w+(?:(?:\.|::)[A-Za-z_]+)+$|^[A-Z]+(?:_[A-Z]+)+$/;
 }
 
+# Hides the lines of each private key in a text, in place, and returns whether there were any. They are
+# known by their length, 60 characters or more in what every common tool writes, whatever a listing, a
+# diff or a quoted text puts beside them. Only the last is shorter.
+sub hide_private_keys {
+    my $text = shift;
+    my ($from, $clean) = (0, '');
+    while ($$text =~ /-----BEGIN [A-Z ]*PRIVATE KEY-----/g) {
+        # What a line can start after: a plus sign is part of a key, but not in a diff that adds one.
+        my $starts = $-[0] && substr($$text, $-[0] - 1, 1) eq '+' ? qr/(?<=\n[+])/ : qr/(?:(?<=\\[nr])|(?<![A-Za-z0-9+\/\\]))/;
+        my $here = pos $$text;
+        my $mark = sub { $clean .= substr($$text, $from, $_[0] - $from) . '[key hidden: PRIVATE KEY]'; $from = $_[1] };
+        my ($any, $key) = (qr/(?:(?!-----[BE]).){0,300}?/s, qr/(?:[A-Za-z0-9+]|\\?\/)/);
+        $mark->($-[1], $+[1]) while $$text =~ /\G$any$starts($key{60,}={0,2})/gc;
+        # Then the last line, on the next one, or a first line that is cut off. A number is that of a line.
+        my ($beside, $line_end) = (qr/["'`,.+|; \t]*/, qr/[\r\n]|\\+[nr]/);
+        my $last = qr/$starts(?<!,)(?!\d+[:\t-]|[+\/]+(?![A-Za-z0-9+\/]))($key+={0,2})/;
+        if ($from < $here) {
+            my @cut = $$text =~ /\G$any$last\s*\z/gc ? ($-[1], $+[1], $1) : next;
+            $mark->(@cut) if chance($cut[2]) || $cut[2] =~ /^(?:M[A-Z]|b3B)/;
+            next;
+        }
+        $last = qr/\G$beside(?:$line_end$beside)*(?:(?!-----[BE]|$line_end).){0,300}?$last/;
+        # Where no end follows it can be a word of something else, unless it is long or filled up with =.
+        $mark->($-[1], $+[1]) if $$text =~ /$last(?=$beside(?:$line_end$any)?-----END)/gc
+            || $$text =~ /$last(?:(?<==)|(?<=[A-Za-z0-9+\/]{16})|(?<=[A-Za-z0-9+\/]{8})(?=\s*\z))(?=$beside(?:$line_end|\z))/gc;
+    }
+    $$text = $clean . substr($$text, $from);
+    return $from;
+}
+
 # Hides the keys in a text, in place, and returns the names they stood under.
 sub hide {
     my ($text, $file) = @_;
     my @names;
     # First, because the first line of such a key can be the value of a name.
-    $$text =~ s{(-----BEGIN [A-Z ]*PRIVATE KEY-----)($BLOCK)(-----END)?}{
-        my ($begin, $block, $end) = ($1, $2, $3 // '');
-        my $length = $block !~ /[A-Za-z0-9+\/]{24}/ ? 0 : $end ? length $block : $block =~ /^$BLOCK_LINES/ ? $+[0] : 0;
-        my $key = substr $block, 0, $length, '';
-        push @names, 'PRIVATE KEY' if $key =~ s/$BLOCK_KEY/[key hidden: PRIVATE KEY]/g;
-        "$begin$key$block$end";
-    }ge;
+    push @names, 'PRIVATE KEY' if hide_private_keys($text);
     my ($from, $clean) = (0, '');
     while ($$text =~ /(?<![A-Za-z0-9_.-])(?=[A-Za-z0-9_.-]*?$WORD)([A-Za-z0-9_.-]++)($BETWEEN)$KIND/gio) {
         my ($name, $between, $at) = ($1, $2, $-[1]);
