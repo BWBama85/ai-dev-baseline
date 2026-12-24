@@ -1843,7 +1843,9 @@ t "an empty level is a failed reading, and recorded" within 5 lines_of unread 1
 level 60; sleep 0.6
 level "no"
 t "and so is an odd one"                within 5 lines_of unread 2
-t "neither is taken for a level"        jq -se 'all(.[] | select(.kind == "level"); .level | IN(17, 20, 60))' "$G/state.jsonl"
+level 0
+t "a level of 0 is a reading, and the lowest there is" within 5 lines_of none 3
+t "neither of the odd ones is taken for a level" jq -se 'all(.[] | select(.kind == "level"); .level | IN(0, 17, 20, 60))' "$G/state.jsonl"
 clear_away
 
 echo 'heavy 2G' > "$G/holds"
@@ -1939,6 +1941,12 @@ if [ "$(uname -s)" = Darwin ]; then
     line({$pid => $k}, $pid) =~ /^perl -e sleep 30 \S+asked/ && $k->{ppid} == $p->{ppid} && $k->{group} == $p->{group}
       && abs($k->{start} - $p->{start}) <= 1 && abs(kernel_footprints($pid)->{$pid} - footprints()->{$pid}) < 1
       && kernel_level() =~ /^[1-9]\d?$/ or exit 1' "$SRC/bin/memory" "$ASKED"
+  kill "$ASKED"
+  perl -e 'sleep 2; exec "sleep", "30"' & ASKED=$!
+  # shellcheck disable=SC2016
+  t "a process that has become another program is asked for its command line again" perl -e '
+    require shift; my ($pid) = @ARGV; my $first = line(kernel_processes(), $pid); sleep 3;
+    $first =~ /^perl / && line(kernel_processes(), $pid) =~ /^sleep 30/ or exit 1' "$SRC/bin/memory" "$ASKED"
   kill "$ASKED"
 else
   echo "skip  this is not macOS, so its kernel is not asked"

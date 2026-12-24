@@ -81,16 +81,16 @@ sub starter {
 
 # The command line of a process in a table, environment included. The kernel is asked for it only here:
 # while Chrome starts, reading that of every process took half a second. It is kept for as long as the
-# process is there.
+# process is there and runs the same program: an exec changes the program and not the start.
 my %line;
 sub line {
     my ($p, $pid) = @_;
     my $q = $p->{$pid};
     return $q->{command} if defined $q->{command};
-    if (!$line{$pid} || $line{$pid}[0] ne $q->{start}) {
+    if (!$line{$pid} || $line{$pid}[0] ne "$q->{start} $q->{name}") {
         my $said = kernel_line($pid);
         return $q->{command} = '' if $said eq '';   # another user's, or gone: nothing to keep
-        $line{$pid} = [$q->{start}, $said];
+        $line{$pid} = ["$q->{start} $q->{name}", $said];
     }
     return $q->{command} = $line{$pid}[1];
 }
@@ -427,7 +427,7 @@ sub guard {
     };
     my $level = sub {
         my $n = kernel_level();
-        return $unread->('level') unless defined $n && $n =~ /^\d+$/ && $n >= 1 && $n <= 100;
+        return $unread->('level') unless defined $n && $n =~ /^\d+$/ && $n <= 100;
         delete $unread{level};
         $low = $n if !defined $low || $n < $low;
         return $n;
