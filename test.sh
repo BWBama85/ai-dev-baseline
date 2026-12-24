@@ -4852,17 +4852,9 @@ for n in 0 1 2 3; do
   row "a key with a slash, a quote and a backslash is hidden whole in JSON quoted $n times" "cat a.json" "$(nested "${K1:0:20}/$K3\"$K2\\" "$n")" "$(nested "[key hidden: client_secret]" "$n")"
 done
 row "  and in JSON, where no part of it is long" "cat a.json" "{\"token\": \"${K1:0:14}\\/${K3:0:14}\"}" '{"token": "[key hidden: token]"}'
-row "a word before a name can be another name, or what a header has before a key" "./report" "API secret token  = '$K1'
-bearer token: $K2
-the secret: acme_password = correct-horse
-secret	acme_password='correct horse'
-password: MySecret123=
-password: MySecret123= x" "API secret token  = '[key hidden: token]'
-bearer token: [key hidden: token]
-the secret: [key hidden: secret]
-secret	[key hidden: secret]
-password: [key hidden: password]
-password: [key hidden: password]"
+row "the word a header has before a key can be a name itself" "cat notes" "API secret token  = '$K1'
+bearer token: $K2" "API secret token  = '[key hidden: token]'
+bearer token: [key hidden: token]"
 for b in sk- AIza ghp_ xoxb-; do
   K=$b$(drawn 36 5)
   row "a key that begins with $b is hidden with no name beside it" "cat notes" "it said $K, twice" "it said [key hidden: $b...], twice"

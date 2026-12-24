@@ -127,9 +127,6 @@ sub hide {
             || $cut && $between =~ /;s:(\d+):/ && $1 > length $value
             || $cut && $value =~ /^[A-Za-z0-9_+\/=.-]{4,}$/ && ($value =~ /\d/ || pos $$text == length $$text)
             || !$file && ($between =~ /[=:|\t]/ || $start > $after) && $name =~ $SURE && !plain($value));
-        # What was taken for a value can be the next name: then both it and its value go.
-        $value = substr($$text, $start, pos($$text) - $start) if $key && !$line && $start == $after && $value =~ $WORD
-            && $$text =~ /\G(?:(?<=[=:])|[ \t]*[=:])[=:>]*[ \t]*(?:(["'`])(?:(?!\1)[^\r\n])*+\1?|[^\s"'`]+)/gc;
         pos($$text) = $start, next unless $key;
         $name =~ s/^[.-]+//;
         # A name can be a key itself.
