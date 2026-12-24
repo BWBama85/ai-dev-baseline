@@ -4,7 +4,7 @@
 # gets a note that a key was shown, and under which name.
 #
 # A key is known by one of two things, and any other stays visible:
-#   - its beginning, one of those in @beginnings;
+#   - its beginning, one of those in @beginnings, or the first line of a private key;
 #   - the name before it, which has key, token, secret or the like in it, and a value that looks like
 #     chance and not like words, or that is cut off before its end.
 # Where the command shows no file, a value with such a name need not look like chance. Of a file less
@@ -99,10 +99,45 @@ sub plain {
     return length $value < 8 || $value =~ /^[\d.,:-]+$|^[.~]?\/|^\W+$|^[\$<{(\[]|\$[{(]|\{\{|^\w+\(|^\w+(?:(?:\.|::)[A-Za-z_]+)+$|^[A-Z]+(?:_[A-Z]+)+$/;
 }
 
+# Hides the lines of each private key in a text, in place, and returns whether there were any. They are
+# known by their length, 60 characters or more in what every common tool writes, whatever a listing, a
+# diff or a quoted text puts beside them. Only the last is shorter.
+sub hide_private_keys {
+    my $text = shift;
+    my ($from, $clean) = (0, '');
+    # JSON can write a slash, a plus and an equals sign in other ways too, and quote those again.
+    my ($key, $equals) = (qr/(?:[A-Za-z0-9+]|\\*\/|\\+u002[BbFf])/, qr/(?:=|\\+u003[Dd])/);
+    my ($beside, $line_end) = (qr/(?:["'`,.|;)}\] \t]|[+](?![A-Za-z0-9+\/])|\\(?![nru\\\/])|<[^<>\s]*>|&#\w+;)*/, qr/[\r\n]|\\+[nr]/);
+    my $any = qr/(?:(?!-----[BE]).){0,300}?/s;
+    my $next_line = qr/$beside(?:$line_end$beside)*(?:(?!-----[BE]|$line_end).){0,300}?/;
+    while ($$text =~ /(^[ +-])?-----BEGIN [A-Z ]*PRIVATE KEY-----/gm) {
+        my $first = pos $$text;
+        # A plus sign can be the first of a line's own, but not in a diff.
+        my $start = defined $1 ? qr/(?:(?<=\\[nr]|\n[+])|(?<![A-Za-z0-9+\/\\])(?!(?<=\n)[+]))/ : qr/(?:(?<=\\[nr])|(?<![A-Za-z0-9+\/\\]))/;
+        # A checksum is as long, but of nothing else than small hexadecimal digits.
+        my $long = qr/$start(?![0-9a-f]+(?!$key))($key{60,}$equals{0,2})/;
+        # The last line. A mere number is one only on the line before the end, and without the end a short word is none.
+        my $last = qr/$start(?![0-9+\/]+(?!$key|$equals))/;
+        # A long line is looked for again where the next one is none, since anything can stand after a line.
+        while ($$text =~ /\G$next_line$long/gc
+            || $from >= $first && ($$text =~ /\G$next_line$last($key+$equals*)(?=$beside(?:(?:$line_end$any)?-----END|$line_end$next_line$long))/gc
+                || $$text =~ /\G$next_line$start((?:$key{4})+)(?=$beside$line_end$next_line-----END)/gc
+                || $$text =~ /\G$next_line$last($key{16,59}$equals*|$key+$equals+|$key{8,59}(?=(?:$beside$line_end)*$beside\s*\z))(?=$beside(?:$line_end|\z))/gc)
+            || $$text =~ /\G$any$long/gc) {
+            $clean .= substr($$text, $from, $-[1] - $from) . '[key hidden: PRIVATE KEY]';
+            $from = $+[1];
+        }
+    }
+    $$text = $clean . substr($$text, $from);
+    return $from;
+}
+
 # Hides the keys in a text, in place, and returns the names they stood under.
 sub hide {
     my ($text, $file) = @_;
     my @names;
+    # First, because the first line of such a key can be the value of a name.
+    push @names, 'PRIVATE KEY' if hide_private_keys($text);
     my ($from, $clean) = (0, '');
     while ($$text =~ /(?<![A-Za-z0-9_.-])(?=[A-Za-z0-9_.-]*?$WORD)([A-Za-z0-9_.-]++)($BETWEEN)$KIND/gio) {
         my ($name, $between, $at) = ($1, $2, $-[1]);
@@ -123,7 +158,7 @@ sub hide {
                 : $$text =~ /\G([^\s"'`<>&;,|(){}\[\]\\=]*={0,2})/gc;
             $value = $1;
         }
-        my $key = $value !~ /^(?:\[key hidden|\z)/ && (chance($value) || $value =~ $WHOLE
+        my $key = $value !~ /^(?:\[key hidden|-----BEGIN|\z)/ && (chance($value) || $value =~ $WHOLE
             || $cut && $between =~ /;s:(\d+):/ && $1 > length $value
             || $cut && $value =~ /^[A-Za-z0-9_+\/=.-]{4,}$/ && ($value =~ /\d/ || pos $$text == length $$text)
             || !$file && ($between =~ /[=:|\t]/ || $start > $after) && $name =~ $SURE && !plain($value));

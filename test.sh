@@ -4865,6 +4865,38 @@ Authorization: Bearer $K1
 ACME_KEY=[key hidden: ACME_KEY]
 Authorization: Bearer [key hidden: Authorization]
 "Authorization": "Bearer [key hidden: Authorization]"'
+B="-----BEGIN PRIVATE KEY-----"; E="-----END PRIVATE KEY-----"
+L=("" "$(drawn 64 6)" "$(drawn 64 7)" AbCd12345 "$(drawn 20 8)" "$(drawn 11 9)=" "+$(drawn 63 10)")
+block() { # block <name> <command> <what it prints, with @B and @E for a private key's first and last line, and @1 to @6 for others>
+  local n shown=${3//@B/$B}; shown=${shown//@E/$E}
+  local seen=${shown//@[1-6]/[key hidden: PRIVATE KEY]}
+  for n in 1 2 3 4 5 6; do shown=${shown//@$n/"${L[n]}"}; done
+  row "$1" "$2" "$shown" "$seen"
+}
+block "each line of a private key is hidden, and nothing beside it" "cat key" $'@B\n@1\n@2\n@3\n@E\nlast'
+block "  so are they with their numbers" "cat -n key" $'     1\t@B\n     2\t@1\n     3\t@E'
+block "  in a program's text"            "cat a.js" $'x = "@B\\n" +\n  "@1\\n" +\n  "@E\\n";'
+for d in - + ./my_dir/é.pem:3:; do block "  after $d on each line" "git diff" "$d@B"$'\n'"$d@1"$'\n'"$d@3"$'\n'"$d@E"$'\n last'; done
+block "  in a diff that puts another in its place" "git diff" $' @B\n-@1\n-@3\n+@2\n+@2\n+@2\n+@1\n+@1\n+@4\n @E'
+block "  with a plus sign of its own at the start" "cat key" $'@B\n@1\n@6\n@E'
+block "  on one line"                    "cat .env" 'A_PRIVATE_KEY="@B @1 @6 @2 @3 @E"'
+block "  where a variable holds it"      "printenv" $'A_PRIVATE_KEY=@B\n@1\n@E'
+block "  with a password on it"          "head -n 5 key" $'@B\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-256-CBC,0123456789ABCDEF\n\n@1'
+block "  and where its end is not shown" "head -c 110 key" $'@B\n@1\n@3'
+block "    with quotes after it"        "head -c 110 a.json" $'"@B\\n@1\\n@3\\n"'
+block "  with something else after each" "cat a.html" $'@B<br/>\n@1<br/>\n@2 = 1\n@1<br/>\n@3<br/>\n@E<br/>'
+block "  in a table"                     "./report" $'| @B  |\n| @1  |\n| @2  |\n| @E  |'
+for l in $'@2\n(done)' $'@2\ndone' $'@4\ndone' $'@5\ndone' $'@4\n'"$K2$K2  key" $'@4\n'"$K2$K2 key" $'@4\n'"$K2$K2"; do block "    and something else follows" "head -n 3 k.pem; ls" $'@B\n@1\n'"$l"$'\nTotal: 3 documents'; done
+for l in 1234 12/3 123=; do
+  L[4]=$l
+  block "  with $l for its last line"    "cat -n key" $'1\t@B\n2\t@1\n3\t@4\n4\t@E'
+done
+for q in "" '\/' '\\/' '\u002B' '\\u002f'; do
+  L[4]=c0de$q${L[2]:0:59}; L[5]=42$q${L[2]:0:14}
+  block "  in JSON, with a sign written as '$q'" "cat key.json" '{"k": "@B\n@4\n@1\n@5\n(and)\naVeryLongNameInAProgram\n", "b": 1}'
+done
+printf '%s\n' "const pem = key.replace(\"$B\", \"\").replace(\"$E\", someLongFunctionNameForTheRest);" "pem_header = \"$B\"" "  return MAXIMUMKEYLENGTH" "validateCertificateAndPrivateKey(pem)" "// $B stands before aVeryLongNameInAProgramThatIsNoKey" > "$T/shown"
+t "  but not a program that names its first line" unchanged bash_call "cat pem.js"
 K=sk-$(drawn 8 5 abcdefghijklmnopqrstuvwxyz)_$(drawn 8 6 abcdefghijklmnopqrstuvwxyz)
 row "a key alone on a line that a diff takes out is hidden, a short one of small letters too" "git diff" "-$K.
 -ACME_TOKEN=$K1" "-[key hidden: sk-...].
