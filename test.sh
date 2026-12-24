@@ -1584,7 +1584,7 @@ if part memory; then
 
 t "the memory reader compiles"          perl -c "$SRC/bin/memory"
 t "install lets load run with no prompt, in both spellings" jq -e --arg c "$HOME/.claude/baseline/bin/baseline load *" '(.sandbox.excludedCommands | index($c)) and (.sandbox.excludedCommands | index("~/.claude/baseline/bin/baseline load *")) and (.permissions.allow | index("Bash(~/.claude/baseline/bin/baseline load *)")) and (.permissions.allow | index("Bash(\($c))"))' "$S"
-t "help lists load"                     sh -c '"$1" help | grep -qx "  baseline load"' _ "$BASELINE"
+t "help lists load"                     sh -c '"$1" help | grep -qxF "  baseline load [--days <n>]"' _ "$BASELINE"
 t "load is documented in the README and AGENTS.md" sh -c 'grep -qF "\`load\`" "$1" && grep -qF "\`load\`" "$2"' _ "$SRC/README.md" "$SRC/AGENTS.md"
 
 # Stand-ins for the programs load reads: each prints its file, and fails where there is none.
@@ -1688,6 +1688,220 @@ t "an argument load does not know is refused: exit 3" rc_is 3 env PATH="$MAC:$PA
 echo Linux > "$MAC/uname.txt"
 t "on another system load fails"        not load
 t "and says it is for macOS"            has "$T/load.out" "load is for macOS"
+fi
+
+if part guard; then
+
+# --- the guard that stops the command about to use up the memory --------------------------------
+
+# Small real processes, with stand-ins for the kernel's level ($G/level) and for top ($G/holds: a
+# word of a command line, and what each process with it holds). The stand-in for ps shows only what
+# this test started, so that a guard under test never signals another process of the machine.
+G="$T/guard"
+mkdir -p "$G/bin"
+PS=$(command -v ps)
+case "$(uname -s)" in Darwin) ENVIRON=-axEww ;; *) ENVIRON=axeww ;; esac
+cat > "$G/bin/ps" <<EOF
+#!/bin/sh
+"$PS" $ENVIRON -o pid=,ppid=,pgid=,etime=,command= | grep -F "$G" | grep -vF -e "$G/bin" -e grep
+EOF
+cat > "$G/bin/top" <<EOF
+#!/bin/sh
+"$PS" -axww -o state=,command= | grep -F "$G/" | grep -v -e grep -e "$G/bin" > "$G/states.new"
+mv "$G/states.new" "$G/states"
+[ ! -e "$G/slow" ] || sleep 30
+echo "PID MEM"
+"$PS" -axww -o pid=,command= | grep -F "$G/" | while read -r pid command; do
+  while read -r word mb; do case "\$command" in *"\$word"*) echo "\$pid \$mb" ;; esac; done < "$G/holds"
+done
+EOF
+printf '#!/bin/sh\necho Darwin\n' > "$G/bin/uname"
+# The stand-in for claude lists itself as a session of the project app.
+printf '#!/bin/sh\necho "[{\\"pid\\": $(cat "%s/claude.pid"), \\"cwd\\": \\"%s/app\\"}]"\n' "$G" "$G" > "$G/bin/claude"
+chmod +x "$G/bin/"*
+mkdir "$G/app"
+git -C "$G/app" init -q
+# claude: an MCP server in its own group, a hook in another, then each argument as a session command.
+cat > "$G/claude.pl" <<'EOF'
+$g = shift; open F, '>', "$g/claude.pid"; print F $$; close F;
+fork or exec 'perl', "$g/idle.pl", 'server';
+if (!fork) { setpgrp(0, 0); exec 'perl', "$g/idle.pl", 'hook' }
+for my $c (@ARGV) {
+  next if fork;
+  setpgrp(0, 0);
+  exec '/bin/bash', '-c', "source '$g/shell-snapshots/snapshot-1.sh' 2>/dev/null || true && eval '$c' < /dev/null && pwd -P >| /dev/null";
+}
+1 while wait > 0;
+EOF
+echo 'sleep 60' > "$G/idle.pl"
+# One that will not end when asked, and goes on starting others. The hangup is what the kernel sends
+# a paused process whose parent ends.
+echo '$SIG{TERM} = $SIG{HUP} = "IGNORE"; for (1 .. 40) { fork or exec "perl", "$ARGV[0]/idle.pl", $ARGV[1]; sleep 1 }' > "$G/stubborn.pl"
+echo '$| = 1; for (1 .. 600) { open F, ">", "$ARGV[0]/light"; print F $_; close F; select undef, undef, undef, 0.1 }' > "$G/light.pl"
+cat > "$G/guard.pl" <<'EOF'
+my ($memory, $g, $patience) = @ARGV;
+require $memory;
+no warnings;
+*kernel_processes = *kernel_footprints = sub { undef };   # so it asks the stand-ins for ps and top
+*kernel_level = sub { open my $f, '<', "$g/level"; my $l = <$f>; chomp $l; $l };
+if ($patience) { $main::patience = $patience; exit guard("$g/state") }
+exit main('guard', "$g/state");
+EOF
+level() { echo "$1" > "$G/level.new"; mv "$G/level.new" "$G/level"; }
+session() { perl -e 'exec {"perl"} "claude", @ARGV' "$G/claude.pl" "$G" "$@" > /dev/null 2>&1 & CLAUDE=$!; }
+guard() { ( cd "$G/app" && PATH="$G/bin:$PATH" exec perl "$G/guard.pl" "$SRC/bin/memory" "$G" "$@" ) > "$G/out" 2>&1 & GUARD=$!; }
+running() { "$PS" -axww -o command= | grep -F "$G/" | grep -vF -e "$G/bin" -e claude.pl -e grep | grep -qF -- "$1"; }
+within() { local end=$((SECONDS + $1 + 1)); shift; while [ "$SECONDS" -lt "$end" ]; do "$@" && return 0; sleep 0.1; done; return 1; }  # within <seconds> <command...>
+# shellcheck disable=SC2120  # its callers go through within
+lines_of() { [ -e "$G/state.jsonl" ] && [ "$(grep -c "\"kind\":\"$1\"" "$G/state.jsonl")" -eq "$2" ]; }
+going_on() { local was; was=$(cat "$G/light"); within 3 sh -c '[ "$(cat "$1")" != "$2" ]' _ "$G/light" "$was"; }
+clear_away() { kill -9 "$GUARD" 2> /dev/null; "$PS" -axww -o pid=,command= | grep -F "$G/" | grep -v grep | awk '{print $1}' | xargs kill -9 2> /dev/null; wait 2> /dev/null; rm -f "$G/state.jsonl" "$G/slow" "$G/states"; }
+trap 'clear_away; rm -rf "$T"' EXIT
+LIGHT="perl \"$G/light.pl\" \"$G\""
+HEAVY="# two
+lines
+for i in 1 2 3; do perl \"$G/idle.pl\" heavy & done; (nohup perl \"$G/idle.pl\" heavy-nohup > /dev/null 2>&1 &); perl -e \"setpgrp(0, 0); exec @ARGV\" perl \"$G/idle.pl\" heavy-group & perl \"$G/stubborn.pl\" \"$G\" heavy-later & wait"
+
+echo 'heavy 300M' > "$G/holds"
+echo 'server 9G' >> "$G/holds"
+echo 'hook 9G' >> "$G/holds"
+echo 'claude.pl 9G' >> "$G/holds"
+level 60
+session "$LIGHT" "$HEAVY"
+guard
+within 10 running heavy-later
+t "a guard says it runs, and at what floor" within 5 has "$G/out" "The guard is running: at 25% of memory left"
+sleep 1
+t "over the floor it stops nothing"     sh -c '! grep -q stopped "$1" && test -z "$(cut -c1 "$2" | tr -d SRI)"' _ "$G/state.jsonl" "$G/states"
+level 20
+t "at the floor it stops the command that holds the most" within 10 lines_of stopped 1
+level 60
+t "whole: children in a group of their own, a nohup job, and what it started meanwhile" within 10 not running heavy
+t "every session command was paused before anything was measured" test "$(grep -E 'light.pl|heavy' "$G/states" | grep -v claude.pl | cut -c1 | sort -u)" = T
+t "and no claude, MCP server or hook was" sh -c 'test "$(grep -cE "^[SRI][^ ]* +(claude |perl .*/idle.pl (server|hook)$)" "$1")" = 3' _ "$G/states"
+t "a light command of the session runs on" going_on
+t "and so do claude, its MCP server, its hook and the guard" sh -c 'kill -0 "$1" && kill -0 "$2"' _ "$CLAUDE" "$GUARD"
+t "  the MCP server and the hook too"   sh -c 'ps -axww -o command= | grep -F "$1/idle.pl server" | grep -qv grep && ps -axww -o command= | grep -F "$1/idle.pl hook" | grep -qv grep' _ "$G"
+t "the record names the project, how much, in how many processes and what was left" jq -se --arg p "$G/app" 'map(select(.kind == "stopped"))[0] | .project == $p and .level == 20 and .mb >= 1500 and .processes >= 6 and .paused_after < 5' "$G/state.jsonl"
+t "and holds no command's text"         not grep -qE 'perl|heavy|idle' "$G/state.jsonl"
+load() { ( cd "$G/app" && PATH="$G/bin:$PATH" perl "$SRC/bin/memory" load "$G/state" "$@" ) > "$T/load.out" 2>&1; }
+load
+t "load says that a guard is running"   has "$T/load.out" "A guard is running, with its floor at 25%."
+load 2
+t "load --days gives what was stopped, by project" grep -qE "^  [-0-9]+ [:0-9]+  [0-9]+ MB in +[0-9]+ processes, at 20% left  $G/app\$" "$T/load.out"
+t "with the most one command held"      grep -qE "^ +[0-9]+ MB in +[0-9]+ processes  [-0-9]+ [:0-9]+  $G/app\$" "$T/load.out"
+t "and the lowest level"                has "$T/load.out" "The least memory left: 20%"
+jq -nc '{at: (now - 10 * 86400 | todate), kind: "level", level: 3}' >> "$G/state.jsonl"
+load 2
+t "and nothing from before the days asked for" has "$T/load.out" "The least memory left: 20%"
+clear_away
+
+echo 'heavy 900M' > "$G/holds"
+session "perl \"$G/stubborn.pl\" \"$G\" heavy-one" "sleep 1; perl \"$G/idle.pl\" heavy-two; perl \"$G/idle.pl\" none" "$LIGHT"
+level 60
+guard
+within 10 running heavy-two
+sleep 1.5
+level 20
+within 10 lines_of stopped 1
+t "one that does not end when asked is still there after a second" sh -c 'sleep 1; ps -axww -o command= | grep -F "$1/stubborn.pl" | grep -v -e grep -e claude.pl -e bin/bash | grep -q .' _ "$G"
+t "and is killed a few seconds later"   within 6 not running stubborn.pl
+t "only then is another one stopped, with the level still at the floor" within 6 lines_of stopped 2
+t "  and not while the first was there" jq -se 'map(select(.kind == "stopped") | .at | fromdateiso8601) | .[1] - .[0] >= 2' "$G/state.jsonl"
+t "whole as well"                       within 5 not running heavy
+t "and the light one goes on"           going_on
+clear_away
+
+echo 'small 500M' > "$G/holds"
+session "perl \"$G/idle.pl\" small" "$LIGHT"
+level 20
+guard
+t "where no command holds 1 GB, nothing is stopped, and that is recorded" within 10 lines_of none 1
+sleep 1.5
+t "and the commands are not paused again and again" lines_of none 1
+level 17
+t "until clearly less memory is left"   within 5 lines_of none 2
+t "the command is still there, and runs on" sh -c 'ps -axww -o state=,command= | grep -F "$1/idle.pl small" | grep -v -e grep -e snapshot | grep -q "^[SI]"' _ "$G"
+level ""
+t "an empty level is a failed reading, and recorded" within 5 lines_of unread 1
+level 60; sleep 0.6
+level "no"
+t "and so is an odd one"                within 5 lines_of unread 2
+t "neither is taken for a level"        jq -se 'all(.[] | select(.kind == "level"); .level | IN(17, 20, 60))' "$G/state.jsonl"
+clear_away
+
+echo 'heavy 2G' > "$G/holds"
+: > "$G/slow"
+session "perl \"$G/idle.pl\" heavy" "$LIGHT"
+within 5 test -s "$G/light"
+level 20
+guard
+within 10 test -s "$G/states"
+t "a guard killed while the commands are paused" sh -c 'was=$(cat "$2"); sleep 0.5; test "$was" = "$(cat "$2")" && kill -9 "$1"' _ "$GUARD" "$G/light"
+t "leaves them running"                 going_on
+t "and no lock"                         sh -c 'perl -MFcntl=:flock -e "open F, q(<), shift or exit 1; exit !flock(F, LOCK_EX | LOCK_NB)" "$1"' _ "$G/state.lock"
+kill -9 "$GUARD" 2> /dev/null
+level 60
+guard 5
+sleep 1
+level 20
+sleep 1
+t "a program that is slow to answer does not keep it from seeing the level fall" sh -c 'was=$(cat "$1"); sleep 0.5; test "$was" = "$(cat "$1")"' _ "$G/light"
+"$PS" -axo pid=,ppid= | awk -v g="$GUARD" '$2 == g {print $1}' | xargs kill -9
+t "with its helper killed, it lets the commands go on itself" within 8 going_on
+kill -9 "$GUARD" 2> /dev/null
+rm "$G/state.jsonl"
+guard 1
+within 10 lines_of unread 1
+t "when top does not come back, every command runs on" going_on
+t "and nothing is stopped"              sh -c '! grep -q stopped "$1" && ps -axww -o command= | grep -F "$2/idle.pl heavy" | grep -qv grep' _ "$G/state.jsonl" "$G"
+clear_away
+
+echo 'heavy 2G' > "$G/holds"
+session "perl \"$G/idle.pl\" heavy"
+git config --global baseline.memoryFloor 10
+git -C "$G/app" config baseline.memoryFloor 90
+level 20
+guard
+within 5 has "$G/out" "running"
+sleep 1
+t "the owner's floor holds, and a project's own is not read" sh -c 'grep -q "at 10%" "$1" && ! grep -q "stopped" "$2"' _ "$G/out" "$G/state.jsonl"
+level 9
+t "at the owner's floor it stops the command" within 10 lines_of stopped 1
+MAC_BASELINE() { PATH="$G/bin:$PATH" "$BASELINE" "$@" > "$T/guard.out" 2>&1; }
+MAC_BASELINE load --days 2
+t "the record is the install's, outside every project" has "$T/guard.out" "The record will be $CLONE/.git/baseline-memory.jsonl"
+git config --global baseline.memoryFloor 0
+t "with the floor at 0, baseline guard does not run: exit 0" MAC_BASELINE guard
+t "and says it is turned off"           has "$T/guard.out" "The guard is turned off"
+git config --global baseline.memoryFloor lots
+t "a floor that is no number is refused" rc_is 3 MAC_BASELINE guard
+git config --global --unset baseline.memoryFloor
+clear_away
+
+if [ "$(uname -s)" = Darwin ]; then
+  perl -e 'sleep 30' "$T/asked" & ASKED=$!
+  # shellcheck disable=SC2016
+  t "what the kernel says of a process is what ps and top say" perl -e '
+    require shift; my ($pid) = @ARGV; my ($k, $p) = (kernel_processes()->{$pid}, processes()->{$pid});
+    line({$pid => $k}, $pid) =~ /^perl -e sleep 30 \S+asked/ && $k->{ppid} == $p->{ppid} && $k->{group} == $p->{group}
+      && abs($k->{start} - $p->{start}) <= 1 && abs(kernel_footprints($pid)->{$pid} - footprints()->{$pid}) < 1
+      && kernel_level() =~ /^[1-9]\d?$/ or exit 1' "$SRC/bin/memory" "$ASKED"
+  kill "$ASKED"
+else
+  echo "skip  this is not macOS, so its kernel is not asked"
+fi
+
+# Which processes a signal may reach, asked of the function that sends every one. The process group
+# is the test's own, for a 0 that got through.
+# shellcheck disable=SC2016
+t "0, 1, the guard itself, and a pid another process has since are refused a signal" perl -e '
+  require shift; setpgrp(0, 0); $SIG{TERM} = sub { exit 1 };
+  my $child = fork // exit 1; if (!$child) { $SIG{TERM} = "DEFAULT"; sleep 20; exit }
+  my $p = {map { ($_ => {start => 1000}) } 0, 1, $$, $child};
+  signal("TERM", {0 => 1000, 1 => 1000, $$ => 1000, $child => 900}, $p); select undef, undef, undef, 0.3;
+  waitpid($child, 1) == 0 or exit 1;
+  signal("TERM", {$child => 1000}, $p); exit !(waitpid($child, 0) == $child && $? == 15)' "$SRC/bin/memory"
 fi
 
 if part size; then
@@ -3167,7 +3381,7 @@ t "the README lists every command help lists" help_in_readme "$SRC/README.md"
 sed 's/`usage`, //' "$SRC/README.md" > "$T/readme-without-usage.md"
 t "a README without usage is told apart" not cmp -s "$SRC/README.md" "$T/readme-without-usage.md"
 t "and fails the same case"             not help_in_readme "$T/readme-without-usage.md"
-t "AGENTS.md lists usage and load too"           has "$SRC/AGENTS.md" '| `bin/baseline` | `ready`, `review`, `research`, `approved`, `pr`, `usage`, `load`, `answer`, `next`, `update`, `doctor`, `version` |'
+t "AGENTS.md lists usage, load and guard too"           has "$SRC/AGENTS.md" '| `bin/baseline` | `ready`, `review`, `research`, `approved`, `pr`, `usage`, `load`, `guard`, `answer`, `next`, `update`, `doctor`, `version` |'
 t "the README says what the record holds and where" says "$SRC/README.md" '**What reviews use.** Every reviewer asked in a round adds one line to a record kept on your machine, outside every project: `.git/baseline-usage.jsonl` in the clone your install points at.'
 t "and what the daily cap does"         says "$SRC/README.md" 'Once the reviews on your machine have used 2,000,000 tokens in a local day, counted from that record, a round asks no reviewer: it says what the day used and by which projects, and that goes to you.'
 

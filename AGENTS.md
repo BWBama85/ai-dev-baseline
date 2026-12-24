@@ -37,8 +37,8 @@ machine and every project uses. README.md says what it does for a user.
 | `prompts/review.md`, `prompts/reply.schema.json` | What a reviewer is told, and the shape of its reply |
 | `prompts/research.md`, `prompts/research.schema.json` | What a reviewer is told when it is asked a research question, and the shape of its answers |
 | `reviewers/<name>` | One adapter per reviewer: `codex`, which reviews unless others are named, and `gemini` and `pi`, which review where they are named |
-| `bin/baseline` | `ready`, `review`, `research`, `approved`, `pr`, `usage`, `load`, `answer`, `next`, `update`, `doctor`, `version` |
-| `bin/memory` | What `baseline load` runs: reads the Mac's processes and tells which session each belongs to |
+| `bin/baseline` | `ready`, `review`, `research`, `approved`, `pr`, `usage`, `load`, `guard`, `answer`, `next`, `update`, `doctor`, `version` |
+| `bin/memory` | What `baseline load` and `baseline guard` run: tells which session each of the Mac's processes belongs to, and stops the command that is about to use up its memory |
 | `hooks/session-start.sh` | Calls `baseline update`, throttled |
 | `hooks/record-time.sh` | Appends one line when a turn starts or ends and when Claude waits for the owner, where the owner turned recording on, and starts the owner's tracker |
 | `bin/watch-releases`, `.github/workflows/watch.yml` | Once a day, lists new releases of the four CLIs in one issue |
