@@ -133,7 +133,8 @@
 #       processes, and the lowest level the machine reached.
 #       Exit 0 · 1 something could not be read, and it says what · 3 usage, or not macOS.
 #   baseline guard
-#       Watch this Mac's memory until it is ended. When the share the kernel counts as left falls to
+#       Watch this Mac's memory. A hook starts it before a session's shell command, and it ends once no
+#       session has run one for half an hour. When the share the kernel counts as left falls to
 #       the floor, pause every command of the Claude sessions, see what each holds, stop the one that
 #       holds the most with all it started (asked first, killed after three seconds), and let the
 #       others go on. One that holds under 1 GB is never stopped, and nothing but a session's command

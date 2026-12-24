@@ -37,8 +37,8 @@ if [ "$(git config --global --type=bool --get baseline.timeRecording 2>/dev/null
     "PreToolUse": {"async": true}, "PostToolUse": {"async": true}, "PostToolUseFailure": {"async": true},
     "PermissionRequest": {"async": true}, "Elicitation": {"async": true}, "ElicitationResult": {"async": true}}'
 fi
-# The hook that tells a session what the memory guard stopped, on macOS. A hook that exits 2 blocks the
-# command, which is what bash does with a broken script, so what this one exits with never counts.
+# The hook of the memory guard, on macOS. A hook that exits 2 blocks the command, which is what bash
+# does with a broken script, so what this one exits with never counts.
 MEMORY_CMD='"$HOME/.claude/baseline/hooks/memory.sh" 2> /dev/null || true'
 MEMORY=$([ "$(uname -s)" != Darwin ] && echo 0 || echo 1)
 # Pi's agent directory, found the way Pi finds it. Pi gets the same rules and skills where it is
@@ -300,7 +300,7 @@ EOF
        jq -e --arg cmd "$MEMORY_CMD" '[.hooks.PreToolUse[]?.hooks[]?.command] | index($cmd) != null' "$SETTINGS" >/dev/null 2>&1; then
       echo "ok       memory hook in $(short "$SETTINGS")"
     else
-      echo "MISSING  memory hook in $(short "$SETTINGS") (a session is then not told what the memory guard stopped)"; bad=1
+      echo "MISSING  memory hook in $(short "$SETTINGS") (the memory guard is then not started)"; bad=1
     fi
   fi
   if [ "$TIME_EVENTS" != '{}' ]; then
@@ -333,6 +333,8 @@ case "$MODE" in
       settings 0
       if [ "$PROBLEMS" -eq 0 ]; then
         prune 0
+        # No hook starts the memory guard any more, and the one that runs is ended.
+        ! guard=$(git -C "$ROOT" rev-parse --absolute-git-dir 2>/dev/null) || "$ROOT/bin/memory" end "$guard/baseline-memory" 2>/dev/null
         [ "$PROBLEMS" -ne 0 ] || say "baseline removed. This clone is untouched: $ROOT"
       fi
     else

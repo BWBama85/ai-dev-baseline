@@ -41,7 +41,7 @@ machine and every project uses. README.md says what it does for a user.
 | `bin/memory` | What `baseline load` and `baseline guard` run: tells which session each of the Mac's processes belongs to, and stops the command that is about to use up its memory |
 | `hooks/session-start.sh` | Calls `baseline update`, throttled |
 | `hooks/record-time.sh` | Appends one line when a turn starts or ends and when Claude waits for the owner, where the owner turned recording on, and starts the owner's tracker |
-| `hooks/memory.sh` | On macOS, before a shell command: tells a session what the memory guard stopped |
+| `hooks/memory.sh` | On macOS, before a shell command: starts the memory guard, and tells a session what it stopped |
 | `bin/watch-releases`, `.github/workflows/watch.yml` | Once a day, lists new releases of the four CLIs in one issue |
 | `allowed_signers` | The public keys an install takes a release from |
 | `install.sh`, `uninstall.sh` | Links into `~/.claude`, and into Pi's agent directory where Pi is installed, settings entries, and their removal |
