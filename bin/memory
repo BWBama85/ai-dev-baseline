@@ -415,10 +415,11 @@ sub leave_note {
     my ($text) = line($p, $pid) =~ m{ eval '(.*?)' (?:< /dev/null )?&& pwd -P >\| }s;
     my $number = defined $text ? numbered($text =~ s/'"'"'/'/gr) : -1;
     my $told = sprintf 'The memory guard of this Mac stopped a shell command of this session, at %s. '
-        . 'The command had started at %s, and its largest process was %s. '
+        . '%s had started at %s, and its largest process was %s. '
         . 'It held %d MB in %d processes, more than any other command of the open sessions, and the Mac had %d%% of its memory left. '
         . 'The command that gets this answer was not run, and can be run again.',
-        (map { POSIX::strftime('%H:%M:%S', localtime $_) } time, $p->{$pid}{start}), $p->{$one->{largest}}{program} // '(name not known)',
+        POSIX::strftime('%H:%M:%S', localtime), defined $text ? 'The command' : 'Its oldest process',
+        POSIX::strftime('%H:%M:%S', localtime $p->{$pid}{start}), $p->{$one->{largest}}{program} // '(name not known)',
         $one->{mb}, scalar @{$one->{pids}}, $level;
     # The hook's file for each agent. One last written before this `claude` started is of an earlier one.
     opendir(my $d, "$state.d") or return;

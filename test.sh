@@ -2030,8 +2030,12 @@ note_of "/bin/zsh -c source /x/shell-snapshots/snapshot-1.sh && eval 'run SECRET
 t "it says when the command started and what its largest process was" sh -c 'echo "$1" | grep -qF "had started at 00:00:01, and its largest process was job7. It held 1024 MB in 2 processes"' _ "$(told)"
 note_of "job"
 t "a second note leaves the first as it was, and gives no name that is not the kernel's" sh -c 'echo "$1" | grep -qF "was job7." && echo "$1" | grep -qF "was (name not known)."' _ "$(told)"
+t "and where the command's shell has ended, the time is that of the oldest process left" sh -c 'echo "$1" | grep -qF "Its oldest process had started at 00:00:01"' _ "$(told)"
 t "and neither quotes anything, however the command line reads" sh -c '! echo "$1" | grep -qE "SECRET|TOKEN|eval"' _ "$(told)"
-t "ps gives no name for a note"         env PATH="$G/bin:$PATH" perl -e 'require shift; my $p = processes(); exit !($p && !map { $_->{program} // () } values %$p)' "$SRC/bin/memory" "$G/"
+mkdir "$G/ps"
+printf '#!/bin/sh\necho "7 1 7 00:05 job SECRET"\n' > "$G/ps/ps"
+chmod +x "$G/ps/ps"
+t "ps gives no name for a note"         env PATH="$G/ps:$PATH" perl -e 'require shift; my $p = processes(); exit !($p && !map { $_->{program} // () } values %$p)' "$SRC/bin/memory"
 rm "$G/install/.git/baseline-memory.d"
 ln -s "$G/one.d" "$G/install/.git/baseline-memory.d"
 hook 5 main ls

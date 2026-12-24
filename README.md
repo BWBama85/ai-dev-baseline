@@ -116,7 +116,7 @@ the app the sessions run in, not your browser, and not what a command left runni
 has ended since. It cannot promise that the machine never goes down: memory can go faster than any
 guard looks, and what is not a session's command can use it up as well. The session whose command it
 stopped is told, because Claude Code itself says only that the command failed: a hook answers the
-next shell command of the agent that had started it with when that one started, its largest process,
+next shell command of the agent that had started it with when that one, or what is left of it, started, its largest process,
 how much it held and what the Mac had left, and never with its text, which can hold secrets. That one
 command is not run, and can be run again. Every agent of the session that ran the same command is
 told, and where none is known to have, every one that has run a command. Only you set another floor,
