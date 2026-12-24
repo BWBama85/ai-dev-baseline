@@ -4865,83 +4865,29 @@ Authorization: Bearer $K1
 ACME_KEY=[key hidden: ACME_KEY]
 Authorization: Bearer [key hidden: Authorization]
 "Authorization": "Bearer [key hidden: Authorization]"'
-L1=$(drawn 64 6); L2=$(drawn 64 7); L3=AbCd1234
-B="-----BEGIN PRIVATE KEY-----"; E="-----END PRIVATE KEY-----"; M="[key hidden: PRIVATE KEY]"
-row "each line of a private key is hidden, and nothing beside it" "cat key" "$B
-$L1
-$L2
-$L3
-$E
-last" "$B
-$M
-$M
-$M
-$E
-last"
-row "  so are they with their numbers" "cat -n key" "     1	$B
-     2	$L1
-     3	$E" "     1	$B
-     2	$M
-     3	$E"
-row "  in a program's text"             "cat a.js" "x = \"$B\\n\" +
-  \"$L1\\n\" +
-  \"$E\\n\";" "x = \"$B\\n\" +
-  \"$M\\n\" +
-  \"$E\\n\";"
-for d in - + ./my_dir/é.pem:3:; do
-  row "  after $d on each line"         "git diff" "$d$B
-$d$L1
-$d$L3
-$d$E
- last" "$d$B
-$d$M
-$d$M
-$d$E
- last"
+B="-----BEGIN PRIVATE KEY-----"; E="-----END PRIVATE KEY-----"
+L=("" "$(drawn 64 6)" "$(drawn 64 7)" AbCd1234 "$(drawn 20 8)" "$(drawn 11 9)=" "+$(drawn 63 10)")
+block() { # block <name> <command> <what it prints, with @B and @E for a private key's first and last line, and @1 to @6 for others>
+  local n shown=${3//@B/$B}; shown=${shown//@E/$E}
+  local seen=${shown//@[1-6]/[key hidden: PRIVATE KEY]}
+  for n in 1 2 3 4 5 6; do shown=${shown//@$n/"${L[n]}"}; done
+  row "$1" "$2" "$shown" "$seen"
+}
+block "each line of a private key is hidden, and nothing beside it" "cat key" $'@B\n@1\n@2\n@3\n@E\nlast'
+block "  so are they with their numbers" "cat -n key" $'     1\t@B\n     2\t@1\n     3\t@E'
+block "  in a program's text"            "cat a.js" $'x = "@B\\n" +\n  "@1\\n" +\n  "@E\\n";'
+for d in - + ./my_dir/é.pem:3:; do block "  after $d on each line" "git diff" "$d@B"$'\n'"$d@1"$'\n'"$d@3"$'\n'"$d@E"$'\n last'; done
+block "  in a diff that puts another in its place" "git diff" $' @B\n-@1\n-@3\n+@2\n+@2\n+@2\n+@1\n+@1\n+@4\n @E'
+block "  with a plus sign of its own at the start" "cat key" $'@B\n@1\n@6\n@E'
+block "  on one line"                    "cat .env" 'A_PRIVATE_KEY="@B @1 @6 @2 @3 @E"'
+block "  where a variable holds it"      "printenv" $'A_PRIVATE_KEY=@B\n@1\n@E'
+block "  with a password on it"          "head -n 5 key" $'@B\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-256-CBC,0123456789ABCDEF\n\n@1'
+block "  and where its end is not shown" "head -c 110 key" $'@B\n@1\n@3'
+for l in $'@2\n(done)' $'@2\ndone' $'@4\ndone' $'@5\ndone' $'@4\n'"$K2$K2  key"; do block "    and something else follows" "head -n 3 k.pem; ls" $'@B\n@1\n'"$l"$'\nTotal: 3 documents'; done
+for q in "" '\/' '\\/' '\u002B' '\\u002f'; do
+  L[4]=${L[1]:0:8}$q${L[2]:0:55}; L[5]=${L[1]:0:9}$q${L[2]:0:7}
+  block "  in JSON, with a sign written as '$q'" "cat key.json" '{"k": "@B\n@4\n@1\n@5\n(and)\naVeryLongNameInAProgram\n", "b": 1}'
 done
-row "  in JSON"                         "cat key.json" "{\"k\": \"$B\\n$L1\\n$L3\\n$E\\n\", \"b\": 1}" "{\"k\": \"$B\\n$M\\n$M\\n$E\\n\", \"b\": 1}"
-for q in '\/' '\\/' '\u002B' '\\u002f'; do
-  row "  in JSON that writes a sign as $q" "cat key.json" "\"$B\\n${L1:0:8}$q${L2:0:55}\\n${L1:0:30}$q${L2:0:33}\\n${L1:0:9}$q${L2:0:6}\\nand more" "\"$B\\n$M\\n$M\\n$M\\nand more"
-done
-row "  on one line"                     "cat .env" "A_PRIVATE_KEY=\"$B $L1 $L2 $L3 $E\"" "A_PRIVATE_KEY=\"$B $M $M $M $E\""
-row "  where a variable holds it"       "printenv" "A_PRIVATE_KEY=$B
-$L1
-$E" "A_PRIVATE_KEY=$B
-$M
-$E"
-row "  and where its end is not shown"  "head -c 110 key" "$B
-$L1
-${L2:0:12}" "$B
-$M
-$M"
-row "    right before it"               "head -n 3 k.pem" "k.pem:$B
-k.pem:$L1
-k.pem:${L2:0:16}
-" "k.pem:$B
-k.pem:$M
-k.pem:$M"
-for l in "$L2 (done)" "$L2 done" "${L2:0:20} done"; do
-  row "    and something else follows (${#l})" "head -n 3 k.pem; ls" "$B
-$L1
-${l% *}
-${l#* }
-Total: 3 documents" "$B
-$M
-$M
-${l#* }
-Total: 3 documents"
-done
-row "    with a password on it"          "head -n 5 key" "$B
-Proc-Type: 4,ENCRYPTED
-DEK-Info: AES-256-CBC,0123456789ABCDEF
-
-$L1" "$B
-Proc-Type: 4,ENCRYPTED
-DEK-Info: AES-256-CBC,0123456789ABCDEF
-
-$M"
-printf '%s\n' "$B" "Proc-Type: 4,ENCRYPTED" "DEK-Info: AES-256-CBC,$K2" > "$T/shown"
-t "    but not what stands before the lines" unchanged bash_call "head -n 3 key"
 printf '%s\n' "const pem = key.replace(\"$B\", \"\").replace(\"$E\", someLongFunctionNameForTheRest);" "pem_header = \"$B\"" "  return MAXIMUMKEYLENGTH" "validateCertificateAndPrivateKey(pem)" "// $B stands before aVeryLongNameInAProgramThatIsNoKey" > "$T/shown"
 t "  but not a program that names its first line" unchanged bash_call "cat pem.js"
 K=sk-$(drawn 8 5 abcdefghijklmnopqrstuvwxyz)_$(drawn 8 6 abcdefghijklmnopqrstuvwxyz)

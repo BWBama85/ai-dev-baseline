@@ -105,28 +105,24 @@ sub plain {
 sub hide_private_keys {
     my $text = shift;
     my ($from, $clean) = (0, '');
-    while ($$text =~ /-----BEGIN [A-Z ]*PRIVATE KEY-----/g) {
-        # What a line can start after: a plus sign is part of a key, but not in a diff that adds one.
-        my $starts = $-[0] && substr($$text, $-[0] - 1, 1) eq '+' ? qr/(?<=\n[+])/ : qr/(?:(?<=\\[nr])|(?<![A-Za-z0-9+\/\\]))/;
-        my $here = pos $$text;
-        my $mark = sub { $clean .= substr($$text, $from, $_[0] - $from) . '[key hidden: PRIVATE KEY]'; $from = $_[1] };
-        my $any = qr/(?:(?!-----[BE]).){0,300}?/s;
-        # JSON can write a slash, a plus and an equals sign in other ways too, and quote those again.
-        my $key = qr/(?:[A-Za-z0-9+]|\\*\/|\\+u002[BbFf])/;
-        my $fill = qr/(?:=|\\+u003[Dd]){0,2}/;
-        $mark->($-[1], $+[1]) while $$text =~ /\G$any$starts($key{60,}$fill)/gc;
-        next if $from < $here;
-        # Then the shorter one on the next line. A number is that of a line.
-        my ($beside, $line_end) = (qr/["'`,.+|; \t]*/, qr/[\r\n]|\\+[nr]/);
-        my $next = qr/\G$beside(?:$line_end$beside)*(?:(?!-----[BE]|$line_end).){0,300}?$starts(?!\d+[:\t-]|[+\/]+(?![A-Za-z0-9+\/]))($key+$fill)/;
-        if ($$text =~ /$next(?=$beside(?:$line_end$any)?-----END)/gc) {
-            $mark->($-[1], $+[1]);
-        } elsif ($$text =~ /$next(?=$beside(?:$line_end|\z))/gc) {
-            # Without the end it can be a word of something else.
-            my ($line, @at) = ($1, $-[1], $+[1]);
-            my $long = () = $line =~ /$key/g;
-            my $at_end = $$text =~ /\G(?:["'`,.+|;\s]|\\+[nr])*\z/;
-            $mark->(@at) if $long >= ($at_end ? 8 : 16) || $line =~ /(?:=|3[Dd])$/;
+    # JSON can write a slash, a plus and an equals sign in other ways too, and quote those again.
+    my ($key, $equals) = (qr/(?:[A-Za-z0-9+]|\\*\/|\\+u002[BbFf])/, qr/(?:=|\\+u003[Dd])/);
+    my ($beside, $line_end) = (qr/(?:["'`,.|; \t]|[+](?![A-Za-z0-9+\/]))*/, qr/[\r\n]|\\+[nr]/);
+    my $any = qr/(?:(?!-----[BE]).){0,300}?/s;
+    my $next_line = qr/$beside(?:$line_end$beside)*(?:(?!-----[BE]|$line_end).){0,300}?/;
+    while ($$text =~ /(^[ +-])?-----BEGIN [A-Z ]*PRIVATE KEY-----/gm) {
+        my $first = pos $$text;
+        # A plus sign can be the first of a line's own, but not in a diff.
+        my $start = defined $1 ? qr/(?:(?<=\\[nr]|\n[+])|(?<![A-Za-z0-9+\/\\])(?!(?<=\n)[+]))/ : qr/(?:(?<=\\[nr])|(?<![A-Za-z0-9+\/\\]))/;
+        # A checksum is as long, and has the name of a file after it.
+        my $long = qr/$start((?>$key{60,}$equals{0,2}))(?! [ *]\S)/;
+        # The last line, but not the number of a line. With no end after it, it can be a word of something else.
+        my $last = qr/$start(?!\d+[:\t-]|[+\/]+(?![A-Za-z0-9+\/]))/;
+        while ($$text =~ /\G$next_line$long/gc || ($from < $first ? $$text =~ /\G$any$long/gc
+            : $$text =~ /\G$next_line$last($key+$equals*)(?=$beside(?:(?:$line_end$any)?-----END|$line_end$next_line$long))/gc
+            || $$text =~ /\G$next_line$last($key{16,}$equals*|$key+$equals+|$key{8,}(?=(?:$beside$line_end)*\s*\z))(?=$beside(?:$line_end|\z))/gc)) {
+            $clean .= substr($$text, $from, $-[1] - $from) . '[key hidden: PRIVATE KEY]';
+            $from = $+[1];
         }
     }
     $$text = $clean . substr($$text, $from);
