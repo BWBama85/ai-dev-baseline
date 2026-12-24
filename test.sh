@@ -4920,20 +4920,17 @@ k.pem:${L2:0:16}
 " "k.pem:$B
 k.pem:$M
 k.pem:$M"
-for l in "$L2" "${L2:0:20}"; do
+for l in "$L2 (done)" "$L2 done" "${L2:0:20} done"; do
   row "    and something else follows (${#l})" "head -n 3 k.pem; ls" "$B
 $L1
-$l
-(done)
+${l% *}
+${l#* }
 Total: 3 documents" "$B
 $M
 $M
-(done)
+${l#* }
 Total: 3 documents"
 done
-row "    in its first line"             "head -c 70 key" "$B
-${L1:0:40}" "$B
-$M"
 row "    with a password on it"          "head -n 5 key" "$B
 Proc-Type: 4,ENCRYPTED
 DEK-Info: AES-256-CBC,0123456789ABCDEF
@@ -4945,12 +4942,8 @@ DEK-Info: AES-256-CBC,0123456789ABCDEF
 $M"
 printf '%s\n' "$B" "Proc-Type: 4,ENCRYPTED" "DEK-Info: AES-256-CBC,$K2" > "$T/shown"
 t "    but not what stands before the lines" unchanged bash_call "head -n 3 key"
-printf '%s\n' "const pem = key.replace(\"$B\", \"\").replace(\"$E\", someLongFunctionNameForTheRest);" "pem_header = \"$B\"" "validateCertificateAndPrivateKey(pem)" "// $B stands before aVeryLongNameInAProgramThatIsNoKey" > "$T/shown"
+printf '%s\n' "const pem = key.replace(\"$B\", \"\").replace(\"$E\", someLongFunctionNameForTheRest);" "pem_header = \"$B\"" "  return MAXIMUMKEYLENGTH" "validateCertificateAndPrivateKey(pem)" "// $B stands before aVeryLongNameInAProgramThatIsNoKey" > "$T/shown"
 t "  but not a program that names its first line" unchanged bash_call "cat pem.js"
-for l in "  validateCertificateAndPrivateKey" "  MISSING"; do
-  printf '%s\n' "pem_header = \"$B\"" "$l" > "$T/shown"
-  t "    before${l/  / }"               unchanged bash_call "tail -n 2 pem.py"
-done
 K=sk-$(drawn 8 5 abcdefghijklmnopqrstuvwxyz)_$(drawn 8 6 abcdefghijklmnopqrstuvwxyz)
 row "a key alone on a line that a diff takes out is hidden, a short one of small letters too" "git diff" "-$K.
 -ACME_TOKEN=$K1" "-[key hidden: sk-...].

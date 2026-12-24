@@ -115,18 +115,18 @@ sub hide_private_keys {
         my $key = qr/(?:[A-Za-z0-9+]|\\*\/|\\+u002[BbFf])/;
         my $fill = qr/(?:=|\\+u003[Dd]){0,2}/;
         $mark->($-[1], $+[1]) while $$text =~ /\G$any$starts($key{60,}$fill)/gc;
-        # Then the shorter one on the next line, or a first line that is cut off. A number is that of a line.
+        next if $from < $here;
+        # Then the shorter one on the next line. A number is that of a line.
         my ($beside, $line_end) = (qr/["'`,.+|; \t]*/, qr/[\r\n]|\\+[nr]/);
         my $next = qr/\G$beside(?:$line_end$beside)*(?:(?!-----[BE]|$line_end).){0,300}?$starts(?!\d+[:\t-]|[+\/]+(?![A-Za-z0-9+\/]))($key+$fill)/;
-        if ($from >= $here && $$text =~ /$next(?=$beside(?:$line_end$any)?-----END)/gc) {
+        if ($$text =~ /$next(?=$beside(?:$line_end$any)?-----END)/gc) {
             $mark->($-[1], $+[1]);
         } elsif ($$text =~ /$next(?=$beside(?:$line_end|\z))/gc) {
             # Without the end it can be a word of something else.
             my ($line, @at) = ($1, $-[1], $+[1]);
             my $long = () = $line =~ /$key/g;
             my $at_end = $$text =~ /\G(?:["'`,.+|;\s]|\\+[nr])*\z/;
-            $mark->(@at) if $from < $here ? $at_end && $long >= 16 && (chance($line) || $line =~ /^(?:M[A-Z]|b3B)/)
-                : $long >= ($at_end ? 8 : 16) || $line =~ /(?:=|3[Dd])$/;
+            $mark->(@at) if $long >= ($at_end ? 8 : 16) || $line =~ /(?:=|3[Dd])$/;
         }
     }
     $$text = $clean . substr($$text, $from);
