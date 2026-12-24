@@ -30,7 +30,9 @@ our $enough;
 
 # The output of a program, or undef where it could not be run, failed, said nothing or took too long.
 # One that took too long is killed and not waited for: it may be unable to end.
+my @abandoned;
 sub reading {
+    @abandoned = grep { waitpid($_, POSIX::WNOHANG) == 0 } @abandoned;
     pipe(my $out, my $in) or return undef;
     my $pid = fork // return undef;
     if (!$pid) {
@@ -42,7 +44,11 @@ sub reading {
     while (1) {
         vec(my $ready = '', fileno($out), 1) = 1;
         last if select($ready, undef, undef, 0.1) > 0 && !sysread($out, $text, 65536, length $text);
-        if (time >= $late || $enough && $enough->()) { kill 'KILL', $pid; return undef }
+        if (time >= $late || $enough && $enough->()) {
+            kill 'KILL', $pid;
+            push @abandoned, $pid;
+            return undef;
+        }
     }
     waitpid($pid, 0);
     return $? == 0 && $text =~ /\S/ ? $text : undef;
@@ -57,6 +63,7 @@ sub processes {
     for (split /\n/, $text) {
         my ($pid, $ppid, $group, $days, $h, $m, $s, $command) =
             /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)\s+(.*)/ or next;
+        next if $command =~ /<defunct>$/;    # it has ended, and holds nothing
         $p{$pid} = {ppid => $ppid, group => $group, command => $command,
                     name => $command =~ m{^(?:\S*/)?([^\s/]+)} ? $1 : '',
                     age => ((($days // 0) * 24 + ($h // 0)) * 60 + $m) * 60 + $s};
@@ -80,7 +87,7 @@ sub line {
     my ($p, $pid) = @_;
     my $q = $p->{$pid};
     return $q->{command} if defined $q->{command};
-    if (!$line{$pid} || $line{$pid}[0] != $q->{start}) {
+    if (!$line{$pid} || $line{$pid}[0] ne $q->{start}) {
         my $said = kernel_line($pid);
         return $q->{command} = '' if $said eq '';   # another user's, or gone: nothing to keep
         $line{$pid} = [$q->{start}, $said];
@@ -261,9 +268,10 @@ sub kernel_processes {
     my %p;
     for my $entry (unpack '(a648)*', $table) {
         return undef if length $entry != 648;
-        my ($start, $pid, $name, $ppid, $group) = unpack 'q x32 l x199 Z17 x300 l l', $entry;
-        next if $pid < 1;
-        $p{$pid} = {ppid => $ppid, group => $group, start => $start, age => int(time) - $start, name => $name};
+        my ($start, $micro, $state, $pid, $name, $ppid, $group) = unpack 'q l x24 C x3 l x199 Z17 x300 l l', $entry;
+        next if $pid < 1 || $state == 5;    # 5: it has ended, and holds nothing
+        $p{$pid} = {ppid => $ppid, group => $group, start => sprintf('%d.%06d', $start, $micro),
+                    age => int(time) - $start, name => $name};
     }
     delete @line{grep { !$p{$_} } keys %line};
     return $p{$$} && $p{$$}{ppid} == getppid() && $p{$$}{group} == getpgrp() ? \%p : undef;
@@ -324,8 +332,14 @@ sub commands {
     } keys %c};
 }
 
-# Is $pid still the process that started at $start? Its age is in whole seconds.
-sub same { my ($p, $pid, $start) = @_; return $p->{$pid} && abs($p->{$pid}{start} - $start) <= 2 }
+# Is $pid still the process that started at $start? The kernel gives that to the microsecond. From ps
+# it is worked out from an age in whole seconds, and is off by as much as two.
+sub same {
+    my ($p, $pid, $start) = @_;
+    my $now = $p->{$pid} ? $p->{$pid}{start} : return 0;
+    return $now eq $start if $now =~ /\./ && $start =~ /\./;
+    return abs($now - $start) <= 2;
+}
 
 # Send $signal to those of %$pids (pid => start) that are still the same process in the table $p.
 sub signal {
@@ -345,7 +359,7 @@ sub helper {
         setpgrp(0, 0);
         $SIG{$_} = 'IGNORE' for qw(TERM INT HUP);
         my %paused;
-        while (<$from>) { $paused{$1} = $2 if /^(\d+) (\d+)$/ }
+        while (<$from>) { $paused{$1} = $2 if /^(\d+) ([\d.]+)$/ }
         # With no table to check against they go on all the same: a paused process does not end by
         # itself, so its pid is still its own.
         my $p = table() // {map { ($_ => {start => $paused{$_}}) } keys %paused};
@@ -357,20 +371,26 @@ sub helper {
     return ($pid, $to);
 }
 
-# Add to %$gone, the processes of a command that is being stopped, what they have started since.
+# Add to %$gone, the processes of a command that is being stopped, what they have started since: what
+# descends from one of them, or has lost its parents and is in the process group of one. What a
+# nested `claude` started is not the command's, whatever its group.
 sub grown {
     my ($gone, $p) = @_;
     my $claude = claudes($p);
-    my $its = sub { my ($id) = @_; return $gone->{$id} && (!$p->{$id} || same($p, $id, $gone->{$id})) };
+    my $its = sub { my ($id) = @_; return defined $gone->{$id} && (!$p->{$id} || same($p, $id, $gone->{$id})) };
     for my $pid (keys %$p) {
-        my ($q, %seen, @chain) = ($pid);
-        while ($q > 1 && $p->{$q} && !$claude->{$q} && $q != $$ && !$seen{$q}++) {
+        my ($q, $found, %seen, @chain) = ($pid);
+        while (!$found && $q > 1 && $p->{$q} && !$claude->{$q} && $q != $$ && !$seen{$q}++) {
             push @chain, $q;
-            if ($its->($q) || $its->($p->{$q}{group})) { $gone->{$_} //= $p->{$_}{start} for @chain; last }
+            $found = $its->($q);
             $q = $p->{$q}{ppid};
         }
+        $found ||= ($q <= 1 || !$p->{$q}) && grep { $its->($p->{$_}{group}) } @chain;
+        if ($found) { $gone->{$_} //= $p->{$_}{start} for @chain }
     }
 }
+
+sub now { return POSIX::strftime('%Y-%m-%dT%H:%M:%SZ', gmtime) }
 
 sub guard {
     my ($state) = @_;
@@ -384,11 +404,15 @@ sub guard {
     my $held;
     for (1 .. 3) { last if $held = flock($lock, LOCK_EX | LOCK_NB); sleep 0.1 }
     if (!$held) { print "A guard is running already.\n"; return 0 }
+    # The floor it goes by, for baseline load.
+    my $say = sub { truncate $lock, 0; print $lock "$floor\n" };
+    $lock->autoflush(1);
+    $say->();
     print "The guard is running: at $floor% of memory left it stops the session command that holds the most.\n";
 
     my $json = JSON::PP->new->canonical;   # it takes and gives bytes, as a path is
     my $record = sub {
-        my $line = $json->encode({at => POSIX::strftime('%Y-%m-%dT%H:%M:%SZ', gmtime), @_});
+        my $line = $json->encode({at => now(), @_});
         my $f;
         open($f, '>>', "$state.jsonl") && print($f "$line\n") && close($f)
             or print STDERR "baseline guard: cannot write $state.jsonl\n";
@@ -400,18 +424,26 @@ sub guard {
         $record->(kind => 'unread', what => $what) unless $unread{$what}++;
         return undef;
     };
+    my $look = sub { my $n = kernel_level() // ''; return $n =~ /^\d+$/ && $n >= 1 && $n <= 100 ? $n : undef };
     my $level = sub {
-        my $n = kernel_level();
-        return $unread->('level') unless defined $n && $n =~ /^\d+$/ && $n >= 1 && $n <= 100;
+        my $n = $look->() // return $unread->('level');
         delete $unread{level};
         $low = $n if !defined $low || $n < $low;
         return $n;
     };
     my $table = sub { my $p = table() // return $unread->('ps'); delete $unread{ps}; return $p };
-    # The commands with what each holds, heaviest first.
+    # The commands with what each holds, heaviest first. A process the kernel gave no footprint for is
+    # looked up with top: one that is there and was not measured must not count as nothing.
     my $weigh = sub {
-        my ($c) = @_;
-        my $mb = kernel_footprints(map { @{$_->{pids}} } values %$c) // footprints() // return $unread->('top');
+        my ($c, $p) = @_;
+        my @all = map { @{$_->{pids}} } values %$c;
+        my $mb = kernel_footprints(@all) // {};
+        my @missing = grep { !defined $mb->{$_} } @all;
+        my $still = @missing ? $table->() // return undef : {};
+        if (@missing = grep { same($still, $_, $p->{$_}{start}) } @missing) {
+            my $top = footprints() // return $unread->('top');
+            for (@missing) { $mb->{$_} = $top->{$_} // return $unread->('top') }
+        }
         delete $unread{top};
         for my $one (values %$c) { $one->{mb} = 0; $one->{mb} += $mb->{$_} // 0 for @{$one->{pids}} }
         return [sort { $b->{mb} <=> $a->{mb} } values %$c];
@@ -459,17 +491,17 @@ sub guard {
             %paused = (%paused, %new);
             $after //= time - $began;
         }
-        my $ranked = !$p ? undef : %$c ? $weigh->($c) : [];
+        my $ranked = !$p ? undef : %$c ? $weigh->($c, $p) : [];
         my $worst = $ranked && $ranked->[0];
         my %gone;
-        if ($worst && $worst->{mb} >= SMALL) {
-            %gone = map { ($_ => $p->{$_}{start}) } @{$worst->{pids}};
-            signal('TERM', \%gone, $p);
-        }
+        %gone = map { ($_ => $p->{$_}{start}) } @{$worst->{pids}} if $worst && $worst->{mb} >= SMALL;
         my $took = time - $began;
         close $pipe;
         waitpid($helper, 0);
         signal('CONT', \%paused, $p // {}) if $?;   # it was killed, so nobody has let them go on
+        # Only once nothing is paused any more: where the first of a process group ends while others in it
+        # are paused, the kernel hangs up on the whole group, a nested claude in it too.
+        signal('TERM', \%gone, $p) if %gone;
         ($helper, $pipe) = helper($lock);
         my %times = (level => $at, paused_after => sprintf('%.2f', $after // 0) + 0, went_on_after => sprintf('%.2f', $took) + 0);
         if (!%gone) {
@@ -479,8 +511,7 @@ sub guard {
             return 0;
         }
         my $kill = time + 3;
-        $record->(kind => 'stopped', %times, project => $project->($worst->{claude}) // '(unknown)', claude => $worst->{claude},
-                  mb => int $worst->{mb}, processes => scalar @{$worst->{pids}});
+        my $when = now();
         while (1) {
             sleep 0.25;
             $level->();
@@ -489,6 +520,9 @@ sub guard {
             last unless grep { same($p, $_, $gone{$_}) } keys %gone;
             signal('KILL', \%gone, $p) if time >= $kill;
         }
+        # Only now: which project it was takes a program to find out, which can be slow to answer.
+        $record->(at => $when, kind => 'stopped', %times, project => $project->($worst->{claude}) // '(unknown)',
+                  claude => $worst->{claude}, mb => int $worst->{mb}, processes => scalar @{$worst->{pids}});
         $note->($ranked);
         return 1;
     };
@@ -497,7 +531,7 @@ sub guard {
     # is left, or the level has been well over the floor in between.
     my ($looked, $again, $asked, $weighed, $weighed_at) = (undef, 0, time, 0, 100);
     my $due = sub {
-        my $now = $level->() // return 0;
+        my $now = $look->() // return 0;
         return $now <= $floor && time >= $again && (!defined $looked || $now <= $looked - 3);
     };
     while (1) {
@@ -513,7 +547,7 @@ sub guard {
                 local $enough = $due;
                 my $p = $table->();
                 my $c = $p ? commands($p) : {};
-                $note->(%$c ? $weigh->($c) // [] : []);
+                $note->(%$c ? $weigh->($c, $p) // [] : []);
                 ($weighed, $weighed_at) = (time, $now);
             }
         }
@@ -521,6 +555,7 @@ sub guard {
             local $enough = $due;
             $floor = floor() // $floor;
             return 0 if $floor == 0;
+            $say->();
             $asked = time;
         }
         sleep 0.1;
@@ -561,13 +596,13 @@ sub history {
     return 0;
 }
 
-# Whether a guard is running: one holds its lock.
+# Whether a guard is running: one holds its lock, and has written the floor it goes by into it.
 sub guarded {
     my ($state) = @_;
-    my $floor = floor();
-    return "No guard is running: baseline.memoryFloor is 0, which turns it off." if defined $floor && $floor == 0;
-    open(my $lock, '<', "$state.lock") or return 'No guard is running.';
-    return flock($lock, LOCK_SH | LOCK_NB) ? 'No guard is running.' : "A guard is running, with its floor at " . ($floor // '?') . '%.';
+    if (open(my $lock, '<', "$state.lock")) {
+        return 'A guard is running, with its floor at ' . (<$lock> =~ /^(\d+)$/ ? $1 : '?') . '%.' if !flock($lock, LOCK_SH | LOCK_NB);
+    }
+    return 'No guard is running' . ((floor() // 1) == 0 ? ': baseline.memoryFloor is 0, which turns it off.' : '.');
 }
 
 sub main {

@@ -1712,18 +1712,24 @@ mv "$G/states.new" "$G/states"
 [ ! -e "$G/slow" ] || sleep 30
 echo "PID MEM"
 "$PS" -axww -o pid=,command= | grep -F "$G/" | while read -r pid command; do
-  while read -r word mb; do case "\$command" in *"\$word"*) echo "\$pid \$mb" ;; esac; done < "$G/holds"
+  held=0M
+  while read -r word mb; do case "\$command" in *"\$word"*) held=\$mb ;; esac; done < "$G/holds"
+  echo "\$pid \$held"
 done
 EOF
 printf '#!/bin/sh\necho Darwin\n' > "$G/bin/uname"
-# The stand-in for claude lists itself as a session of the project app.
-printf '#!/bin/sh\necho "[{\\"pid\\": $(cat "%s/claude.pid"), \\"cwd\\": \\"%s/app\\"}]"\n' "$G" "$G" > "$G/bin/claude"
+# The open sessions, each noted by the stand-in for its claude, below. With $G/slow-list the answer
+# takes longer than a stopped command has.
+printf '#!/bin/sh\n[ ! -e "%s/slow-list" ] || sleep 6\ncat "%s"/sessions/* | jq -s .\n' "$G" "$G" > "$G/bin/claude"
 chmod +x "$G/bin/"*
-mkdir "$G/app"
+mkdir "$G/app" "$G/other" "$G/sessions"
 git -C "$G/app" init -q
-# claude: an MCP server in its own group, a hook in another, then each argument as a session command.
+git -C "$G/other" init -q
+# claude, in the project named first: an MCP server in its own group, a hook in another, then each
+# argument as a session command.
 cat > "$G/claude.pl" <<'EOF'
-$g = shift; open F, '>', "$g/claude.pid"; print F $$; close F;
+$g = shift; $project = shift;
+open F, '>', "$g/sessions/$$"; print F qq({"pid": $$, "cwd": "$g/$project"}); close F;
 fork or exec 'perl', "$g/idle.pl", 'server';
 if (!fork) { setpgrp(0, 0); exec 'perl', "$g/idle.pl", 'hook' }
 for my $c (@ARGV) {
@@ -1734,28 +1740,29 @@ for my $c (@ARGV) {
 1 while wait > 0;
 EOF
 echo 'sleep 60' > "$G/idle.pl"
-# One that will not end when asked, and goes on starting others. The hangup is what the kernel sends
-# a paused process whose parent ends.
-echo '$SIG{TERM} = $SIG{HUP} = "IGNORE"; for (1 .. 40) { fork or exec "perl", "$ARGV[0]/idle.pl", $ARGV[1]; sleep 1 }' > "$G/stubborn.pl"
+# One that will not end when asked, and goes on starting others.
+echo '$SIG{TERM} = "IGNORE"; for (1 .. 40) { fork or exec "perl", "$ARGV[0]/idle.pl", $ARGV[1]; sleep 1 }' > "$G/stubborn.pl"
 echo '$| = 1; for (1 .. 600) { open F, ">", "$ARGV[0]/light"; print F $_; close F; select undef, undef, undef, 0.1 }' > "$G/light.pl"
 cat > "$G/guard.pl" <<'EOF'
 my ($memory, $g, $patience) = @ARGV;
 require $memory;
 no warnings;
-*kernel_processes = *kernel_footprints = sub { undef };   # so it asks the stand-ins for ps and top
+*kernel_processes = sub { undef };   # so it asks the stand-ins for ps and top
+# With $G/partial the kernel gives a footprint for every process but the one that holds the most.
+*kernel_footprints = sub { -e "$g/partial" or return undef; my $p = processes(); return {map { ($_ => 300) } grep { line($p, $_) !~ /idle.pl largest/ } @_} };
 *kernel_level = sub { open my $f, '<', "$g/level"; my $l = <$f>; chomp $l; $l };
 if ($patience) { $main::patience = $patience; exit guard("$g/state") }
 exit main('guard', "$g/state");
 EOF
 level() { echo "$1" > "$G/level.new"; mv "$G/level.new" "$G/level"; }
-session() { perl -e 'exec {"perl"} "claude", @ARGV' "$G/claude.pl" "$G" "$@" > /dev/null 2>&1 & CLAUDE=$!; }
+session() { perl -e 'exec {"perl"} "claude", @ARGV' "$G/claude.pl" "$G" "$@" > /dev/null 2>&1 & CLAUDE=$!; }  # session <project> <command...>
 guard() { ( cd "$G/app" && PATH="$G/bin:$PATH" exec perl "$G/guard.pl" "$SRC/bin/memory" "$G" "$@" ) > "$G/out" 2>&1 & GUARD=$!; }
 running() { "$PS" -axww -o command= | grep -F "$G/" | grep -vF -e "$G/bin" -e claude.pl -e grep | grep -qF -- "$1"; }
 within() { local end=$((SECONDS + $1 + 1)); shift; while [ "$SECONDS" -lt "$end" ]; do "$@" && return 0; sleep 0.1; done; return 1; }  # within <seconds> <command...>
 # shellcheck disable=SC2120  # its callers go through within
 lines_of() { [ -e "$G/state.jsonl" ] && [ "$(grep -c "\"kind\":\"$1\"" "$G/state.jsonl")" -eq "$2" ]; }
 going_on() { local was; was=$(cat "$G/light"); within 3 sh -c '[ "$(cat "$1")" != "$2" ]' _ "$G/light" "$was"; }
-clear_away() { kill -9 "$GUARD" 2> /dev/null; "$PS" -axww -o pid=,command= | grep -F "$G/" | grep -v grep | awk '{print $1}' | xargs kill -9 2> /dev/null; wait 2> /dev/null; rm -f "$G/state.jsonl" "$G/slow" "$G/states"; }
+clear_away() { kill -9 "$GUARD" 2> /dev/null; "$PS" -axww -o pid=,command= | grep -F "$G/" | grep -v grep | awk '{print $1}' | xargs kill -9 2> /dev/null; wait 2> /dev/null; rm -f "$G/state.jsonl" "$G/slow" "$G/slow-list" "$G/partial" "$G/states" "$G"/sessions/*; }
 trap 'clear_away; rm -rf "$T"' EXIT
 LIGHT="perl \"$G/light.pl\" \"$G\""
 HEAVY="# two
@@ -1766,8 +1773,11 @@ echo 'heavy 300M' > "$G/holds"
 echo 'server 9G' >> "$G/holds"
 echo 'hook 9G' >> "$G/holds"
 echo 'claude.pl 9G' >> "$G/holds"
+echo 'light.pl 40M' >> "$G/holds"
 level 60
-session "$LIGHT" "$HEAVY"
+session other "$LIGHT"
+OTHER=$CLAUDE
+session app "$HEAVY"
 guard
 within 10 running heavy-later
 t "a guard says it runs, and at what floor" within 5 has "$G/out" "The guard is running: at 25% of memory left"
@@ -1778,15 +1788,21 @@ t "at the floor it stops the command that holds the most" within 10 lines_of sto
 level 60
 t "whole: children in a group of their own, a nohup job, and what it started meanwhile" within 10 not running heavy
 t "every session command was paused before anything was measured" test "$(grep -E 'light.pl|heavy' "$G/states" | grep -v claude.pl | cut -c1 | sort -u)" = T
-t "and no claude, MCP server or hook was" sh -c 'test "$(grep -cE "^[SRI][^ ]* +(claude |perl .*/idle.pl (server|hook)$)" "$1")" = 3' _ "$G/states"
-t "a light command of the session runs on" going_on
-t "and so do claude, its MCP server, its hook and the guard" sh -c 'kill -0 "$1" && kill -0 "$2"' _ "$CLAUDE" "$GUARD"
+t "and no claude, MCP server or hook was" sh -c 'test "$(grep -cE "^[SRI][^ ]* +(claude |perl .*/idle.pl (server|hook)$)" "$1")" = 6' _ "$G/states"
+t "a light command of another session runs on" going_on
+t "and so do each claude, its MCP server, its hook and the guard" sh -c 'kill -0 "$1" && kill -0 "$2" && kill -0 "$3"' _ "$CLAUDE" "$OTHER" "$GUARD"
 t "  the MCP server and the hook too"   sh -c 'ps -axww -o command= | grep -F "$1/idle.pl server" | grep -qv grep && ps -axww -o command= | grep -F "$1/idle.pl hook" | grep -qv grep' _ "$G"
+within 5 lines_of stopped 1
 t "the record names the project, how much, in how many processes and what was left" jq -se --arg p "$G/app" 'map(select(.kind == "stopped"))[0] | .project == $p and .level == 20 and .mb >= 1500 and .processes >= 6 and .paused_after < 5' "$G/state.jsonl"
 t "and holds no command's text"         not grep -qE 'perl|heavy|idle' "$G/state.jsonl"
 load() { ( cd "$G/app" && PATH="$G/bin:$PATH" perl "$SRC/bin/memory" load "$G/state" "$@" ) > "$T/load.out" 2>&1; }
 load
 t "load says that a guard is running"   has "$T/load.out" "A guard is running, with its floor at 25%."
+t "and the other project, with what its command held" jq -se --arg p "$G/other" 'any(.[]; .kind == "held" and .project == $p and .mb >= 40 and .mb < 200)' "$G/state.jsonl"
+git config --global baseline.memoryFloor 0
+load
+t "load says what the guard goes by, not what the setting has become since" has "$T/load.out" "A guard is running, with its floor at 25%."
+git config --global --unset baseline.memoryFloor
 load 2
 t "load --days gives what was stopped, by project" grep -qE "^  [-0-9]+ [:0-9]+  [0-9]+ MB in +[0-9]+ processes, at 20% left  $G/app\$" "$T/load.out"
 t "with the most one command held"      grep -qE "^ +[0-9]+ MB in +[0-9]+ processes  [-0-9]+ [:0-9]+  $G/app\$" "$T/load.out"
@@ -1797,13 +1813,13 @@ t "and nothing from before the days asked for" has "$T/load.out" "The least memo
 clear_away
 
 echo 'heavy 900M' > "$G/holds"
-session "perl \"$G/stubborn.pl\" \"$G\" heavy-one" "sleep 1; perl \"$G/idle.pl\" heavy-two; perl \"$G/idle.pl\" none" "$LIGHT"
+session app "perl \"$G/stubborn.pl\" \"$G\" heavy-one" "sleep 1; perl \"$G/idle.pl\" heavy-two; perl \"$G/idle.pl\" none" "$LIGHT"
 level 60
 guard
 within 10 running heavy-two
 sleep 1.5
 level 20
-within 10 lines_of stopped 1
+sleep 0.5
 t "one that does not end when asked is still there after a second" sh -c 'sleep 1; ps -axww -o command= | grep -F "$1/stubborn.pl" | grep -v -e grep -e claude.pl -e bin/bash | grep -q .' _ "$G"
 t "and is killed a few seconds later"   within 6 not running stubborn.pl
 t "only then is another one stopped, with the level still at the floor" within 6 lines_of stopped 2
@@ -1813,7 +1829,7 @@ t "and the light one goes on"           going_on
 clear_away
 
 echo 'small 500M' > "$G/holds"
-session "perl \"$G/idle.pl\" small" "$LIGHT"
+session app "perl \"$G/idle.pl\" small" "$LIGHT"
 level 20
 guard
 t "where no command holds 1 GB, nothing is stopped, and that is recorded" within 10 lines_of none 1
@@ -1832,7 +1848,7 @@ clear_away
 
 echo 'heavy 2G' > "$G/holds"
 : > "$G/slow"
-session "perl \"$G/idle.pl\" heavy" "$LIGHT"
+session app "perl \"$G/idle.pl\" heavy" "$LIGHT"
 within 5 test -s "$G/light"
 level 20
 guard
@@ -1857,8 +1873,41 @@ t "when top does not come back, every command runs on" going_on
 t "and nothing is stopped"              sh -c '! grep -q stopped "$1" && ps -axww -o command= | grep -F "$2/idle.pl heavy" | grep -qv grep' _ "$G/state.jsonl" "$G"
 clear_away
 
+# A nested claude and its MCP server share the process group of the command that started them.
+echo 'stubborn 2G' > "$G/holds"
+session app "perl \"$G/stubborn.pl\" \"$G\" x & perl -e \"exec {q(perl)} q(claude), @ARGV\" \"$G/claude.pl\" \"$G\" other & wait"
+: > "$G/slow-list"
+sleep 2
+level 20
+guard
+t "a command that does not end is killed in time, however slow the sessions are to be listed" within 5 not running stubborn.pl
+t "a claude that a command had started runs on, and so does its MCP server" sh -c 'test "$(ps -axww -o command= | grep -F "$1/" | grep -cE "^perl .*/idle.pl server$")" = 2' _ "$G"
+clear_away
+
+# The kernel measures all but one process, which holds the most.
+echo 'largest 4G' > "$G/holds"
+: > "$G/partial"
+session app "perl \"$G/idle.pl\" one & perl \"$G/idle.pl\" two & perl \"$G/idle.pl\" three & perl \"$G/idle.pl\" four & wait" "perl \"$G/idle.pl\" largest"
+within 10 running largest
+level 20
+guard
+t "a process that could not be measured is not taken for one that holds nothing" within 5 not running largest
+t "  and the other command runs on"     running four
+clear_away
+
+# A level that cannot be read while another program is slow to answer.
+: > "$G/slow"
+session app "$LIGHT"
+level 60
+guard 4
+sleep 1
+level "no"
+t "a level that fails while the guard waits for a program is recorded, and it goes on" within 8 lines_of unread 2
+t "  with little memory of its own"     sh -c 'kill -0 "$1" && test "$(ps -o rss= -p "$1")" -lt 200000' _ "$GUARD"
+clear_away
+
 echo 'heavy 2G' > "$G/holds"
-session "perl \"$G/idle.pl\" heavy"
+session app "perl \"$G/idle.pl\" heavy"
 git config --global baseline.memoryFloor 10
 git -C "$G/app" config baseline.memoryFloor 90
 level 20
@@ -1898,10 +1947,10 @@ fi
 t "0, 1, the guard itself, and a pid another process has since are refused a signal" perl -e '
   require shift; setpgrp(0, 0); $SIG{TERM} = sub { exit 1 };
   my $child = fork // exit 1; if (!$child) { $SIG{TERM} = "DEFAULT"; sleep 20; exit }
-  my $p = {map { ($_ => {start => 1000}) } 0, 1, $$, $child};
-  signal("TERM", {0 => 1000, 1 => 1000, $$ => 1000, $child => 900}, $p); select undef, undef, undef, 0.3;
+  my $p = {map { ($_ => {start => "1001.000000"}) } 0, 1, $$, $child};
+  signal("TERM", {0 => "1001.000000", 1 => "1001.000000", $$ => "1001.000000", $child => "1000.000000"}, $p); select undef, undef, undef, 0.3;
   waitpid($child, 1) == 0 or exit 1;
-  signal("TERM", {$child => 1000}, $p); exit !(waitpid($child, 0) == $child && $? == 15)' "$SRC/bin/memory"
+  signal("TERM", {$child => "1001.000000"}, $p); exit !(waitpid($child, 0) == $child && $? == 15)' "$SRC/bin/memory"
 fi
 
 if part size; then
