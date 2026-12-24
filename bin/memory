@@ -305,7 +305,7 @@ sub claudes {
     my ($p) = @_;
     my %claude;
     for my $pid (keys %$p) {
-        $claude{$pid} = 1 if $p->{$pid}{name} eq 'claude' && line($p, $pid) =~ m{^(?:\S*/)?claude(?: |$)};
+        $claude{$pid} = 1 if $p->{$pid}{name} eq 'claude';
         my $up = $p->{$pid}{ppid};
         $claude{$up} = 1 if $up > 1 && $p->{$pid}{group} == $pid && wrapped($p, $pid) && !wrapped($p, $up);
     }

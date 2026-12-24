@@ -1952,6 +1952,13 @@ else
   echo "skip  this is not macOS, so its kernel is not asked"
 fi
 
+# shellcheck disable=SC2016
+t "a nested claude in a folder with a space in its name is no part of the command that started it" perl -e 'require shift;
+  my $p = {map { my ($pid, $up, $group, $name, $line) = @$_; ($pid => {ppid => $up, group => $group, name => $name, command => $line, start => 1, age => 9}) }
+    [10, 1, 10, "claude", "claude"], [20, 10, 20, "zsh", "/bin/zsh -c source /x/shell-snapshots/snapshot-1.sh && eval 1"],
+    [30, 20, 20, "claude", "/Applications/Claude Tools/bin/claude -p"], [40, 30, 20, "node", "node server"]};
+  my $c = commands($p); exit !("@{[keys %$c]}" eq "20" && "@{$c->{20}{pids}}" eq "20")' "$SRC/bin/memory"
+
 # Which processes a signal may reach, asked of the function that sends every one. The process group
 # is the test's own, for a 0 that got through.
 # shellcheck disable=SC2016
