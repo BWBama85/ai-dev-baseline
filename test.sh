@@ -4890,7 +4890,7 @@ $L1" "-----BEGIN PRIVATE KEY-----
 CODE='const pem = key.replace("-----BEGIN PRIVATE KEY-----", "").replace("-----END PRIVATE KEY-----", someLongFunctionNameForTheRest);'
 printf '%s\n' "$CODE" "// -----BEGIN PRIVATE KEY----- stands before aVeryLongNameInAProgramThatIsNoKey" > "$T/shown"
 t "  but not a program that names its first line" unchanged bash_call "cat pem.js"
-for K in "ghp_$(drawn 36 5)" "sk-$(drawn 48 5)" "sk-$(drawn 26 5 ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz)"; do
+for K in "ghp_$(drawn 36 5)" "sk-$(drawn 48 5)" "sk-$(drawn 26 5 ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz)" "sk-$(drawn 27 5 abcdefghijklmnopqrstuvwxyz)"; do
   row "a key alone on a line that a diff takes out is hidden (${K:0:4}..., ${#K} characters)" "git diff" "-$K.
 -ACME_TOKEN=$K1" "-[key hidden: ${K%%"${K#*[-_]}"}...].
 -ACME_TOKEN=[key hidden: ACME_TOKEN]"

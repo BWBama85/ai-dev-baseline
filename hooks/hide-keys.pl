@@ -139,7 +139,8 @@ sub hide {
         my ($beginning, undef, $least, $form) = @$_;
         next if index($$text, $beginning) < 0;
         $$text =~ s{$form(\z)?}{
-            my $whole = length $1 >= $least && ($beginning ne 'sk-' || $1 =~ /[A-Z0-9]/);
+            # Small words with hyphens between them, after sk-, are a name in a stylesheet.
+            my $whole = length $1 >= $least && ($beginning ne 'sk-' || $1 =~ /[A-Z0-9]|[a-z]{20}/);
             $whole || defined $2 && length $1 >= 4 ? do { push @names, "$beginning..."; "[key hidden: $beginning...]" } : $&;
         }ge;
     }
