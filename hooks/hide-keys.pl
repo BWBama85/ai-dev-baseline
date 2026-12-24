@@ -54,7 +54,7 @@ my $KIND = qr/(?:(?:Bearer|Basic|Token)[ \t]+)?/i;
 # What stands between two quotes, or before the end of the line where the second is missing. Inside a
 # text that is quoted itself the quotes have a backslash before them.
 my %quoted = map { $_ => qr/((?:[^\\\n$_]++|\\.)*+)/ } '"', "'", '`';
-my %quoted_twice = map { $_ => qr/([^\\\n$_]*+)/ } '"', "'", '`';
+my %quoted_twice = map { $_ => qr/((?:[^\\\n$_]++|\\++(?!$_))*+)/ } '"', "'", '`';
 
 # How often a character is of another kind than the one before it, from 0 to 1. Among capitals, small
 # letters, digits and signs drawn by chance that is more than half, among words joined to a name a third.
@@ -71,7 +71,7 @@ sub changes {
 
 # Whether a value looks like one drawn by chance.
 sub chance {
-    my $value = shift;
+    (my $value = shift) =~ s{\\+/}{/}g;   # JSON can quote a slash
     return 0 if length $value < 16;
     return 1 if $value =~ /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
     return 0 if $value =~ m{^/\w*/|://|%3A%2F}i;   # an address or a path

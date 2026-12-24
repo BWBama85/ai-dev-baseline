@@ -4847,6 +4847,9 @@ for n in 1 9; do for c in 'wp db query "SELECT LEFT(option_value, 120) FROM wp_o
 done; done
 row "a key is hidden in what a search prints" "grep -rn acme ." \
   "./conf.php:88:define( 'ACME_TOKEN', '$K1' );" "./conf.php:88:define( 'ACME_TOKEN', '[key hidden: ACME_TOKEN]' );"
+row "a key with a slash in it is hidden whole in JSON inside a text" "cat notes" \
+  "\"{\\\"client_secret\\\":\\\"${K1:0:20}\\/${K3:0:20}\\\\\\/$K3\\\",\\\"b\\\":1}\"" '"{\"client_secret\":\"[key hidden: client_secret]\",\"b\":1}"'
+row "  and in JSON, where no part of it is long" "cat a.json" "{\"token\": \"${K1:0:14}\\/${K3:0:14}\"}" '{"token": "[key hidden: token]"}'
 for b in sk- AIza ghp_ xoxb-; do
   K=$b$(drawn 36 5)
   row "a key that begins with $b is hidden with no name beside it" "cat notes" "it said $K, twice" "it said [key hidden: $b...], twice"
