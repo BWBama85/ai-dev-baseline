@@ -272,7 +272,7 @@ sub kernel_processes {
         my ($start, $micro, $state, $pid, $name, $ppid, $group) = unpack 'q l x24 C x3 l x199 Z17 x300 l l', $entry;
         next if $pid < 1 || $state == 5;    # 5: it has ended, and holds nothing
         $p{$pid} = {ppid => $ppid, group => $group, start => sprintf('%d.%06d', $start, $micro),
-                    age => int(time) - $start, name => $name};
+                    age => int(time) - $start, name => $name, program => $name};
     }
     delete @line{grep { !$p{$_} } keys %line};
     return $p{$$} && $p{$$}{ppid} == getppid() && $p{$$}{group} == getpgrp() ? \%p : undef;
@@ -404,9 +404,9 @@ sub numbered {
 # Leave the note with which the hook answers the next command of the agent that started the one about
 # to be stopped. %$one is that command, %$p the table, $level the memory left. Every agent of the
 # session that has run this very text gets one, since nothing tells which of them started this one,
-# and where none has, every agent there is. It is added to one that nobody has read yet. It quotes no
-# argument and no environment, which can hold secrets that Claude has not seen: it names the program
-# of the largest process, and says when the command started.
+# and where none has, every agent there is. It quotes nothing of a command line, which can hold secrets
+# that Claude has not seen: it says when the command started, and names the program of the largest
+# process where the kernel gave that. The name that ps gives is the first word of the command line.
 sub leave_note {
     my ($state, $one, $p, $level) = @_;
     # The oldest is the command's shell, while that is there.
@@ -418,21 +418,20 @@ sub leave_note {
     my $told = sprintf 'The memory guard of this Mac stopped a shell command of this session, at %s. '
         . 'The command had started at %s, and its largest process was %s. '
         . 'It held %d MB in %d processes, more than any other command of the open sessions, and the Mac had %d%% of its memory left. '
-        . 'The command that gets this answer was not run. The next one runs as usual.',
-        (map { POSIX::strftime('%H:%M:%S', localtime $_) } time, $p->{$pid}{start}), $p->{$one->{largest}}{name},
+        . 'The command that gets this answer was not run, and can be run again.',
+        (map { POSIX::strftime('%H:%M:%S', localtime $_) } time, $p->{$pid}{start}), $p->{$one->{largest}}{program} // '(name not known)',
         $one->{mb}, scalar @{$one->{pids}}, $level;
     # The hook's file for each agent. One last written before this `claude` started is of an earlier one.
     opendir(my $d, "$state.d") or return;
     my @agents = grep { $p->{$one->{claude}} && ((stat)[9] // 0) >= int $p->{$one->{claude}}{start} }
                  map { "$state.d/$_" } grep { /^$one->{claude}\..*\.ran$/ } readdir $d;
     my @ran = grep { my $f; open($f, '<', $_) && grep { $_ == $number } <$f> } @agents;
+    # One file for each note, which is never written again: the hook may be taking it.
     for (@ran ? @ran : @agents) {
-        my $note = s/ran$/told/r;
-        my ($f, $json, $before) = (undef, JSON::PP->new->canonical);
-        $before = eval { $json->decode(<$f>)->{hookSpecificOutput}{permissionDecisionReason} } if open($f, '<', $note);
-        my $all = $json->encode({hookSpecificOutput => {hookEventName => 'PreToolUse', permissionDecision => 'deny',
-            permissionDecisionReason => defined $before ? "$before\n$told" : $told}});
-        open($f, '>', "$note.new") && print($f $all) && close($f) && rename("$note.new", $note);
+        my ($f, $note) = (undef, s/ran$/'told.' . time/er);
+        open($f, '>', "$state.d/new") && print($f JSON::PP->new->canonical->encode({hookSpecificOutput => {
+            hookEventName => 'PreToolUse', permissionDecision => 'deny', permissionDecisionReason => $told}}))
+            && close($f) && rename("$state.d/new", $note);
     }
 }
 

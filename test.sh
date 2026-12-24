@@ -1754,6 +1754,8 @@ no warnings;
 *kernel_processes = sub { undef };   # so it asks the stand-ins for ps and top
 # With $G/partial the kernel gives a footprint for every process but the one that holds the most.
 *kernel_footprints = sub { -e "$g/partial" or return undef; my $p = processes(); return {map { ($_ => 300) } grep { line($p, $_) !~ /idle.pl largest/ } @_} };
+my $ps = \&processes;
+*processes = sub { my $p = $ps->(); $_->{program} = $_->{name} for values %{$p // {}}; $p };
 *kernel_level = sub { open my $f, '<', "$g/level"; my $l = <$f>; chomp $l; $l };
 if ($patience) { $main::patience = $patience; exit guard("$g/state") }
 exit main('guard', "$g/state");
@@ -2026,7 +2028,7 @@ hook "$CLAUDE" a7 "something else"
 echo "bare$$ 2G" > "$G/holds"
 level 20
 within 10 lines_of stopped 1
-t "the note names the largest process, and gives no argument or environment" sh -c 'grep -q "largest process was perl[.]" "$1"/*.told && ! grep -qE "bare|SECRET|sentinel" "$1"/*.told' _ "$G/state.d"
+t "the note names the largest process, and gives no argument or environment" sh -c 'grep -q "largest process was perl[.]" "$1"/*.told.* && ! grep -qE "bare|SECRET|sentinel" "$1"/*.told.*' _ "$G/state.d"
 t "where no agent is known to have run it, each one there is gets told" not says_nothing "$CLAUDE" a7 "ls"
 clear_away
 
@@ -2036,26 +2038,33 @@ mkdir -p "$G/one.d"
 echo 1 > "$G/one.d/5.s-1.main.ran"
 note_of() {
   # shellcheck disable=SC2016
-  TZ=UTC perl -e 'require shift; my $p = {map { ($_ => {start => "$_.000000", name => "job$_", command => $ARGV[1]}) } 1, 5, 7};
-    leave_note("$ARGV[0]/one", {claude => 5, largest => 7, pids => [7, 1], mb => 1024}, $p, 20)' "$SRC/bin/memory" "$G" "$1"
+  TZ=UTC perl -e 'require shift; my $p = {map { ($_ => {start => "$_.000000", name => "SECRET", command => $ARGV[1], $ARGV[2] ? (program => "job$_") : ()}) } 1, 5, 7};
+    leave_note("$ARGV[0]/one", {claude => 5, largest => 7, pids => [7, 1], mb => 1024}, $p, 20)' "$SRC/bin/memory" "$G" "$@"
 }
-told() { jq -r .hookSpecificOutput.permissionDecisionReason "$G/one.d/5.s-1.main.told"; }
-note_of "/bin/zsh -c source /x/shell-snapshots/snapshot-1.sh && eval 'run SECRET' < /dev/null && pwd -P >| /tmp/x TOKEN=SECRET"
+told() { cat "$G"/one.d/5.s-1.main.told.*; }
+note_of "/bin/zsh -c source /x/shell-snapshots/snapshot-1.sh && eval 'run SECRET' < /dev/null && pwd -P >| /tmp/x TOKEN=SECRET" named
 t "it says when the command started and what its largest process was" sh -c 'echo "$1" | grep -qF "had started at 00:00:01, and its largest process was job7. It held 1024 MB in 2 processes"' _ "$(told)"
-t "and quotes nothing, however the command line reads" sh -c '! echo "$1" | grep -qE "SECRET|TOKEN|eval"' _ "$(told)"
 note_of "job"
-t "one that nobody has read yet is added to" sh -c '[ "$(echo "$1" | grep -c "had started at 00:00:01")" -eq 2 ]' _ "$(told)"
+t "a second note leaves the first as it was, and gives no name that is not the kernel's" sh -c 'echo "$1" | grep -qF "was job7." && echo "$1" | grep -qF "was (name not known)."' _ "$(told)"
+t "and neither quotes anything, however the command line reads" sh -c '! echo "$1" | grep -qE "SECRET|TOKEN|eval"' _ "$(told)"
+t "ps gives no name for a note"         perl -e 'require shift; my $p = processes(); exit !($p && !grep { exists $_->{program} } values %$p)' "$SRC/bin/memory"
+rm "$G/install/.git/baseline-memory.d"
+ln -s "$G/one.d" "$G/install/.git/baseline-memory.d"
+hook 5 main ls
+t "two notes answer two commands"       grep -qF job7 "$T/hook.out"
+hook 5 main ls
+t "  each with its own"                 grep -qF "not known" "$T/hook.out"
+t "  and the third runs"                says_nothing 5 main ls
 
 # Nothing that is wrong with the hook or its files may stop a command: Claude Code runs the text the
 # install wires, and an exit status of 2 would block the call.
 WIRED=$(sed -n "s/^MEMORY_CMD='\(.*\)'\$/\1/p" "$SRC/install.sh")
 wired_runs() { ( export CLAUDE_PID=77; echo '{"session_id": "s-7", "tool_input": {"command": "ls"}}' | PATH="${HOOK_PATH:-$PATH}" sh -c "$WIRED" ) > "$T/hook.out" 2>&1 && [ ! -s "$T/hook.out" ]; }
 WIRED_HOOK="$CLONE/hooks/memory.sh"
-mkdir -p "$CLONE/.git/baseline-memory.d"
 t "the wired hook lets a command run"   wired_runs
-t "and has noted it"                    test -s "$CLONE/.git/baseline-memory.d/77.s-7.main.ran"
-echo '{"hookSpecificOutput": {}}' > "$CLONE/.git/baseline-memory.d/77.s-7.main.told"
-chmod 000 "$CLONE/.git/baseline-memory.d/77.s-7.main.told" "$CLONE/.git/baseline-memory.d/77.s-7.main.ran"
+t "and has noted it, before any guard has run" test -s "$CLONE/.git/baseline-memory.d/77.s-7.main.ran"
+echo '{"hookSpecificOutput": {}}' > "$CLONE/.git/baseline-memory.d/77.s-7.main.told.1"
+chmod 000 "$CLONE/.git/baseline-memory.d/77.s-7.main.told.1" "$CLONE/.git/baseline-memory.d/77.s-7.main.ran"
 t "so it does with the guard's files unreadable" wired_runs
 mkdir "$T/no-jq"
 for n in sh bash cat mv rm dirname git; do ln -s "$(command -v "$n")" "$T/no-jq/$n"; done
