@@ -261,21 +261,11 @@ sub kernel_answer {
 
 # kern.procargs2: how many arguments, the program, the arguments, the environment. Nothing for another
 # user's process.
-sub kernel_words {
+sub kernel_line {
     my ($pid) = @_;
     my $answer = kernel_answer(1 << 20, 1, 49, $pid) // '';    # as long as a command line can be
-    return 0 if length $answer <= 4;
-    my (undef, @words) = split /\0+/, substr($answer, 4);
-    return (unpack('l', $answer), @words);
-}
-sub kernel_line { my (undef, @words) = kernel_words(@_); return join ' ', @words }
-
-# The arguments alone. An empty one is not seen, and the environment must not take its place: then
-# there is no telling where it begins, and ps is asked.
-sub kernel_shown {
-    my ($n, @words) = kernel_words(@_);
-    return undef if !$n || @words < $n || grep { /^\w+=/ } @words[1 .. $n - 1];
-    return join ' ', @words[0 .. $n - 1];
+    my (undef, @words) = length $answer > 4 ? split(/\0+/, substr($answer, 4)) : ();
+    return join ' ', @words;
 }
 
 # Every process, as processes() gives it but for the command line, or undef where the answer has
@@ -417,21 +407,21 @@ sub numbered {
     return $n;
 }
 
-# The command line of a process without its environment, which can hold secrets. ps is asked only where
-# the kernel gives none.
-sub shown { my ($pid) = @_; return kernel_shown($pid) // command($pid) }
-
 # Leave a note for the agent that started a command which is about to be stopped: what the hook
 # answers that agent's next command with. %$one is the command, %$p the table, $level the memory left.
 # The hook noted each command's agent, number and time under the pid of its `claude` and its session,
 # since a later session can have that pid. The last one before the process started is the one. Where
 # none is, or two agents ran the same text in the same moment, the note is for "any", the first of the
-# session to run a command.
+# session to run a command. The note quotes the command as Claude wrote it, and nothing else: of a
+# program that took the shell's place it gives the name alone, since its arguments and its environment
+# can hold secrets that Claude has not seen.
 sub leave_note {
     my ($state, $one, $p, $level) = @_;
     my $pid = $p->{$one->{command}} ? $one->{command} : $one->{pids}[0];
-    my $line = shown($pid);
-    my ($number, $start) = (numbered(written($line)), int $p->{$pid}{start});
+    my $line = line($p, $pid);
+    my $written = written($line);
+    my $what = $written eq $line ? $p->{$pid}{name} : asked($line);
+    my ($number, $start) = (numbered($written), int $p->{$pid}{start});
     my ($session, $agent, $last, $newest) = (undef, 'any', 0, 0);
     opendir(my $d, "$state.d") or return;
     for (grep { /^$one->{claude}\.[\w-]+\.ran$/ } readdir $d) {
@@ -456,7 +446,7 @@ sub leave_note {
     $told .= sprintf 'The memory guard of this Mac stopped a shell command that was started here, at %s: "%s". '
         . 'It held %d MB in %d processes, more than any other command of the open sessions, and the Mac had %d%% of its memory left. '
         . 'The command that gets this answer was not run. The next one runs as usual.',
-        POSIX::strftime('%H:%M', localtime), asked($line), $one->{mb}, scalar @{$one->{pids}}, $level;
+        POSIX::strftime('%H:%M', localtime), $what, $one->{mb}, scalar @{$one->{pids}}, $level;
     open(my $f, '>', "$note.new") or return;
     print $f $json->encode({hookSpecificOutput => {hookEventName => 'PreToolUse', permissionDecision => 'deny', permissionDecisionReason => $told}});
     close($f) and rename("$note.new", $note);

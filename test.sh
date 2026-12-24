@@ -1700,7 +1700,7 @@ if part guard; then
 G="$T/guard"
 mkdir -p "$G/bin"
 PS=$(command -v ps)
-# A job that takes the place of its command's shell, with a short command line and an environment.
+# A job that takes the place of its command's shell, with an argument and an environment.
 BARE_JOB="idle.pl bare$$"
 case "$(uname -s)" in Darwin) ENVIRON=-axEww ;; *) ENVIRON=axeww ;; esac
 cat > "$G/bin/ps" <<EOF
@@ -1751,7 +1751,7 @@ cat > "$G/guard.pl" <<'EOF'
 my ($memory, $g, $patience) = @ARGV;
 require $memory;
 no warnings;
-*kernel_processes = *kernel_shown = sub { undef };   # so it asks the stand-ins for ps and top
+*kernel_processes = sub { undef };   # so it asks the stand-ins for ps and top
 # With $G/partial the kernel gives a footprint for every process but the one that holds the most.
 *kernel_footprints = sub { -e "$g/partial" or return undef; my $p = processes(); return {map { ($_ => 300) } grep { line($p, $_) !~ /idle.pl largest/ } @_} };
 *kernel_level = sub { open my $f, '<', "$g/level"; my $l = <$f>; chomp $l; $l };
@@ -1944,7 +1944,7 @@ if [ "$(uname -s)" = Darwin ]; then
     require shift; my ($pid) = @ARGV; my ($k, $p) = (kernel_processes()->{$pid}, processes()->{$pid});
     line({$pid => $k}, $pid) =~ /^perl -e sleep 30 \S+asked/ && $k->{ppid} == $p->{ppid} && $k->{group} == $p->{group}
       && abs($k->{start} - $p->{start}) <= 1 && abs(kernel_footprints($pid)->{$pid} - footprints()->{$pid}) < 1
-      && kernel_shown($pid) =~ /^perl -e sleep 30 \S+asked$/ && kernel_level() =~ /^[1-9]\d?$/ or exit 1' "$SRC/bin/memory" "$ASKED"
+      && kernel_level() =~ /^[1-9]\d?$/ or exit 1' "$SRC/bin/memory" "$ASKED"
   kill "$ASKED"
   perl -e 'sleep 2; exec "sleep", "30"' & ASKED=$!
   # shellcheck disable=SC2016
@@ -2012,7 +2012,7 @@ t "nor is another agent of the session" says_nothing "$CLAUDE" main "ls"
 t "nor one that ran the same text later" says_nothing "$CLAUDE" a8 "ls"
 hook "$CLAUDE" a7 "ls"
 t "the agent that started it is refused its next command, with what was stopped" jq -e '.hookSpecificOutput | .hookEventName == "PreToolUse" and .permissionDecision == "deny"
-  and (.permissionDecisionReason | test("stopped a shell command that was started here, at [0-9:]+: \"perl .*[.]{3}\"[.] It held 1800 MB in 2 processes, .* the Mac had 20% of its memory left"))' "$T/hook.out"
+  and (.permissionDecisionReason | test("stopped a shell command that was started here, at [0-9:]+: \"perl .*\"[.] It held 1800 MB in 2 processes, .* the Mac had 20% of its memory left"))' "$T/hook.out"
 t "once: the command after that runs"   says_nothing "$CLAUDE" a7 "ls"
 clear_away
 
@@ -2024,7 +2024,7 @@ hook "$CLAUDE" a7 "something else"
 echo "bare$$ 2G" > "$G/holds"
 level 20
 within 10 lines_of stopped 1
-t "nothing of a process's environment gets into a note" sh -c 'grep -qF "perl $2" "$1"/*.told && ! grep -qE "SECRET|sentinel" "$1"/*.told' _ "$G/state.d" "$BARE_JOB"
+t "of a program in the shell's place the note gives the name, and no argument or environment" sh -c 'grep -qF "\\\"perl\\\". It held" "$1"/*.told && ! grep -qE "bare|SECRET|sentinel" "$1"/*.told' _ "$G/state.d"
 t "where the agent is not known, the next command of the session is answered" sh -c 'grep -q deny "$1"' _ <(hook "$CLAUDE" main "ls"; cat "$T/hook.out")
 t "  once as well"                      says_nothing "$CLAUDE" main "ls"
 clear_away
