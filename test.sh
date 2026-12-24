@@ -5020,6 +5020,45 @@ t "  which it says in its own words, with nothing of what it was handed" says_wh
 bash_call ./report > "$T/call"
 echo 'sub {' > "$T/hide/hide-keys.pl"
 t "and with the program itself broken"  shown_as_before
+
+# --- every install has it, and its owner can turn it off ----------------------------------------
+
+HIDE_WIRED=$(sed -n "s/^HIDE_CMD='\(.*\)'\$/\1/p" "$SRC/install.sh")
+both_events() { jq -e --arg c "$HIDE_WIRED" '.hooks as $h | all("PostToolUse", "PostToolUseFailure"; [$h[.][]? | select(.matcher == "Bash|Read|Grep") | .hooks[] | select(.command == $c and .timeout == 5)] | length == 1)' "$S"; }
+no_hide() { ! grep -q hide-keys "$S"; }
+installed_hides() { sh -c "$HIDE_WIRED" < "$T/call" | grep -q 'key hidden: ACME_TOKEN'; }
+jq '.hooks.PostToolUse += [{matcher: "Bash", hooks: [{type: "command", command: "echo mine"}]}]' "$S" > "$T/settings.mine" && cat "$T/settings.mine" > "$S"
+"$CLONE/install.sh" > /dev/null
+t "the install wires the hook that hides keys, once, however often it runs" both_events
+t "  and as it is wired there it hides a key" installed_hides
+t "--check reports it"                  sh -c '"$1/install.sh" --check | grep -q "^ok       key-hiding hooks"' _ "$CLONE"
+cp "$S" "$T/settings.hides"
+jq 'del(.hooks.PostToolUseFailure)' "$T/settings.hides" > "$S"
+t "  and says when one of its two entries is missing" sh -c '"$1/install.sh" --check | grep -q "^MISSING  key-hiding hooks"' _ "$CLONE"
+cat "$T/settings.hides" > "$S"
+cp "$CLONE/hooks/hide-keys.pl" "$T/hide.keep"
+sed "1s|.*|#!$T/no such perl|" "$T/hide.keep" > "$CLONE/hooks/hide-keys.pl"
+t "  and when there is no perl for it"  sh -c '"$1/install.sh" --check | grep -q "^MISSING  $2/no such perl, "' _ "$CLONE" "$T"
+t "    which the install says too"      rc_is 1 "$CLONE/install.sh"
+cat "$T/hide.keep" > "$CLONE/hooks/hide-keys.pl"
+git config --global baseline.hideKeys false
+t "the owner's setting turns it off at once" not installed_hides
+"$CLONE/install.sh" > /dev/null
+t "  and the next install takes the hook out" no_hide
+t "  and --check does not ask for it"   "$CLONE/install.sh" --check
+git config --global --unset baseline.hideKeys
+"$CLONE/install.sh" > /dev/null
+git init -q "$T/hide/project"
+git -C "$T/hide/project" config baseline.hideKeys false
+cd "$T/hide/project" || exit 1
+t "a project's own setting turns nothing off" installed_hides
+t "  nor does it for the install"       sh -c '"$1/install.sh" && "$1/install.sh" --check | grep -q "^ok       key-hiding hooks"' _ "$CLONE"
+cd "$T" || exit 1
+"$CLONE/install.sh" --uninstall > /dev/null
+t "--uninstall takes it out, and leaves the owner's hook beside it" sh -c '! grep -q hide-keys "$1" && test "$(jq -c "[.hooks.PostToolUse[].hooks[].command]" "$1")" = "[\"echo mine\"]"' _ "$S"
+"$CLONE/install.sh" > /dev/null
+t "the README says how to turn it off, and that a project cannot" says "$SRC/README.md" '`git config --global baseline.hideKeys false` turns this off at once for every project on this machine, and `~/.claude/baseline/install.sh` then takes the hook out. A project'"'"'s own setting is not read.'
+t "  and that it does not catch every key" says "$SRC/README.md" 'It catches most keys and not every one, so a key does not belong where a session can read it.'
 fi
 
 if part install; then

@@ -20,7 +20,7 @@ TAB=$(printf '\t')
 # name <TAB> the repository whose releases are the CLI's <TAB> what here depends on it
 clis() {
   printf '%s\t%s\t%s\n' \
-    "Claude Code" anthropics/claude-code "the skills, hooks/session-start.sh and the settings entries in install.sh" \
+    "Claude Code" anthropics/claude-code "the skills, hooks/session-start.sh, hooks/hide-keys.pl (it stops working without a sign when the shape of a tool's result changes) and the settings entries in install.sh" \
     "Codex" openai/codex "the flags in reviewers/codex, and the review state \`baseline pr\` reads" \
     "Antigravity" google-antigravity/antigravity-cli "the flags and deny rules in reviewers/gemini" \
     "Pi" earendil-works/pi "the flags and the list of tools in reviewers/pi"

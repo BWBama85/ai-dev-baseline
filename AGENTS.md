@@ -24,8 +24,9 @@ machine and every project uses. README.md says what it does for a user.
   `linguist-generated` marks it adds to `.gitattributes` for generated files, and the changes the
   CI standards need in the GitHub Actions workflows it already has. What `/adopt` does not change
   itself goes in the project's tracker, as issues.
-- **The installer owns only** symlinks into this clone, its hook entries (the update hook, the memory hook on
-  macOS, and the hooks that record Claude's time where the owner turned those on), and its no-prompt entries.
+- **The installer owns only** symlinks into this clone, its hook entries (the update hook, the hook
+  that hides keys from sessions, the memory hook on macOS, and the hooks that record Claude's time
+  where the owner turned those on), and its no-prompt entries.
 
 ## Layout
 

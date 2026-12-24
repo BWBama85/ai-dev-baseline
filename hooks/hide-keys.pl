@@ -12,6 +12,9 @@
 #
 # A long output is stored whole beside the session's log, and that copy is cleaned as well.
 #
+# `git config --global baseline.hideKeys false` turns it off for this machine. A project's own setting
+# is not read.
+#
 # It exits 0 on every path. Whatever goes wrong, the output is shown as it was, and one line in
 # ~/.local/state/baseline/hide-keys.log says so in this program's own words: another program's message
 # can quote what it was given.
@@ -233,6 +236,8 @@ sub main {
         exit 0;
     };
     alarm $PATIENCE;
+    # Asked at the same time as jq, so that nothing waits for it.
+    open(my $setting, '-|', qw(git config --global --type=bool --get baseline.hideKeys));
     my $mark = join '', map { sprintf '%08x', rand 2**32 } 1 .. 4;
     $jq = open(my $parts, '-|', 'jq', '-j', '--arg', 'mark', $mark, $TAKE_APART)
         or return failed("$not: jq could not be started");
@@ -246,6 +251,7 @@ sub main {
     close $parts && @parts >= 5
         or return failed("$not: its input was not one this program knows");
     $jq = 0;
+    return if (<$setting> // '') eq "false\n";
     my ($failed, $tool, $command, $stored, $result, @texts) = @parts;
     # The words of a command say well enough whether it shows a file: both levels hide a real key.
     my $file = $tool ne 'Bash' || $command =~ /\b(?:cat|sed|head|tail|less|more|nl|awk|grep|rg|diff|show|blame|log)\b/;
