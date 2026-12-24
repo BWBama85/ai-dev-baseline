@@ -52,9 +52,14 @@ my $BETWEEN = qr/\\*["'`]?\]?[ \t]*(?:=>|:=|=+|[:,|>]|;s:\d+:)[ \t]*|[ \t]+/;
 my $KIND = qr/(?:(?:Bearer|Basic|Token)[ \t]+)?/i;
 
 # What stands between two quotes, or before the end of the line where the second is missing. Inside a
-# text that is quoted itself the quotes have a backslash before them.
-my %quoted = map { $_ => qr/((?:[^\\\n$_]++|\\.)*+)/ } '"', "'", '`';
-my %quoted_twice = map { $_ => qr/((?:[^\\\n$_]++|\\++(?!$_))*+)/ } '"', "'", '`';
+# text that is quoted itself backslashes stand before the first quote. As many stand before the second,
+# but for those that are quoted themselves, and more before a quote of the value's own.
+my %inside;
+sub inside {
+    my ($before, $quote) = (length $_[0], $_[1]);
+    my $quoted = 2 * ($before + 1);
+    return $inside{"$before$quote"} //= qr/((?:[^\\\n$quote]++|(?!(?:\\{$quoted})*+\\{$before}$quote)\\++$quote?)*+(?:\\{$quoted})*)/;
+}
 
 # How often a character is of another kind than the one before it, from 0 to 1. Among capitals, small
 # letters, digits and signs drawn by chance that is more than half, among words joined to a name a third.
@@ -104,9 +109,9 @@ sub hide {
         my $line = $variable && !$file && (!$at || substr($$text, $at - 1, 1) eq "\n");
         my $after = my $start = pos $$text;
         my ($value, $cut);
-        if ($$text =~ /\G(\\*)(["'`])$KIND/gc) {
+        if ($$text =~ /\G(\\{0,31})(["'`])$KIND/gc) {
             $start = pos $$text;
-            my $inside = $1 eq '' ? $quoted{$2} : $quoted_twice{$2};
+            my $inside = inside($1, $2);
             $$text =~ /\G$inside/gc;
             $value = $1;
             $cut = $$text =~ /\G(?:\r?\n|\z)/;
