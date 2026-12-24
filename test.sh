@@ -4874,9 +4874,13 @@ row "  and one at the start of a line in a quoted text" "cat a.json" "{\"log\": 
 
 row "a password in words is hidden where the command shows no file, with signs and spaces in it" "printenv" "ACME_PASSWORD=correct-horse
 B_PASSWORD=it is (only) \$5 & 7*\"
+D_TOKEN=\"abc\"${K1:0:16}
+E_TOKEN=\"it is this\"
 HOME=/home/acme
 C_KEYS=$K1,$K2" "ACME_PASSWORD=[key hidden: ACME_PASSWORD]
 B_PASSWORD=[key hidden: B_PASSWORD]
+D_TOKEN=[key hidden: D_TOKEN]
+E_TOKEN=\"[key hidden: E_TOKEN]\"
 HOME=/home/acme
 C_KEYS=[key hidden: C_KEYS]"
 row "  but only itself where it stands inside a line" "./deploy" "server: ACME_TOKEN=$K1 status=200 ACME_KEY=$K2 done" \

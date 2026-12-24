@@ -106,12 +106,13 @@ sub hide {
     my ($from, $clean) = (0, '');
     while ($$text =~ /(?<![A-Za-z0-9_.-])(?=[A-Za-z0-9_.-]*?$WORD)([A-Za-z0-9_.-]++)($BETWEEN)$KIND/gio) {
         my ($name, $between, $at) = ($1, $2, $-[1]);
-        # A variable as `printenv` shows it has any signs in it, and ends with the line.
+        # A variable as `printenv` shows it has any signs in it, quotes of its own too, and ends with the line.
         my $variable = $between eq '=' && $name =~ /^[A-Z][A-Z0-9_]*$/;
-        my $line = $variable && !$file && (!$at || substr($$text, $at - 1, 1) eq "\n");
+        my $line = $variable && !$file && (!$at || substr($$text, $at - 1, 1) eq "\n")
+            && $$text !~ /\G(["'`])(?:(?!\1)[^\r\n])*+(?:\1?[ \t]*\r?$)/m;
         my $after = my $start = pos $$text;
         my ($value, $cut);
-        if ($$text =~ /\G(\\{0,31})(["'`])$KIND/gc) {
+        if (!$line && $$text =~ /\G(\\{0,31})(["'`])$KIND/gc) {
             $start = pos $$text;
             my $inside = inside($1, $2);
             $$text =~ /\G$inside/gc;
