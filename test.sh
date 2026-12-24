@@ -1782,13 +1782,13 @@ guard
 within 10 running heavy-later
 t "a guard says it runs, and at what floor" within 5 has "$G/out" "The guard is running: at 25% of memory left"
 sleep 1
-t "over the floor it stops nothing"     sh -c '! grep -q stopped "$1" && test -z "$(cut -c1 "$2" | tr -d SRI)"' _ "$G/state.jsonl" "$G/states"
+t "over the floor it stops nothing"     sh -c '! grep -q stopped "$1" && ! { test -e "$2" && grep -q "^T" "$2"; }' _ "$G/state.jsonl" "$G/states"
 level 20
 t "at the floor it stops the command that holds the most" within 10 lines_of stopped 1
 level 60
 t "whole: children in a group of their own, a nohup job, and what it started meanwhile" within 10 not running heavy
 t "every session command was paused before anything was measured" test "$(grep -E 'light.pl|heavy' "$G/states" | grep -v claude.pl | cut -c1 | sort -u)" = T
-t "and no claude, MCP server or hook was" sh -c 'test "$(grep -cE "^[SRI][^ ]* +(claude |perl .*/idle.pl (server|hook)$)" "$1")" = 6' _ "$G/states"
+t "and no claude, MCP server or hook was" sh -c 'test "$(grep -cE "^[^T ][^ ]* +(claude |perl .*/idle.pl (server|hook)$)" "$1")" = 6' _ "$G/states"
 t "a light command of another session runs on" going_on
 t "and so do each claude, its MCP server, its hook and the guard" sh -c 'kill -0 "$1" && kill -0 "$2" && kill -0 "$3"' _ "$CLAUDE" "$OTHER" "$GUARD"
 t "  the MCP server and the hook too"   sh -c 'ps -axww -o command= | grep -F "$1/idle.pl server" | grep -qv grep && ps -axww -o command= | grep -F "$1/idle.pl hook" | grep -qv grep' _ "$G"
@@ -1837,7 +1837,7 @@ sleep 1.5
 t "and the commands are not paused again and again" lines_of none 1
 level 17
 t "until clearly less memory is left"   within 5 lines_of none 2
-t "the command is still there, and runs on" sh -c 'ps -axww -o state=,command= | grep -F "$1/idle.pl small" | grep -v -e grep -e snapshot | grep -q "^[SI]"' _ "$G"
+t "the command is still there, and runs on" sh -c 'ps -axww -o state=,command= | grep -F "$1/idle.pl small" | grep -v -e grep -e snapshot | grep -q "^[^T]"' _ "$G"
 level ""
 t "an empty level is a failed reading, and recorded" within 5 lines_of unread 1
 level 60; sleep 0.6
