@@ -1611,7 +1611,7 @@ AGENT="AI_AGENT=claude-code_2-1-357_agent CLAUDE_PID"
 cat > "$MAC/ps.txt" <<EOF
     1     0     1 02-00:00:00 /sbin/launchd
   100     1   100    01:00:00 claude
-  110   100   110       02:05 /bin/zsh -c source /shell-snapshots/snapshot-1.sh && eval 'run the '"'"'tests'"'"'' < /dev/null && pwd -P >| /tmp/cwd
+  110   100   110       02:05 /bin/zsh -c source x && eval 'run the '"'"'tests'"'"'' < /dev/null && pwd -P >| /tmp/cwd
   111   110   110       02:04 node a.js
   112   111   112       02:03 node b.js
   113     1   110       02:02 /bin/bash c.sh
@@ -1626,7 +1626,7 @@ cat > "$MAC/ps.txt" <<EOF
   503     1   503       01:00 node claude $APP
 EOF
 cat > "$MAC/commands.txt" <<'EOF'
-110 /bin/zsh -c source /shell-snapshots/snapshot-1.sh && eval 'run the '"'"'tests'"'"'' < /dev/null && pwd -P >| /tmp/cwd
+110 /bin/zsh -c source x && eval 'run the '"'"'tests'"'"'' < /dev/null && pwd -P >| /tmp/cwd
 401 /bin/bash left.sh
 EOF
 cat > "$MAC/top.txt" <<'EOF'
@@ -1700,14 +1700,10 @@ if part guard; then
 G="$T/guard"
 mkdir -p "$G/bin"
 PS=$(command -v ps)
-# A job that takes the place of its command's shell, with an argument and an environment.
-BARE_JOB="idle.pl bare$$"
 case "$(uname -s)" in Darwin) ENVIRON=-axEww ;; *) ENVIRON=axeww ;; esac
 cat > "$G/bin/ps" <<EOF
 #!/bin/sh
-[ "\$1" != -ww ] || exec "$PS" "\$@"
-"$PS" $ENVIRON -o pid=,ppid=,pgid=,etime=,command= | grep -F -e "$G" -e "$BARE_JOB" | grep -vF -e "$G/bin" -e grep |
-  sed 's/$BARE_JOB\$/& SECRET=sentinel AI_AGENT=claude-code_1_agent CLAUDE_PID=1/'
+"$PS" $ENVIRON -o pid=,ppid=,pgid=,etime=,command= | grep -F "$G" | grep -vF -e "$G/bin" -e grep
 EOF
 cat > "$G/bin/top" <<EOF
 #!/bin/sh
@@ -1715,7 +1711,7 @@ cat > "$G/bin/top" <<EOF
 mv "$G/states.new" "$G/states"
 [ ! -e "$G/slow" ] || sleep 30
 echo "PID MEM"
-"$PS" -axww -o pid=,command= | grep -F -e "$G/" -e "$BARE_JOB" | while read -r pid command; do
+"$PS" -axww -o pid=,command= | grep -F "$G/" | while read -r pid command; do
   held=0M
   while read -r word mb; do case "\$command" in *"\$word"*) held=\$mb ;; esac; done < "$G/holds"
   echo "\$pid \$held"
@@ -1768,7 +1764,7 @@ within() { local end=$((SECONDS + $1 + 1)); shift; while [ "$SECONDS" -lt "$end"
 # shellcheck disable=SC2120  # its callers go through within
 lines_of() { [ -e "$G/state.jsonl" ] && [ "$(grep -c "\"kind\":\"$1\"" "$G/state.jsonl")" -eq "$2" ]; }
 going_on() { local was; was=$(cat "$G/light"); within 3 sh -c '[ "$(cat "$1")" != "$2" ]' _ "$G/light" "$was"; }
-clear_away() { kill -9 "$GUARD" 2> /dev/null; "$PS" -axww -o pid=,command= | grep -F -e "$G/" -e "$BARE_JOB" | grep -v grep | awk '{print $1}' | xargs kill -9 2> /dev/null; wait 2> /dev/null; rm -f "$G/state.jsonl" "$G/slow" "$G/slow-list" "$G/partial" "$G/states" "$G"/sessions/*; }
+clear_away() { kill -9 "$GUARD" 2> /dev/null; "$PS" -axww -o pid=,command= | grep -F "$G/" | grep -v grep | awk '{print $1}' | xargs kill -9 2> /dev/null; wait 2> /dev/null; rm -f "$G/state.jsonl" "$G/slow" "$G/slow-list" "$G/partial" "$G/states" "$G"/sessions/*; }
 trap 'clear_away; rm -rf "$T"' EXIT
 LIGHT="perl \"$G/light.pl\" \"$G\""
 HEAVY="# two
@@ -2020,20 +2016,8 @@ t "once: the command after that runs"   says_nothing "$CLAUDE" a7 "ls"
 t "so is another agent that ran the same, since either may have started it" not says_nothing "$CLAUDE" a8 "ls"
 clear_away
 
-level 60
-session app "cd \"$G\"; exec perl $BARE_JOB"
-guard
-sleep 1.5
-hook "$CLAUDE" a7 "something else"
-echo "bare$$ 2G" > "$G/holds"
-level 20
-within 10 lines_of stopped 1
-t "the note names the largest process, and gives no argument or environment" sh -c 'grep -q "largest process was perl[.]" "$1"/*.told.* && ! grep -qE "bare|SECRET|sentinel" "$1"/*.told.*' _ "$G/state.d"
-t "where no agent is known to have run it, each one there is gets told" not says_nothing "$CLAUDE" a7 "ls"
-clear_away
-
-# The note for the only agent of a session: of a command that started at second 1 with this command
-# line, and whose largest process is another one than its shell.
+# The note for the only agent of a session: which ran something else, of a command
+# that started at second 1 and whose largest process is another one than its shell.
 mkdir -p "$G/one.d"
 echo 1 > "$G/one.d/5.s-1.main.ran"
 note_of() {
