@@ -496,6 +496,8 @@ sub guard {
         my $worst = $ranked && $ranked->[0];
         my %gone;
         %gone = map { ($_ => $p->{$_}{start}) } @{$worst->{pids}} if $worst && $worst->{mb} >= SMALL;
+        # A group whose leader has ended is the command's as well, with whatever is in it later.
+        $gone{$_} //= 0 for grep { !$p->{$_} } map { $p->{$_}{group} } keys %gone;
         my $took = time - $began;
         close $pipe;
         waitpid($helper, 0);

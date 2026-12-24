@@ -1952,6 +1952,20 @@ else
   echo "skip  this is not macOS, so its kernel is not asked"
 fi
 
+# What is left of a command whose shell has ended, which starts another process as it is stopped. It has
+# the marks of its environment as arguments: macOS shows no environment of its own perl.
+echo '$SIG{TERM} = sub { fork or exec "perl", "$ARGV[0]/idle.pl", "heavy-after"; exit }; sleep 1 for 1 .. 60' > "$G/left.pl"
+echo 'heavy 2G' > "$G/holds"
+level 60
+session app "perl \"$G/left.pl\" \"$G\" heavy-left AI_AGENT=claude-code_1_agent CLAUDE_PID=\$PPID &" "$LIGHT"
+guard
+within 10 running heavy-left
+sleep 1
+level 20
+within 10 lines_of stopped 1
+t "what a command had left running goes with all it starts while it is stopped" not running heavy
+clear_away
+
 # shellcheck disable=SC2016
 t "a nested claude in a folder with a space in its name is no part of the command that started it" perl -e 'require shift;
   my $p = {map { my ($pid, $up, $group, $name, $line) = @$_; ($pid => {ppid => $up, group => $group, name => $name, command => $line, start => 1, age => 9}) }
