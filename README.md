@@ -169,7 +169,7 @@ mode as the default permission mode, and `baseline ready` refuses to start work 
 
 **Keys are hidden from sessions.** When a command prints a key or a file shows one, a hook puts a
 mark in its place, such as `[key hidden: ACME_TOKEN]`, before Claude sees it. The copy Claude Code
-stores of a long output is cleaned as well. A key is known by its beginning (`sk-`, `AIza`, `ghp_`,
+stores of a long output is cleaned as well, up to 8 MB. A key is known by its beginning (`sk-`, `AIza`, `ghp_`,
 `xoxb-` and others, and the first line of a private key) or by the name before it, one with key,
 token, secret, password or the like in it. In a file or a diff only what looks like a key drawn by
 chance is hidden, because Claude edits files with what it saw there.
@@ -190,7 +190,7 @@ stays visible:
 - telemetry you turned on, which takes the output before the hook runs;
 - what other agents see, a reviewer's CLI and Pi among them;
 - what is in logs already;
-- an output for which the hook could not do its work: a line in
+- an output for which the hook could not do its work, and the stored copy of one over 8 MB: a line in
   `~/.local/state/baseline/hide-keys.log` then says why.
 
 Where another hook, of a project or a plugin, replaces the output of the same call, Claude Code
@@ -212,9 +212,9 @@ is sent goes to the host that serves its model for your OpenRouter account.
 
 ## Install
 
-You need Claude Code, `git` 2.34 or later with OpenSSH's `ssh-keygen` 8.2 or later, `jq`, and the
-`codex` CLI 0.180.0 or later, signed in. Two more reviewers are there for when you name them, and
-each needs its CLI only then: `agy` (the Antigravity CLI, which is how Gemini is reached), and `pi`
+You need Claude Code, `git` 2.34 or later with OpenSSH's `ssh-keygen` 8.2 or later, `jq`, `perl` at
+`/usr/bin/perl`, and the `codex` CLI 0.180.0 or later, signed in. Two more reviewers are there for
+when you name them, and each needs its CLI only then: `agy` (the Antigravity CLI, which is how Gemini is reached), and `pi`
 signed in to OpenRouter, which reviews with Kimi K3.1 Pro and is billed per token on your OpenRouter
 key. Works on macOS and Linux (WSL included), with any bash from 3.2.
 

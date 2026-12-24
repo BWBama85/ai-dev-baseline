@@ -5036,6 +5036,11 @@ cp "$S" "$T/settings.hides"
 jq 'del(.hooks.PostToolUseFailure)' "$T/settings.hides" > "$S"
 t "  and says when one of its two entries is missing" sh -c '"$1/install.sh" --check | grep -q "^MISSING  key-hiding hooks"' _ "$CLONE"
 cat "$T/settings.hides" > "$S"
+cp "$CLONE/hooks/hide-keys.pl" "$T/hide.keep"
+sed "1s|.*|#!$T/no such perl|" "$T/hide.keep" > "$CLONE/hooks/hide-keys.pl"
+t "  and when there is no perl for it"  sh -c '"$1/install.sh" --check | grep -q "^MISSING  $2/no such perl, "' _ "$CLONE" "$T"
+t "    which the install says too"      rc_is 1 "$CLONE/install.sh"
+cat "$T/hide.keep" > "$CLONE/hooks/hide-keys.pl"
 git config --global baseline.hideKeys false
 t "the owner's setting turns it off at once" not installed_hides
 "$CLONE/install.sh" > /dev/null

@@ -288,7 +288,7 @@ settings() {
 }
 
 check() {
-  local target link other bad=0
+  local target link other perl bad=0
   while IFS="$(printf '\t')" read -r target link; do
     if made "$link" && [ -e "$link" ]; then echo "ok       $(short "$link")"
     else echo "MISSING  $(short "$link")"; bad=1; fi
@@ -319,6 +319,9 @@ EOF
     else
       echo "MISSING  key-hiding hooks in $(short "$SETTINGS") (a key that a command prints or a file shows then reaches the session)"; bad=1
     fi
+    # Claude Code says nothing of a hook that cannot start.
+    perl=$(sed -n '1s/^#!//p' "$ROOT/hooks/hide-keys.pl")
+    [ -x "$perl" ] || { echo "MISSING  $perl, which the key-hiding hooks run on (no key is hidden without it)"; bad=1; }
   fi
   if [ "$TIME_EVENTS" != '{}' ]; then
     if command -v jq >/dev/null 2>&1 && [ -f "$SETTINGS" ] &&
