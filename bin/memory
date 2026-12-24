@@ -420,13 +420,14 @@ sub guard {
     my (%unread, %folder, %most, $low, $day);
     my $unread = sub {
         my ($what) = @_;
-        return undef if $enough && $enough->();   # nothing failed: it was cut short
+        # Nothing failed where a program was cut short. That asks for the level, which is never cut short.
+        return undef if $what ne 'level' && $enough && $enough->();
         $record->(kind => 'unread', what => $what) unless $unread{$what}++;
         return undef;
     };
-    my $look = sub { my $n = kernel_level() // ''; return $n =~ /^\d+$/ && $n >= 1 && $n <= 100 ? $n : undef };
     my $level = sub {
-        my $n = $look->() // return $unread->('level');
+        my $n = kernel_level();
+        return $unread->('level') unless defined $n && $n =~ /^\d+$/ && $n >= 1 && $n <= 100;
         delete $unread{level};
         $low = $n if !defined $low || $n < $low;
         return $n;
@@ -531,7 +532,7 @@ sub guard {
     # is left, or the level has been well over the floor in between.
     my ($looked, $again, $asked, $weighed, $weighed_at) = (undef, 0, time, 0, 100);
     my $due = sub {
-        my $now = $look->() // return 0;
+        my $now = $level->() // return 0;
         return $now <= $floor && time >= $again && (!defined $looked || $now <= $looked - 3);
     };
     while (1) {

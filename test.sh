@@ -1899,11 +1899,14 @@ clear_away
 : > "$G/slow"
 session app "$LIGHT"
 level 60
-guard 4
+guard 5
 sleep 1
-level "no"
-t "a level that fails while the guard waits for a program is recorded, and it goes on" within 8 lines_of unread 2
-t "  with little memory of its own"     sh -c 'kill -0 "$1" && test "$(ps -o rss= -p "$1")" -lt 200000' _ "$GUARD"
+level "no"; sleep 2
+level 35; sleep 0.6
+level 60
+t "what the level does while the guard waits for a program is recorded, a failed reading" jq -se 'any(.[]; .kind == "unread" and .what == "level")' "$G/state.jsonl"
+t "  and the least there was"           within 8 has "$G/state.jsonl" '"level":35'
+t "  with little memory of its own"     sh -c 'kill -0 "$1" && test "$(ps -o rss= -p "$1")" -lt 30000' _ "$GUARD"
 clear_away
 
 echo 'heavy 2G' > "$G/holds"
