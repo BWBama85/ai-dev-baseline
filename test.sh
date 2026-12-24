@@ -5059,6 +5059,89 @@ t "--uninstall takes it out, and leaves the owner's hook beside it" sh -c '! gre
 "$CLONE/install.sh" > /dev/null
 t "the README says how to turn it off, and that a project cannot" says "$SRC/README.md" '`git config --global baseline.hideKeys false` turns this off at once for every project on this machine, and `~/.claude/baseline/install.sh` then takes the hook out. A project'"'"'s own setting is not read.'
 t "  and that it does not catch every key" says "$SRC/README.md" 'It catches most keys and not every one, so a key does not belong where a session can read it.'
+
+# --- which files with keys a session can read ---------------------------------------------------
+
+KP="$HOME/code/shop [1]"
+mkdir -p "$KP/sub" "$KP/node_modules/x" "$KP/config" "$KP/.claude" "$T/kbin/mac" "$T/kbin/linux"
+git init -q "$KP"
+echo '#!/bin/sh
+echo Darwin' > "$T/kbin/mac/uname"
+echo '#!/bin/sh
+echo Linux' > "$T/kbin/linux/uname"
+chmod +x "$T/kbin/mac/uname" "$T/kbin/linux/uname"
+for f in "$KP/.env" "$KP/sub/.env" "$KP/.env.example" "$KP/node_modules/x/cert.pem" "$KP/config/master.key" "$KP/wp-config.php" \
+         "$KP/notes.txt" "$HOME/code/auth.json" "$HOME/.npmrc" "$T/above-home.pem"; do echo "ACME_TOKEN=$K1" > "$f"; done
+keys_seen() { ( cd "${2:-$KP}" && PATH="$T/kbin/$1:$PATH" "$SRC/bin/baseline" doctor ) > "$T/keys.out" 2>&1; }  # keys_seen <mac or linux> [<folder>]
+rules_are() { jq -n "$1" > "$KP/.claude/settings.json" && keys_seen "${2:-mac}"; }  # rules_are <settings> [<system>]
+# What it says of a file, by the end of its path: closed, open, or open to one of the two.
+is() { # is <file> <closed|open|tools|commands>
+  local want
+  case "$2" in
+    closed) want="closed to a session's file tools and to its sandboxed commands" ;;
+    open) want="a session can read it: its file tools and its commands can" ;;
+    tools) want="a session can read it: its file tools can, its sandboxed commands cannot" ;;
+    commands) want="a session can read it: its commands can, its file tools cannot" ;;
+  esac
+  [ "$(grep -F "$1: " "$T/keys.out" | sed 's/.*: \(closed to\|a session\)/\1/;s/.*: closed to/closed to/;s/.*: a session can/a session can/')" = "$want" ]
+}
+chmod 000 "$KP/wp-config.php"
+keys_seen mac
+t "doctor names a file with keys, open"  is "/shop [1]/.env" open
+t "  one in a folder of the project"     is "/shop [1]/config/master.key" open
+t "  one in a folder above it"           is "/code/auth.json" open
+t "  one in the home folder"             is "/home dir/.npmrc" open
+t "  and one it could not open itself"   is "/shop [1]/wp-config.php" open
+t "it says where to read how one is closed" has "$T/keys.out" "how to close a file, and how a session uses a key without seeing it: \"Keys\" in $SRC/README.md"
+for f in above-home.pem .env.example node_modules notes.txt; do t "it does not name $f" not has "$T/keys.out" "$f"; done
+t "and it prints nothing out of a file"  not has "$T/keys.out" "$K1"
+
+SANDBOX='"sandbox": {"enabled": true, "allowUnsandboxedCommands": false'
+README_RULES=$(sed -n '/^## Keys$/,/^## /p' "$SRC/README.md" | sed -n '/^```json$/,/^```$/p' | sed '1d;/^```$/,$d')
+rules_are "$README_RULES"
+t "with the README's rules the file is closed" is "/shop [1]/.env" closed
+t "  and no closed file is said to be open to a second try" not has "$T/keys.out" "runs again outside its sandbox"
+rules_are "$(jq 'del(.sandbox.allowUnsandboxedCommands)' <<< "$README_RULES")"
+t "  unless a command may be run again outside the sandbox" has "$T/keys.out" "a command that Claude runs again outside its sandbox reads a closed file all the same"
+rules_are "$(jq '.sandbox.enabled = false' <<< "$README_RULES")"
+t "without the sandbox it is open to commands" is "/shop [1]/.env" commands
+rules_are "$(jq '.sandbox.filesystem.disabled = true' <<< "$README_RULES")"
+t "  and so it is where the sandbox leaves files alone" is "/shop [1]/.env" commands
+rules_are "{\"permissions\": {\"deny\": [\"Read(.env)\"]}, $SANDBOX}}"
+t "a bare name closes the project's own file to both" is "/shop [1]/.env" closed
+t "  and one further down to the file tools only" is "/shop [1]/sub/.env" commands
+rules_are "{\"permissions\": {\"deny\": [\"Read(.*)\", \"Read(!.env)\"]}, $SANDBOX}}"
+t "an exception opens a file to the file tools again" is "/shop [1]/.env" tools
+rules_are "{\"permissions\": {\"deny\": [\"Read(//**/.env)\", \"Read(~/code/*.json)\", \"Read(/config/**)\"]}, $SANDBOX}}"
+t "a rule from the top of the disk closes a file anywhere" is "/shop [1]/sub/.env" closed
+t "  one from the home folder closes a file above the project" is "/code/auth.json" closed
+t "  and one from the project's folder what is in there" is "/shop [1]/config/master.key" closed
+keys_seen linux
+t "on Linux a wildcard at the top closes nothing to commands" is "/shop [1]/sub/.env" commands
+t "  and the others count"               is "/code/auth.json" closed
+rules_are "{$SANDBOX, \"credentials\": {\"files\": [{\"path\": \"./**/.env\", \"mode\": \"deny\"}, {\"path\": \"config\", \"mode\": \"mask\"}]}}}"
+t "a file closed to the sandbox alone is open to the file tools" is "/shop [1]/sub/.env" tools
+t "  and a project cannot mask one"      is "/shop [1]/config/master.key" open
+rules_are "{$SANDBOX, \"filesystem\": {\"denyRead\": [\"~/\", \"./.env\"], \"allowRead\": [\".\"]}}}"
+t "allowRead opens a folder again inside a closed one" is "/shop [1]/sub/.env" open
+t "  but not a file closed by its own path" is "/shop [1]/.env" tools
+t "  nor what lies outside that folder"  is "/code/auth.json" tools
+rules_are "{$SANDBOX, \"filesystem\": {\"denyRead\": [\"./config/**\"], \"allowRead\": [\"./config\"]}}}"
+t "  and a folder named in both is open"  is "/shop [1]/config/master.key" open
+rules_are "{$SANDBOX, \"filesystem\": {\"denyRead\": [\"~/\", \"./config\"]}}}" linux
+t "on Linux the project stays readable inside a closed folder" is "/shop [1]/sub/.env" open
+t "  though not a folder closed within it" is "/shop [1]/config/master.key" tools
+rm "$KP/.claude/settings.json"
+git -C "$KP" commit -q --allow-empty -m one
+git -C "$KP" worktree add -q "$HOME/code/tree"
+echo "ACME_TOKEN=$K1" > "$HOME/code/tree/.env"
+printf '%s\n' "$README_RULES" > "$KP/.claude/settings.local.json"
+keys_seen mac "$HOME/code/tree"
+t "in a worktree the main checkout's local settings hold" is "/code/tree/.env" closed
+mv "$T/above-home.pem" "$T/linked"; ln -s "$T/linked" "$HOME/code/tree/shop.pem"; echo '{"permissions": {"deny": ["Read(*.pem)"]}}' > "$KP/.claude/settings.local.json"
+keys_seen mac "$HOME/code/tree"
+t "a link is judged by the file it leads to" is "/code/tree/shop.pem (which is $T/linked)" open
+t "the README says how a file is closed, and to what" says "$SRC/README.md" 'The first closes the file to Claude'"'"'s file tools, the second to the commands in its sandbox and to every program they start.'
 fi
 
 if part install; then

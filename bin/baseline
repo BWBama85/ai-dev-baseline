@@ -153,7 +153,9 @@
 #   baseline doctor [--probe] [--reviewers <names>]
 #       Report on the install and the reviewers. --probe asks each one whose CLI is installed.
 #       Only the reviewers this project's reviews use can make it fail, or with --reviewers only
-#       the ones named.
+#       the ones named. In a project it names each file there, and in the folders above it, that
+#       usually holds keys, and says whether a Claude Code session started there can read it. It goes
+#       by the name and opens none. Folders of installed packages (node_modules, vendor) are left out.
 #   baseline version
 #
 # Runs on bash 3.2 and later, and needs jq. The file is all functions and ends in
@@ -2356,7 +2358,125 @@ cmd_doctor() {
   fi
   mode_line || bad=1
   project_line
+  keys_lines
   return "$bad"
+}
+
+# --- keys -------------------------------------------------------------------------------------
+
+# The files of a project that by their name hold keys, in it and in the folders above it, up to the
+# home folder: each path, then the file it leads to, all ended by a NUL. Nothing in them is read.
+key_files() { # key_files <project> <home>
+  local d=$1 names
+  names=( \( -type f -o -type l \) \( -name .env -o -name '.env.*' -o -name .envrc -o -name .dev.vars -o -name .npmrc
+    -o -name .netrc -o -name .pgpass -o -name .git-credentials -o -name '*.pem' -o -name '*.key' -o -name id_rsa
+    -o -name id_ed25519 -o -name credentials.json -o -name auth.json -o -name wp-config.php \)
+    ! -name '*.example' ! -name '*.sample' ! -name '*.template' ! -name '*.dist' -print0 )
+  { find "$1" -type d \( -name .git -o -name node_modules -o -name vendor -o -name .venv -o -name venv \) -prune -o "${names[@]}"
+    while [ "$d" != "$2" ] && [ "$d" != / ]; do d=$(dirname "$d"); find "$d" -maxdepth 1 "${names[@]}"; done
+    [ "$d" = "$2" ] || find "$2" -maxdepth 1 "${names[@]}"
+  } 2>/dev/null | /usr/bin/perl -MCwd=realpath -0 -ne 'chomp; my $r = realpath($_); print "$_\0$r\0" if defined $r && -f $r'
+}
+
+# The rules of one settings file that close or open files to a session, one to a line, each after
+# what it is for: the file tools, the sandboxed commands, or allowRead. The first two read a Read rule
+# differently: to the file tools it is a gitignore pattern, so a bare name counts in every folder of
+# the project, and to the sandbox it is a path in the project's own folder. Both were seen in
+# sessions of Claude Code 2.1.358. A form nobody has seen there is left out, so its file is called open.
+# shellcheck disable=SC2016  # jq's own variables
+KEY_RULES='
+def esc: gsub("(?<c>[*?\\[\\\\ ])"; "\\\(.c)");
+def under($p): sub("^(\\./)+"; "") | if startswith("/") then $p + .
+  elif test("^[^/]+(/|/\\*\\*)?$") then $p + "/**/" + . else $p + "/" + . end;
+def path($top; $home; $own): if startswith("//") then .[1:] elif startswith("/") then .
+  elif . == "~" or startswith("~/") then $home + .[1:] elif . == "." then $own else $own + "/" + sub("^(\\./)+"; "") end;
+def whole: sub("/(\\*\\*/?)?$"; "") | if . == "" then "/**" else . end;
+(if $user then $home + "/.claude" else $top end) as $own
+| [.permissions.deny[]? | strings | capture("^Read\\((?<p>.+)\\)$").p | select(. != "*")] as $deny
+| [$deny[] | if startswith("!") then "!" + (.[1:] | under($top | esc)) elif startswith("/") or startswith("~/") then empty
+    else under($top | esc) end | "tools \(.)"],
+  # After the exceptions, which take nothing from a rule that starts at a folder of its own.
+  [$deny[] | if startswith("//") then .[1:] elif startswith("~/") then ($home | esc) + .[1:]
+    elif startswith("/") then ($own | esc) + . else empty end | "tools \(.)", "commands \(whole)"],
+  [$deny[] | select(($user or test("^[!/~]")) | not) | path($top | esc; $home | esc; $own | esc) | "commands \(whole)"],
+  [(.sandbox.filesystem.denyRead[]?, (.sandbox.credentials.files[]? | select(.mode == "deny"
+      or ($user and .mode == "mask" and (has("extract") or has("decode") | not))) | .path))
+    | strings | path($top | esc; $home | esc; $own | esc) | "commands \(whole)"],
+  # The path itself, to see what closes it, and the pattern, to see what it opens.
+  [.sandbox.filesystem.allowRead[]? | strings | "allow \(path($top; $home; $own) | whole)", "opens \(path($top | esc; $home | esc; $own | esc) | whole)"]
+| .[]'
+
+# Which of the paths in $1/paths the rules on stdin match, as one 1 or 0 for each. Git does the
+# matching, in an empty repository that stands for the whole disk.
+key_hits() {
+  cat > "$1/rules"
+  git -C "$1/disk" -c core.excludesFile="$1/rules" -c core.ignoreCase=false check-ignore --no-index -v -n -z --stdin < "$1/paths" 2>/dev/null |
+    /usr/bin/perl -0 -ne 'chomp; push @f, $_; if (@f == 4) { print $f[0] ne "" && $f[2] !~ /^!/ ? 1 : 0; @f = () }'
+}
+
+# Whether a session started in this project can read each file there that usually holds keys. What
+# closes one is a rule in the owner's settings or the project's; managed settings are not read.
+keys_lines() {
+  local top home main tmp f r i a rule hits rules="" on off retry open=0 n=0 closed=0 how
+  local files=() reals=() settings=() tools=() commands=() allows=() opened=()
+  top=$(git rev-parse --show-toplevel 2>/dev/null) && top=$(cd "$top" && pwd -P) && home=$(cd "$HOME" && pwd -P) || return 0
+  while IFS= read -r -d '' f && IFS= read -r -d '' r; do files[n]=$f; reals[n]=$r; n=$((n + 1)); done < <(key_files "$top" "$home")
+  [ "$n" -gt 0 ] || { echo "ok       keys: no file here or in the folders above has a name that usually holds keys"; return 0; }
+  # In a worktree Claude Code takes the local settings of the main checkout.
+  main=$(git rev-parse --path-format=absolute --git-common-dir)
+  case "$main" in */.git) main=${main%/.git} ;; *) main=$top ;; esac
+  for f in "$home/.claude/settings.json" "$top/.claude/settings.json" "$main/.claude/settings.local.json"; do
+    ! jq -e 'type == "object"' "$f" > /dev/null 2>&1 || settings[${#settings[@]}]=$f
+  done
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/baseline-keys.XXXXXX") && git init -q --template= "$tmp/disk" ||
+    { echo "note     keys: which files a session can read is not known: could not create a temporary directory"; return 0; }
+  # The file tools, one settings file at a time: an exception there counts for its own file only.
+  printf '%s\0' "${reals[@]#/}" > "$tmp/paths"
+  for f in ${settings[@]+"${settings[@]}"}; do
+    r=$(jq -r --arg top "$top" --arg home "$home" --argjson user "$([ "$f" = "$home/.claude/settings.json" ] && echo true || echo false)" "$KEY_RULES" "$f" 2>/dev/null)
+    rules="$rules$r"$'\n'
+    hits=$(sed -n 's/^tools //p' <<< "$r" | key_hits "$tmp")
+    for ((i = 0; i < n; i++)); do [ "${hits:i:1}" != 1 ] || tools[i]=1; done
+  done
+  # A later file's word on the sandbox holds over an earlier one's.
+  read -r on off retry < <(jq -rs 'map(.sandbox // {}) | [(map(.enabled | values) | last) == true,
+    (map(.filesystem.disabled | values) | last) == true, (map(.allowUnsandboxedCommands | values) | last) != false] | join(" ")' \
+    ${settings[@]+"${settings[@]}"} /dev/null 2>/dev/null)
+  if [ "$on" = true ] && [ "$off" = false ]; then
+    while IFS= read -r a; do allows[${#allows[@]}]=$a; done < <(sed -n 's/^allow //p' <<< "$rules")
+    # On Linux the folder a session works in stays readable inside a closed one, and a pattern whose
+    # first folder is a wildcard closes nothing.
+    if [ "$(uname -s)" != Darwin ]; then
+      allows[${#allows[@]}]=$top
+      rules=$(grep -vE '^commands /[^/]*[*?[]' <<< "$rules"; printf 'opens %s\n' "$(sed 's/[][*?\\ ]/\\&/g' <<< "$top")")
+    fi
+    while IFS= read -r a; do opened[${#opened[@]}]=$(printf '%s\n' "$a" | key_hits "$tmp"); done < <(sed -n 's/^opens //p' <<< "$rules")
+    printf '%s\0' "${reals[@]#/}" ${allows[@]+"${allows[@]#/}"} > "$tmp/paths"
+    # allowRead opens a file again only where it names something inside what the rule closes.
+    while IFS= read -r rule; do
+      hits=$(printf '%s\n' "$rule" | key_hits "$tmp")
+      for ((i = 0; i < n; i++)); do
+        [ "${hits:i:1}" = 1 ] || continue
+        r=1
+        for ((a = 0; a < ${#allows[@]}; a++)); do [ "${hits:n+a:1}${opened[a]:i:1}" != 11 ] || r=0; done
+        [ "$r" -eq 0 ] || commands[i]=1
+      done
+    done < <(sed -n 's/^commands //p' <<< "$rules")
+  fi
+  rm -rf "$tmp"
+  for ((i = 0; i < n; i++)); do
+    f=${files[i]}; [ "$f" = "${reals[i]}" ] || f="$f (which is ${reals[i]})"
+    case "${tools[i]:-0}${commands[i]:-0}" in
+      11) echo "ok       keys: $f: closed to a session's file tools and to its sandboxed commands"; closed=1; continue ;;
+      10) how="its commands can, its file tools cannot" ;;
+      01) how="its file tools can, its sandboxed commands cannot"; closed=1 ;;
+      *) how="its file tools and its commands can" ;;
+    esac
+    echo "note     keys: $f: a session can read it: $how"; open=1
+  done
+  [ "$open" -eq 0 ] || echo "note     keys: how to close a file, and how a session uses a key without seeing it: \"Keys\" in $ROOT/README.md"
+  [ "$closed" -eq 0 ] || [ "$retry" = false ] ||
+    echo "note     keys: a command that Claude runs again outside its sandbox reads a closed file all the same, until sandbox.allowUnsandboxedCommands is false"
 }
 
 # --- next -------------------------------------------------------------------------------------
