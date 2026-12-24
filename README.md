@@ -5,8 +5,8 @@ whether it passes, and what the review teaches is kept.** You start the work. It
 the end without asking you anything.
 
 It is deliberately small: one page of rules, seven skills, two scripts, three reviewer adapters and
-one hook. A second hook, which records how long Claude worked, is installed only where you ask for
-it.
+one hook, with one more on a Mac. Another hook, which records how long Claude worked, is installed
+only where you ask for it.
 
 ## The loop
 
@@ -114,9 +114,14 @@ do when the guard itself is killed in between. It never stops a command that hol
 nor anything that is not a session's command: not Claude itself, its MCP servers or its hooks, not
 the app the sessions run in, not your browser, and not what a command left running in a session that
 has ended since. It cannot promise that the machine never goes down: memory can go faster than any
-guard looks, and what is not a session's command can use it up as well. Only you set
-another floor, for the machine: `git config --global baseline.memoryFloor 20`. With 0 the guard is
-off. A project's own setting is not read. `baseline load` says whether a guard is running, and
+guard looks, and what is not a session's command can use it up as well. The session whose command it
+stopped is told, because Claude Code itself says only that the command failed: a hook answers the
+next shell command of the agent that had started it with when that one, or what is left of it, started, its largest process,
+how much it held and what the Mac had left, and never with its text, which can hold secrets. That one
+command is not run, and can be run again. Every agent of the session that ran the same command is
+told, and where none is known to have, every one that has run a command. Only you set another floor,
+for the machine: `git config --global baseline.memoryFloor 20`. With 0 the guard is off. A project's
+own setting is not read. `baseline load` says whether a guard is running, and
 `baseline load --days <n>` prints what it recorded over the last days: by project the most one
 command held, each command it stopped, and the lowest level the machine reached. The record is kept
 on your machine, outside every project, and holds no command's text: `.git/baseline-memory.jsonl` in
@@ -136,7 +141,7 @@ the clone your install points at.
 | `/release` | `~/.claude/skills/release` | Cuts a release of a project that has them |
 | `/next` | `~/.claude/skills/next` | Says what to do next: the issue to build, a release, or nothing |
 | `baseline` | `~/.claude/baseline/bin/baseline` | `ready`, `review`, `research`, `approved`, `pr`, `usage`, `load`, `guard`, `answer`, `next`, `update`, `doctor`, `version` |
-| Settings | `~/.claude/settings.json` | One update hook, the entries that let `baseline` run with no prompt, and the hooks that record Claude's time where you turned that on |
+| Settings | `~/.claude/settings.json` | One update hook, on a Mac the hook that tells a session what the memory guard stopped, the entries that let `baseline` run with no prompt, and the hooks that record Claude's time where you turned that on |
 
 The files are symlinks into one clone of this repository. Nothing is installed for Codex or
 Gemini: they are handed a prompt when a review runs.

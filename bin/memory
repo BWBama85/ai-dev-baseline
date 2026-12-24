@@ -1,7 +1,8 @@
 #!/usr/bin/perl
 # What the commands of Claude's sessions hold in this Mac's memory, and the guard that stops the one
 # that is about to use it up. `baseline load` and `baseline guard` run it. <state> is the start of the
-# names of the guard's own files: its lock (<state>.lock) and its record (<state>.jsonl).
+# names of the guard's own files: its lock (<state>.lock), its record (<state>.jsonl), and the folder
+# <state>.d, where hooks/memory.sh notes which agent started a command and finds what to tell it.
 #
 #   memory load <state> [<days>]   Print, for each project, what its open sessions hold now, or what
 #                                  the guard recorded over the last <days> days.
@@ -271,7 +272,7 @@ sub kernel_processes {
         my ($start, $micro, $state, $pid, $name, $ppid, $group) = unpack 'q l x24 C x3 l x199 Z17 x300 l l', $entry;
         next if $pid < 1 || $state == 5;    # 5: it has ended, and holds nothing
         $p{$pid} = {ppid => $ppid, group => $group, start => sprintf('%d.%06d', $start, $micro),
-                    age => int(time) - $start, name => $name};
+                    age => int(time) - $start, name => $name, program => $name};
     }
     delete @line{grep { !$p{$_} } keys %line};
     return $p{$$} && $p{$$}{ppid} == getppid() && $p{$$}{group} == getpgrp() ? \%p : undef;
@@ -390,6 +391,50 @@ sub grown {
     }
 }
 
+# The number hooks/memory.sh works out from a command's text.
+sub numbered {
+    my ($text) = @_;
+    utf8::decode($text);
+    $text =~ s/\s+$//;
+    my $n = 0;
+    $n = ($n * 31 + ord $_) % 4294967291 for split //, $text;
+    return $n;
+}
+
+# Leave the note with which the hook answers the next command of the agent that started the one about
+# to be stopped (%$one; %$p is the table, $level the memory left). Every agent of the session that has
+# run this very text gets one, since nothing tells which of them started this one, and where none has,
+# every agent there is. It quotes nothing of a command line, which can hold secrets that Claude has not
+# seen, and so gives no name that comes from ps, which is the first word of one.
+sub leave_note {
+    my ($state, $one, $p, $level) = @_;
+    # The oldest is the command's shell, while that is there.
+    my ($pid) = sort { $p->{$a}{start} <=> $p->{$b}{start} || $a <=> $b } @{$one->{pids}};
+    # Claude's own text is one word in single quotes, in the shell line Claude Code wraps it in. It
+    # serves to find the agent, and goes nowhere else.
+    my ($text) = line($p, $pid) =~ m{ eval '(.*?)' (?:< /dev/null )?&& pwd -P >\| }s;
+    my $number = defined $text ? numbered($text =~ s/'"'"'/'/gr) : -1;
+    my $told = sprintf 'The memory guard of this Mac stopped a shell command of this session, at %s. '
+        . '%s had started at %s, and its largest process was %s. '
+        . 'It held %d MB in %d processes, more than any other command of the open sessions, and the Mac had %d%% of its memory left. '
+        . 'The command that gets this answer was not run, and can be run again.',
+        POSIX::strftime('%H:%M:%S', localtime), defined $text ? 'The command' : 'Its oldest process',
+        POSIX::strftime('%H:%M:%S', localtime $p->{$pid}{start}), $p->{$one->{largest}}{program} // '(name not known)',
+        $one->{mb}, scalar @{$one->{pids}}, $level;
+    # The hook's file for each agent. One last written before this `claude` started is of an earlier one.
+    opendir(my $d, "$state.d") or return;
+    my @agents = grep { $p->{$one->{claude}} && ((stat)[9] // 0) >= int $p->{$one->{claude}}{start} }
+                 map { "$state.d/$_" } grep { /^$one->{claude}\..*\.ran$/ } readdir $d;
+    my @ran = grep { my $f; open($f, '<', $_) && grep { $_ == $number } <$f> } @agents;
+    # One file for each note, which is never written again: the hook may be taking it.
+    for (@ran ? @ran : @agents) {
+        my ($f, $note) = (undef, s/ran$/'told.' . time/er);
+        open($f, '>', "$state.d/new") && print($f JSON::PP->new->canonical->encode({hookSpecificOutput => {
+            hookEventName => 'PreToolUse', permissionDecision => 'deny', permissionDecisionReason => $told}}))
+            && close($f) && rename("$state.d/new", $note);
+    }
+}
+
 sub now { return POSIX::strftime('%Y-%m-%dT%H:%M:%SZ', gmtime) }
 
 sub guard {
@@ -446,7 +491,11 @@ sub guard {
             for (@missing) { $mb->{$_} = $top->{$_} // return $unread->('top') }
         }
         delete $unread{top};
-        for my $one (values %$c) { $one->{mb} = 0; $one->{mb} += $mb->{$_} // 0 for @{$one->{pids}} }
+        for my $one (values %$c) {
+            $one->{mb} = 0;
+            $one->{mb} += $mb->{$_} // 0 for @{$one->{pids}};
+            ($one->{largest}) = sort { ($mb->{$b} // 0) <=> ($mb->{$a} // 0) } @{$one->{pids}};
+        }
         return [sort { $b->{mb} <=> $a->{mb} } values %$c];
     };
     my $project = sub {
@@ -498,6 +547,8 @@ sub guard {
         %gone = map { ($_ => $p->{$_}{start}) } @{$worst->{pids}} if $worst && $worst->{mb} >= SMALL;
         # A group whose leader has ended is the command's as well, with whatever is in it later.
         $gone{$_} //= 0 for grep { !$p->{$_} } map { $p->{$_}{group} } keys %gone;
+        # Before it is stopped: its session can start the next command as soon as it is.
+        leave_note($state, $worst, $p, $at) if %gone;
         my $took = time - $began;
         close $pipe;
         waitpid($helper, 0);
@@ -550,6 +601,10 @@ sub guard {
                 local $enough = $due;
                 my $p = $table->();
                 my $c = $p ? commands($p) : {};
+                # What was noted for a session that has ended.
+                if ($p && opendir(my $d, "$state.d")) {
+                    for (readdir $d) { unlink "$state.d/$_" if /^(\d+)\./ && !$p->{$1} }
+                }
                 $note->(%$c ? $weigh->($c, $p) // [] : []);
                 ($weighed, $weighed_at) = (time, $now);
             }
