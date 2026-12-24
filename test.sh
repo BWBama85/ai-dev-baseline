@@ -1973,6 +1973,88 @@ t "a nested claude in a folder with a space in its name is no part of the comman
     [30, 20, 20, "claude", "/Applications/Claude Tools/bin/claude -p"], [40, 30, 20, "node", "node server"]};
   my $c = commands($p); exit !("@{[keys %$c]}" eq "20" && "@{$c->{20}{pids}}" eq "20")' "$SRC/bin/memory"
 
+# --- the session is told what the guard stopped -------------------------------------------------
+
+# The hook as an install holds it, on the state of the guard under test.
+mkdir -p "$G/install/hooks" "$G/install/.git"
+cp "$SRC/hooks/memory.sh" "$G/install/hooks/"
+ln -s "$G/state.d" "$G/install/.git/baseline-memory.d"
+hook() {  # hook <pid of claude> <agent, or main> <command>: what the hook answers, in $T/hook.out
+  jq -nc --arg a "$2" --arg c "$3" '{hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $c}} + if $a == "main" then {} else {agent_id: $a} end' |
+    CLAUDE_PID=$1 "$G/install/hooks/memory.sh" > "$T/hook.out" 2>&1
+}
+says_nothing() { hook "$@" && [ ! -s "$T/hook.out" ]; }
+echo 'heavy 900M' > "$G/holds"
+level 60
+ONE="perl \"$G/idle.pl\" heavy \"it is é\""
+session app "$ONE" "$LIGHT"
+guard
+within 10 running heavy
+within 5 test -d "$G/state.d"
+sleep 0.5
+t "with nothing to hand over a command runs as before" says_nothing "$CLAUDE" a7 "$ONE
+"
+hook "$CLAUDE" main "$LIGHT"
+t "what the hook notes is no command's text" sh -c 'grep -qE "^a7 [0-9]+$" "$1" && ! grep -qE "perl|idle" "$1"' _ "$G/state.d/$CLAUDE.ran"
+level 20
+within 10 lines_of stopped 1
+level 60
+t "another session is not told"         says_nothing $$ a7 "ls"
+t "nor is another agent of the session" says_nothing "$CLAUDE" main "ls"
+hook "$CLAUDE" a7 "ls"
+t "the agent that started it is refused its next command, with what was stopped" jq -e '.hookSpecificOutput | .hookEventName == "PreToolUse" and .permissionDecision == "deny"
+  and (.permissionDecisionReason | test("stopped a shell command that was started here, at [0-9:]+: \"perl .*[.]{3}\"[.] It held 1800 MB in 2 processes, .* the Mac had 20% of its memory left"))' "$T/hook.out"
+t "once: the command after that runs"   says_nothing "$CLAUDE" a7 "ls"
+clear_away
+
+session app "$ONE"
+level 20
+guard
+within 10 lines_of stopped 1
+t "where the agent is not known, the next command of the session is answered" sh -c 'grep -q deny "$1"' _ <(hook "$CLAUDE" main "ls"; cat "$T/hook.out")
+t "  once as well"                      says_nothing "$CLAUDE" main "ls"
+clear_away
+
+# Nothing that is wrong with the hook or its files may stop a command: Claude Code runs the text the
+# install wires, and an exit status of 2 would block the call.
+WIRED=$(sed -n "s/^MEMORY_CMD='\(.*\)'\$/\1/p" "$SRC/install.sh")
+wired_runs() { ( export CLAUDE_PID=77; echo '{"tool_input": {"command": "ls"}}' | PATH="${HOOK_PATH:-$PATH}" sh -c "$WIRED" ) > "$T/hook.out" 2>&1 && [ ! -s "$T/hook.out" ]; }
+WIRED_HOOK="$CLONE/hooks/memory.sh"
+mkdir -p "$CLONE/.git/baseline-memory.d"
+t "the wired hook lets a command run"   wired_runs
+t "and has noted it"                    test -s "$CLONE/.git/baseline-memory.d/77.ran"
+echo '{"hookSpecificOutput": {}}' > "$CLONE/.git/baseline-memory.d/77.main.told"
+chmod 000 "$CLONE/.git/baseline-memory.d/77.main.told" "$CLONE/.git/baseline-memory.d/77.ran"
+t "so it does with the guard's files unreadable" wired_runs
+mkdir "$T/no-jq"
+for n in sh bash cat mv rm dirname git; do ln -s "$(command -v "$n")" "$T/no-jq/$n"; done
+HOOK_PATH="$T/no-jq" t "and without jq" wired_runs
+cp "$WIRED_HOOK" "$T/hook.keep"
+echo 'if then (' > "$WIRED_HOOK"
+t "and with the hook's own file broken" wired_runs
+chmod -x "$WIRED_HOOK"
+t "or not to be run"                    wired_runs
+cp "$T/hook.keep" "$WIRED_HOOK"
+
+# On which system the install wires it.
+system() { printf '#!/bin/sh\necho %s\n' "$1" > "$G/bin/uname"; }
+on() { system "$1"; shift; PATH="$G/bin:$PATH" "$@"; }
+has_hook() { jq -e --arg c "$WIRED" '[.hooks.PreToolUse[]? | select(.matcher == "Bash|Monitor") | .hooks[] | select(.command == $c)] | length == 1' "$S"; }
+on Linux "$CLONE/install.sh" > /dev/null
+t "on Linux the install wires no memory hook" not has_hook
+t "and --check does not ask for one"    on Linux "$CLONE/install.sh" --check
+t "on macOS --check says it is missing" sh -c '"$@" | grep -q "^MISSING  memory hook"' _ env PATH="$G/bin:$PATH" sh -c 'printf "#!/bin/sh\necho Darwin\n" > "$1/uname"; "$2/install.sh" --check' _ "$G/bin" "$CLONE"
+on Darwin "$CLONE/install.sh" > /dev/null
+t "the install adds it, once"           has_hook
+on Darwin "$CLONE/install.sh" > /dev/null
+t "  and a second one no more"          has_hook
+t "--check reports it"                  sh -c '"$1/install.sh" --check | grep -q "^ok       memory hook"' _ "$CLONE"
+on Darwin "$CLONE/install.sh" --uninstall > /dev/null
+t "and --uninstall takes it out"        not grep -q memory.sh "$S"
+on Darwin "$CLONE/install.sh" > /dev/null
+system Darwin
+t "the README and AGENTS.md name it"    sh -c 'tr -s " \n" "  " < "$1" | grep -qF "on a Mac the hook that tells a session what the memory guard stopped" && tr -s " \n" "  " < "$2" | grep -qF "on macOS the hook that tells a session what the memory guard stopped"' _ "$SRC/README.md" "$SRC/AGENTS.md"
+
 # Which processes a signal may reach, asked of the function that sends every one. The process group
 # is the test's own, for a 0 that got through.
 # shellcheck disable=SC2016

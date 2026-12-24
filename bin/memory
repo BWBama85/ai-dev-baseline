@@ -1,7 +1,8 @@
 #!/usr/bin/perl
 # What the commands of Claude's sessions hold in this Mac's memory, and the guard that stops the one
 # that is about to use it up. `baseline load` and `baseline guard` run it. <state> is the start of the
-# names of the guard's own files: its lock (<state>.lock) and its record (<state>.jsonl).
+# names of the guard's own files: its lock (<state>.lock), its record (<state>.jsonl), and the folder
+# <state>.d, where hooks/memory.sh notes which agent started a command and finds what to tell it.
 #
 #   memory load <state> [<days>]   Print, for each project, what its open sessions hold now, or what
 #                                  the guard recorded over the last <days> days.
@@ -169,10 +170,16 @@ sub owners {
     return \%owner;
 }
 
-# What the owner asked for, out of the shell line Claude Code wraps it in.
-sub asked {
+# The command as Claude wrote it, out of the shell line Claude Code wraps it in, or that line.
+sub written {
     my ($command) = @_;
-    if ($command =~ /\beval '(.*)' (?:< \/dev\/null )?&& pwd -P/) { ($command = $1) =~ s/'"'"'/'/g; }
+    if ($command =~ /\beval '(.*)' (?:< \/dev\/null )?&& pwd -P/s) { ($command = $1) =~ s/'"'"'/'/g; }
+    return $command;
+}
+
+# The start of it, on one line.
+sub asked {
+    my ($command) = written(@_);
     $command =~ s/\s+/ /g;
     utf8::decode($command);
     $command = substr($command, 0, 67) . '...' if length $command > 70;
@@ -312,7 +319,7 @@ sub claudes {
     return \%claude;
 }
 
-# The commands of every session: {command => {claude => pid, pids => [...]}}. What a command
+# The commands of every session: {command => {command => pid, claude => pid, pids => [...]}}. What a command
 # started belongs to it, but for a `claude` and what that one started. The guard is in none, nor is
 # anything it started.
 sub commands {
@@ -323,7 +330,7 @@ sub commands {
         my ($claude, $command) = @{$owner->{$pid}};
         next if !$command || $claude == $$;
         push @{$c{$command}{pids}}, $pid;
-        $c{$command}{claude} = $claude;
+        @{$c{$command}}{qw(claude command)} = ($claude, $command);
     }
     # A hook leads a process group too. What a command execs in the shell's place still has the mark.
     return {map { ($_ => $c{$_}) } grep {
@@ -390,6 +397,41 @@ sub grown {
     }
 }
 
+# The number hooks/memory.sh works out from a command's text.
+sub numbered {
+    my ($text) = @_;
+    utf8::decode($text);
+    $text =~ s/\s+$//;
+    my $n = 0;
+    $n = ($n * 31 + ord $_) % 4294967291 for split //, $text;
+    return $n;
+}
+
+# Leave a note for the agent that started a command which is about to be stopped: what the hook
+# answers that agent's next command with. Where the agent is not known the note is for "any", the first
+# of its session to run one. %$one is the command, $line its shell line, $level the memory left.
+sub leave_note {
+    my ($state, $one, $line, $level) = @_;
+    my ($number, $agent) = (numbered(written($line)), 'any');
+    if (open(my $ran, '<', "$state.d/$one->{claude}.ran")) {
+        while (<$ran>) { $agent = $1 if /^([\w-]+) (\d+)$/ && $2 == $number }
+    }
+    my $note = "$state.d/$one->{claude}.$agent.told";
+    my $json = JSON::PP->new->canonical;
+    my $told = '';
+    if (open(my $f, '<', $note)) {   # an earlier one that nobody has read yet
+        local $/;
+        $told = (eval { $json->decode(<$f>)->{hookSpecificOutput}{permissionDecisionReason} } // '') . "\n";
+    }
+    $told .= sprintf 'The memory guard of this Mac stopped a shell command that was started here, at %s: "%s". '
+        . 'It held %d MB in %d processes, more than any other command of the open sessions, and the Mac had %d%% of its memory left. '
+        . 'The command that gets this answer was not run. The next one runs as usual.',
+        POSIX::strftime('%H:%M', localtime), asked($line), $one->{mb}, scalar @{$one->{pids}}, $level;
+    open(my $f, '>', "$note.new") or return;
+    print $f $json->encode({hookSpecificOutput => {hookEventName => 'PreToolUse', permissionDecision => 'deny', permissionDecisionReason => $told}});
+    close($f) and rename("$note.new", $note);
+}
+
 sub now { return POSIX::strftime('%Y-%m-%dT%H:%M:%SZ', gmtime) }
 
 sub guard {
@@ -400,6 +442,7 @@ sub guard {
     my $floor = floor() // do { print STDERR "baseline guard: baseline.memoryFloor must be a whole number of percent from 0 to 99\n"; return 3 };
     if ($floor == 0) { print "The guard is turned off: baseline.memoryFloor is 0.\n"; return 0 }
     open(my $lock, '>>', "$state.lock") or do { print STDERR "baseline guard: cannot write $state.lock\n"; return 1 };
+    mkdir "$state.d";
     # Another command may be looking whether a guard holds it, which takes no time.
     my $held;
     for (1 .. 3) { last if $held = flock($lock, LOCK_EX | LOCK_NB); sleep 0.1 }
@@ -498,6 +541,8 @@ sub guard {
         %gone = map { ($_ => $p->{$_}{start}) } @{$worst->{pids}} if $worst && $worst->{mb} >= SMALL;
         # A group whose leader has ended is the command's as well, with whatever is in it later.
         $gone{$_} //= 0 for grep { !$p->{$_} } map { $p->{$_}{group} } keys %gone;
+        # Before it is stopped: its session can start the next command as soon as it is.
+        leave_note($state, $worst, line($p, $p->{$worst->{command}} ? $worst->{command} : $worst->{pids}[0]), $at) if %gone;
         my $took = time - $began;
         close $pipe;
         waitpid($helper, 0);
@@ -550,6 +595,10 @@ sub guard {
                 local $enough = $due;
                 my $p = $table->();
                 my $c = $p ? commands($p) : {};
+                # What was noted for a session that has ended.
+                if ($p && opendir(my $d, "$state.d")) {
+                    for (readdir $d) { unlink "$state.d/$_" if /^(\d+)\./ && !$p->{$1} }
+                }
                 $note->(%$c ? $weigh->($c, $p) // [] : []);
                 ($weighed, $weighed_at) = (time, $now);
             }
