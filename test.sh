@@ -1700,10 +1700,14 @@ if part guard; then
 G="$T/guard"
 mkdir -p "$G/bin"
 PS=$(command -v ps)
+# A job that takes the place of its command's shell, with a short command line and an environment.
+BARE_JOB="idle.pl bare$$"
 case "$(uname -s)" in Darwin) ENVIRON=-axEww ;; *) ENVIRON=axeww ;; esac
 cat > "$G/bin/ps" <<EOF
 #!/bin/sh
-"$PS" $ENVIRON -o pid=,ppid=,pgid=,etime=,command= | grep -F "$G" | grep -vF -e "$G/bin" -e grep
+[ "\$1" != -ww ] || exec "$PS" "\$@"
+"$PS" $ENVIRON -o pid=,ppid=,pgid=,etime=,command= | grep -F -e "$G" -e "$BARE_JOB" | grep -vF -e "$G/bin" -e grep |
+  sed 's/$BARE_JOB\$/& SECRET=sentinel AI_AGENT=claude-code_1_agent CLAUDE_PID=1/'
 EOF
 cat > "$G/bin/top" <<EOF
 #!/bin/sh
@@ -1711,7 +1715,7 @@ cat > "$G/bin/top" <<EOF
 mv "$G/states.new" "$G/states"
 [ ! -e "$G/slow" ] || sleep 30
 echo "PID MEM"
-"$PS" -axww -o pid=,command= | grep -F "$G/" | while read -r pid command; do
+"$PS" -axww -o pid=,command= | grep -F -e "$G/" -e "$BARE_JOB" | while read -r pid command; do
   held=0M
   while read -r word mb; do case "\$command" in *"\$word"*) held=\$mb ;; esac; done < "$G/holds"
   echo "\$pid \$held"
@@ -1747,7 +1751,7 @@ cat > "$G/guard.pl" <<'EOF'
 my ($memory, $g, $patience) = @ARGV;
 require $memory;
 no warnings;
-*kernel_processes = sub { undef };   # so it asks the stand-ins for ps and top
+*kernel_processes = *kernel_shown = sub { undef };   # so it asks the stand-ins for ps and top
 # With $G/partial the kernel gives a footprint for every process but the one that holds the most.
 *kernel_footprints = sub { -e "$g/partial" or return undef; my $p = processes(); return {map { ($_ => 300) } grep { line($p, $_) !~ /idle.pl largest/ } @_} };
 *kernel_level = sub { open my $f, '<', "$g/level"; my $l = <$f>; chomp $l; $l };
@@ -1762,7 +1766,7 @@ within() { local end=$((SECONDS + $1 + 1)); shift; while [ "$SECONDS" -lt "$end"
 # shellcheck disable=SC2120  # its callers go through within
 lines_of() { [ -e "$G/state.jsonl" ] && [ "$(grep -c "\"kind\":\"$1\"" "$G/state.jsonl")" -eq "$2" ]; }
 going_on() { local was; was=$(cat "$G/light"); within 3 sh -c '[ "$(cat "$1")" != "$2" ]' _ "$G/light" "$was"; }
-clear_away() { kill -9 "$GUARD" 2> /dev/null; "$PS" -axww -o pid=,command= | grep -F "$G/" | grep -v grep | awk '{print $1}' | xargs kill -9 2> /dev/null; wait 2> /dev/null; rm -f "$G/state.jsonl" "$G/slow" "$G/slow-list" "$G/partial" "$G/states" "$G"/sessions/*; }
+clear_away() { kill -9 "$GUARD" 2> /dev/null; "$PS" -axww -o pid=,command= | grep -F -e "$G/" -e "$BARE_JOB" | grep -v grep | awk '{print $1}' | xargs kill -9 2> /dev/null; wait 2> /dev/null; rm -f "$G/state.jsonl" "$G/slow" "$G/slow-list" "$G/partial" "$G/states" "$G"/sessions/*; }
 trap 'clear_away; rm -rf "$T"' EXIT
 LIGHT="perl \"$G/light.pl\" \"$G\""
 HEAVY="# two
@@ -1940,7 +1944,7 @@ if [ "$(uname -s)" = Darwin ]; then
     require shift; my ($pid) = @ARGV; my ($k, $p) = (kernel_processes()->{$pid}, processes()->{$pid});
     line({$pid => $k}, $pid) =~ /^perl -e sleep 30 \S+asked/ && $k->{ppid} == $p->{ppid} && $k->{group} == $p->{group}
       && abs($k->{start} - $p->{start}) <= 1 && abs(kernel_footprints($pid)->{$pid} - footprints()->{$pid}) < 1
-      && kernel_level() =~ /^[1-9]\d?$/ or exit 1' "$SRC/bin/memory" "$ASKED"
+      && kernel_shown($pid) =~ /^perl -e sleep 30 \S+asked$/ && kernel_level() =~ /^[1-9]\d?$/ or exit 1' "$SRC/bin/memory" "$ASKED"
   kill "$ASKED"
   perl -e 'sleep 2; exec "sleep", "30"' & ASKED=$!
   # shellcheck disable=SC2016
@@ -1980,37 +1984,47 @@ mkdir -p "$G/install/hooks" "$G/install/.git"
 cp "$SRC/hooks/memory.sh" "$G/install/hooks/"
 ln -s "$G/state.d" "$G/install/.git/baseline-memory.d"
 hook() {  # hook <pid of claude> <agent, or main> <command>: what the hook answers, in $T/hook.out
-  jq -nc --arg a "$2" --arg c "$3" '{hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $c}} + if $a == "main" then {} else {agent_id: $a} end' |
+  jq -nc --arg s "${SESSION:-s-1}" --arg a "$2" --arg c "$3" '{session_id: $s, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $c}} + if $a == "main" then {} else {agent_id: $a} end' |
     CLAUDE_PID=$1 "$G/install/hooks/memory.sh" > "$T/hook.out" 2>&1
 }
 says_nothing() { hook "$@" && [ ! -s "$T/hook.out" ]; }
 echo 'heavy 900M' > "$G/holds"
 level 60
 ONE="perl \"$G/idle.pl\" heavy \"it is é\""
+STARTED=$(date +%s)
 session app "$ONE" "$LIGHT"
 guard
 within 10 running heavy
 within 5 test -d "$G/state.d"
-sleep 0.5
 t "with nothing to hand over a command runs as before" says_nothing "$CLAUDE" a7 "$ONE
 "
 hook "$CLAUDE" main "$LIGHT"
-t "what the hook notes is no command's text" sh -c 'grep -qE "^a7 [0-9]+$" "$1" && ! grep -qE "perl|idle" "$1"' _ "$G/state.d/$CLAUDE.ran"
+t "what the hook notes is no command's text" sh -c 'grep -qE "^a7 [0-9]+ [0-9]+$" "$1" && ! grep -qE "perl|idle" "$1"' _ "$G/state.d/$CLAUDE.s-1.ran"
+# A command is noted just before it starts. Another agent ran the same text a while later.
+awk -v at="$STARTED" '$1 == "a7" {print "a7", $2, at; print "a8", $2, at + 60}' "$G/state.d/$CLAUDE.s-1.ran" > "$T/ran"
+cp "$T/ran" "$G/state.d/$CLAUDE.s-1.ran"
 level 20
 within 10 lines_of stopped 1
 level 60
 t "another session is not told"         says_nothing $$ a7 "ls"
+SESSION=s-2 t "nor is a later session with the same pid" says_nothing "$CLAUDE" a7 "ls"
 t "nor is another agent of the session" says_nothing "$CLAUDE" main "ls"
+t "nor one that ran the same text later" says_nothing "$CLAUDE" a8 "ls"
 hook "$CLAUDE" a7 "ls"
 t "the agent that started it is refused its next command, with what was stopped" jq -e '.hookSpecificOutput | .hookEventName == "PreToolUse" and .permissionDecision == "deny"
   and (.permissionDecisionReason | test("stopped a shell command that was started here, at [0-9:]+: \"perl .*[.]{3}\"[.] It held 1800 MB in 2 processes, .* the Mac had 20% of its memory left"))' "$T/hook.out"
 t "once: the command after that runs"   says_nothing "$CLAUDE" a7 "ls"
 clear_away
 
-session app "$ONE"
-level 20
+level 60
+session app "cd \"$G\"; exec perl $BARE_JOB"
 guard
+sleep 1.5
+hook "$CLAUDE" a7 "something else"
+echo "bare$$ 2G" > "$G/holds"
+level 20
 within 10 lines_of stopped 1
+t "nothing of a process's environment gets into a note" sh -c 'grep -qF "perl $2" "$1"/*.told && ! grep -qE "SECRET|sentinel" "$1"/*.told' _ "$G/state.d" "$BARE_JOB"
 t "where the agent is not known, the next command of the session is answered" sh -c 'grep -q deny "$1"' _ <(hook "$CLAUDE" main "ls"; cat "$T/hook.out")
 t "  once as well"                      says_nothing "$CLAUDE" main "ls"
 clear_away
@@ -2018,13 +2032,13 @@ clear_away
 # Nothing that is wrong with the hook or its files may stop a command: Claude Code runs the text the
 # install wires, and an exit status of 2 would block the call.
 WIRED=$(sed -n "s/^MEMORY_CMD='\(.*\)'\$/\1/p" "$SRC/install.sh")
-wired_runs() { ( export CLAUDE_PID=77; echo '{"tool_input": {"command": "ls"}}' | PATH="${HOOK_PATH:-$PATH}" sh -c "$WIRED" ) > "$T/hook.out" 2>&1 && [ ! -s "$T/hook.out" ]; }
+wired_runs() { ( export CLAUDE_PID=77; echo '{"session_id": "s-7", "tool_input": {"command": "ls"}}' | PATH="${HOOK_PATH:-$PATH}" sh -c "$WIRED" ) > "$T/hook.out" 2>&1 && [ ! -s "$T/hook.out" ]; }
 WIRED_HOOK="$CLONE/hooks/memory.sh"
 mkdir -p "$CLONE/.git/baseline-memory.d"
 t "the wired hook lets a command run"   wired_runs
-t "and has noted it"                    test -s "$CLONE/.git/baseline-memory.d/77.ran"
-echo '{"hookSpecificOutput": {}}' > "$CLONE/.git/baseline-memory.d/77.main.told"
-chmod 000 "$CLONE/.git/baseline-memory.d/77.main.told" "$CLONE/.git/baseline-memory.d/77.ran"
+t "and has noted it"                    test -s "$CLONE/.git/baseline-memory.d/77.s-7.ran"
+echo '{"hookSpecificOutput": {}}' > "$CLONE/.git/baseline-memory.d/77.s-7.main.told"
+chmod 000 "$CLONE/.git/baseline-memory.d/77.s-7.main.told" "$CLONE/.git/baseline-memory.d/77.s-7.ran"
 t "so it does with the guard's files unreadable" wired_runs
 mkdir "$T/no-jq"
 for n in sh bash cat mv rm dirname git; do ln -s "$(command -v "$n")" "$T/no-jq/$n"; done
@@ -2048,7 +2062,7 @@ on Darwin "$CLONE/install.sh" > /dev/null
 t "the install adds it, once"           has_hook
 on Darwin "$CLONE/install.sh" > /dev/null
 t "  and a second one no more"          has_hook
-t "--check reports it"                  sh -c '"$1/install.sh" --check | grep -q "^ok       memory hook"' _ "$CLONE"
+t "--check reports it"                  on Darwin sh -c '"$1/install.sh" --check | grep -q "^ok       memory hook"' _ "$CLONE"
 on Darwin "$CLONE/install.sh" --uninstall > /dev/null
 t "and --uninstall takes it out"        not grep -q memory.sh "$S"
 on Darwin "$CLONE/install.sh" > /dev/null
