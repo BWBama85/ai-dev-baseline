@@ -177,8 +177,8 @@ chance is hidden, because Claude edits files with what it saw there.
 machine, and `~/.claude/baseline/install.sh` then takes the hook out. A project's own setting is not
 read.
 
-It catches most keys and not every one, so a key does not belong where a session can read it. What
-stays visible:
+It catches most keys and not every one, so a key does not belong where a session can read it.
+"Keys", below, says how to close a file. What stays visible:
 
 - a key that has neither such a beginning nor such a name, in a file a password made of words, and a
   private key that is cut off within its first line;
@@ -328,6 +328,69 @@ between rounds anywhere on the machine, a new release waits.
 | iOS app | `xcodebuild test -scheme App -destination 'platform=iOS Simulator,name=iPhone 16'` |
 | Servers with Ansible | `ansible-lint && ansible-playbook --check site.yml` |
 | A server managed by hand | `none: state the change, dry-run it, verify the service afterwards` |
+
+## Keys
+
+The best place to stop a key is the file it stands in. In a project, `baseline doctor` names each
+file that by its name usually holds keys (`.env`, `*.pem`, `credentials.json`, `wp-config.php` and
+others), there and in the folders above it, up to your home folder, and says whether a Claude Code
+session started in the project's folder can read it. It opens none of them. Folders of installed
+packages (`node_modules`, `vendor`) and files named as an example (`.env.example`) are left out. It
+knows the rules in your own settings and the project's, not managed ones, and calls a file open
+where it is not sure of a rule.
+
+**Closing a file.** Two rules close a `.env` in the project's folder. They go in the project's
+`.claude/settings.json`, or in its `.claude/settings.local.json` for you alone:
+
+```json
+{
+  "permissions": { "deny": ["Read(./.env)"] },
+  "sandbox": {
+    "enabled": true,
+    "allowUnsandboxedCommands": false,
+    "credentials": { "files": [{ "path": "./.env", "mode": "deny" }] }
+  }
+}
+```
+
+The first closes the file to Claude's file tools, the second to the commands in its sandbox and to
+every program they start. With both, `cat`, `Read` and a script that opens the file by itself all
+fail. Some things to know:
+
+- Without `"allowUnsandboxedCommands": false`, Claude may run a command that failed once more
+  outside the sandbox, and a script then reads the file. With it, a command that cannot work in the
+  sandbox needs an entry in `sandbox.excludedCommands`, and what is excluded there can read the file.
+- To commands, `./.env` is that one file. `./**/.env` is every `.env` in the project.
+- For a file above the project, write `Read(~/code/.env)` and `~/code/.env`, in
+  `~/.claude/settings.json`. Outside your home folder the first takes two slashes and the second
+  one: `Read(//srv/.env)` and `/srv/.env`.
+
+**Where every command of the project loads the file,** closing it stops them all. Move the keys into
+a file of their own, such as `.env.keys`, close that one, and have the program load it only where it
+can read it: `if [ -r .env.keys ]; then . ./.env.keys; fi` in a shell script. In another language, go
+on without the file where opening it fails as missing or as not permitted. Claude's commands then
+run without the keys, and yours with them.
+
+**Using a key without seeing it.** Where a session has to call a service, put the key in a variable
+of the shell you start Claude Code from, and this in `~/.claude/settings.json`, the only one of the
+three files in which Claude Code honors it:
+
+```json
+{
+  "sandbox": {
+    "enabled": true,
+    "credentials": {
+      "envVars": [{ "name": "ACME_TOKEN", "mode": "mask", "injectHosts": ["api.acme.example"] }]
+    },
+    "network": { "tlsTerminate": {}, "allowedDomains": ["api.acme.example"] }
+  }
+}
+```
+
+A command in the sandbox that prints `ACME_TOKEN` shows a stand-in, and the sandbox puts the real key
+into HTTPS requests to the hosts named in `injectHosts`. Name them: without that list the key can go
+to every host the sandbox allows. Claude Code calls `tlsTerminate`, which this needs, experimental. A
+command that runs outside the sandbox gets the real key.
 
 ## Issues and stacked pull requests
 
