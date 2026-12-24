@@ -4864,7 +4864,7 @@ K=sk-$(drawn 8 5 abcdefghijklmnopqrstuvwxyz)_$(drawn 8 6 abcdefghijklmnopqrstuvw
 row "a key alone on a line that a diff takes out is hidden, a short one of small letters too" "git diff" "-$K.
 -ACME_TOKEN=$K1" "-[key hidden: sk-...].
 -ACME_TOKEN=[key hidden: ACME_TOKEN]"
-row "  and with a name before it the whole value is" "cat a.php" "define('ACME_TOKEN', 'use $K here');" "define('ACME_TOKEN', '[key hidden: ACME_TOKEN]');"
+row "  and with a name before it the whole value is" "cat a.php" "define('ACME_TOKEN', 'not sk-old but $K here');" "define('ACME_TOKEN', '[key hidden: ACME_TOKEN]');"
 row "  and one at the start of a line in a quoted text" "cat a.json" "{\"log\": \"one\\n$K\\ntwo\"}" '{"log": "one\n[key hidden: sk-...]\ntwo"}'
 
 row "a password in words is hidden where the command shows no file, with signs and spaces in it" "printenv" "ACME_PASSWORD=correct-horse
@@ -4879,7 +4879,7 @@ row "  but only itself where it stands inside a line" "./deploy" "server: ACME_T
 row "  and a variable in a file is hidden up to where it ends" "cat run.sh" "A_KEYS=$K1,$K2; x \"B_TOKEN=$K3\"" 'A_KEYS=[key hidden: A_KEYS]; x "B_TOKEN=[key hidden: B_TOKEN]"'
 echo "ACME_PASSWORD=correct-horse" > "$T/shown"
 t "  and a password in words stays there, since a session edits what it saw" unchanged bash_call "cat .env"
-printf '%s\n' "cache_key = 'user_profile_v2_by_region'" 'token: ${{ secrets.ACME_TOKEN }}' "key: '/library/metadata/$K2'" 'const secret = process.env.ACME_SECRET;' > "$T/shown"
+printf '%s\n' "cache_key = 'user_profile_v2_by_region'" 'token: ${{ secrets.ACME_TOKEN }}' "key: '/library/metadata/$K2'" 'const secret = process.env.ACME_SECRET;' 'a risk-based-approach-to-something' > "$T/shown"
 t "words, templates and paths after such a name stay" unchanged bash_call "cat app.js"
 t "  also where the command shows no file" unchanged bash_call "node app.js"
 
@@ -4951,7 +4951,7 @@ t "where the stored copy cannot be read, what is shown is cleaned all the same" 
 [ -r "$LONG" ] || t "  and the log says so" grep -q ' a stored output was not cleaned: it could not be read$' "$HIDE_LOG"
 
 # A call that failed.
-jq -nc --arg k "$K1" --arg b sk- '{hook_event_name: "PostToolUseFailure", tool_name: "Bash", tool_input: {command: "x"}, error: "Exit code 1\nACME_TOKEN=\($k)\ntoken_\($k): \($k)\n\($b)token-in-small-letters: \($k)\noops"}' > "$T/call"
+jq -nc --arg k "$K1" --arg b sk- '{hook_event_name: "PostToolUseFailure", tool_name: "Bash", tool_input: {command: "x"}, error: "Exit code 1\nACME_TOKEN=\($k)\ntoken_\($k): \($k)\n\($b)old.\($b)token-in-small-letters: \($k)\noops"}' > "$T/call"
 hidden < "$T/call"
 t "after a call that failed the session is told that a key was shown, and under which name" jq -e '.hookSpecificOutput | .hookEventName == "PostToolUseFailure" and (.additionalContext | startswith("The output of this call shows a key (ACME_TOKEN, no name, sk-...)."))' "$T/hide.out"
 t "  and the note holds no key, not one that is a name either" not grep -qE "$K1|small-letters" "$T/hide.out"

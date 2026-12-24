@@ -35,10 +35,11 @@ my @beginnings = (
     ['SG.', 'A-Za-z0-9_.-', 40],
     ['AGE-SECRET-KEY-', 'A-Z0-9', 40],
 );
-# In a quoted text the n of a line's end can stand right before it.
-$_->[3] = qr/(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))\Q$_->[0]\E([$_->[1]]+)/ for @beginnings;
-my $ANY = join '|', map { quotemeta $_->[0] } @beginnings;
-$ANY = qr/$ANY/;
+# In a quoted text the n of a line's end can stand right before one.
+my $BEFORE = qr/(?<![A-Za-z0-9_])|(?<=\\[nrt])/;
+my @whole = map { qr/(?:$BEFORE)\Q$_->[0]\E[$_->[1]]{$_->[2],}/ } @beginnings;
+my @whole_or_cut_off = map { qr/(?:$BEFORE)\Q$_->[0]\E(?:[$_->[1]]{$_->[2],}|[$_->[1]]{4,}\z)/ } @beginnings;
+my $WHOLE = do { local $" = '|'; qr/@whole/ };
 
 my $WORD = qr/key|token|secret|passw|pwd|salt|credential|authorization|bearer/i;
 # The names whose value is hidden unless it is plain. A mere `key` is as often that of a map.
@@ -66,12 +67,6 @@ sub changes {
     $kinds =~ tr/Aa0/./c;
     $kinds =~ tr/Aa0.//s;
     return (length($kinds) - 1) / ($length - 1);
-}
-
-# Whether a whole key with a known beginning stands in a text.
-sub known {
-    my $text = shift;
-    return $text =~ $ANY && grep { $text =~ $_->[3] && length $1 >= $_->[2] } @beginnings;
 }
 
 # Whether a value looks like one drawn by chance.
@@ -121,26 +116,25 @@ sub hide {
                 : $$text =~ /\G([^\s"'`<>&;,|(){}\[\]\\=]*={0,2})/gc;
             $value = $1;
         }
-        my $key = $value !~ /^(?:\[key hidden|\z)/ && (chance($value) || known($value)
+        my $key = $value !~ /^(?:\[key hidden|\z)/ && (chance($value) || $value =~ $WHOLE
             || $cut && $between =~ /;s:(\d+):/ && $1 > length $value
             || $cut && $value =~ /^[A-Za-z0-9_+\/=.-]{4,}$/ && ($value =~ /\d/ || pos $$text == length $$text)
             || !$file && ($between =~ /[=:|\t]/ || $start > $after) && $name =~ $SURE && !plain($value));
         pos($$text) = $start, next unless $key;
         $name =~ s/^[.-]+//;
         # A name can be a key itself.
-        $name = 'no name' if chance($name) || known($name);
+        $name = 'no name' if chance($name) || $name =~ $WHOLE;
         $clean .= substr($$text, $from, $start - $from) . "[key hidden: $name]";
         $from = $start + length $value;
         pos($$text) = $from;
         push @names, $name;
     }
     $$text = $clean . substr($$text, $from);
-    for (@beginnings) {
-        my ($beginning, undef, $least, $form) = @$_;
-        next if index($$text, $beginning) < 0;
-        $$text =~ s{$form(\z)?}{
-            length $1 >= $least || defined $2 && length $1 >= 4 ? do { push @names, "$beginning..."; "[key hidden: $beginning...]" } : $&;
-        }ge;
+    for my $i (0 .. $#beginnings) {
+        my $name = "$beginnings[$i][0]...";
+        # The search for a fixed text is much the faster one.
+        next if index($$text, $beginnings[$i][0]) < 0;
+        push @names, $name if $$text =~ s/$whole_or_cut_off[$i]/[key hidden: $name]/g;
     }
     return @names;
 }
