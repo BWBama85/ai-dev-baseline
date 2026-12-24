@@ -9,8 +9,8 @@
 # It owns three things and nothing else:
 #   - the symlinks into this clone it makes under ~/.claude and Pi's agent directory, each known by
 #     its name and exact target, and those baseline v3 made there and under ~/.codex and ~/.gemini;
-#   - hook entries in ~/.claude/settings.json that run a script it installed: the update hook, on macOS
-#     the hook that tells a session what the memory guard stopped, and the hooks that record Claude's time where `git config --global baseline.timeRecording` is true;
+#   - hook entries in ~/.claude/settings.json that run a script it installed: the update hook, the
+#     memory hook on macOS, and those that record Claude's time where `git config --global baseline.timeRecording` is true;
 #   - the entries in that file that let `baseline ready|review|research|approved|pr|answer|next|usage|load|doctor` run outside the Bash sandbox
 #     without a permission prompt (the reviewers' CLIs cannot start inside the sandbox).
 # Anything else at a path it wants is reported and left alone, a link of the owner's into this clone
@@ -40,8 +40,7 @@ fi
 # The hook that tells a session what the memory guard stopped, on macOS. A hook that exits 2 blocks the
 # command, which is what bash does with a broken script, so what this one exits with never counts.
 MEMORY_CMD='"$HOME/.claude/baseline/hooks/memory.sh" 2> /dev/null || true'
-MEMORY=0
-[ "$(uname -s)" != Darwin ] || MEMORY=1
+MEMORY=$([ "$(uname -s)" != Darwin ] && echo 0 || echo 1)
 # Pi's agent directory, found the way Pi finds it. Pi gets the same rules and skills where it is
 # installed, which is where that directory exists.
 PI=${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}

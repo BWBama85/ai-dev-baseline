@@ -1988,7 +1988,8 @@ hook() {  # hook <pid of claude> <agent, or main> <command>: what the hook answe
     CLAUDE_PID=$1 "$G/install/hooks/memory.sh" > "$T/hook.out" 2>&1
 }
 says_nothing() { hook "$@" && [ ! -s "$T/hook.out" ]; }
-echo 'heavy 900M' > "$G/holds"
+# The shell, whose line has the quotes, holds less than its perl.
+printf '%s\n' 'heavy 900M' 'idle.pl" 800M' > "$G/holds"
 level 60
 ONE="perl \"$G/idle.pl\" heavy \"it is é\""
 session app "$ONE" "$LIGHT"
@@ -2012,7 +2013,7 @@ t "and nothing is left for an earlier one" sh -c '! ls "$1"/*.s-0.* | grep -q to
 t "nor is another agent of the session" says_nothing "$CLAUDE" main "ls"
 hook "$CLAUDE" a7 "ls"
 t "the agent that started it is refused its next command, with what was stopped" jq -e '.hookSpecificOutput | .hookEventName == "PreToolUse" and .permissionDecision == "deny"
-  and (.permissionDecisionReason | test("stopped a shell command of this session, at [0-9:]+: \"perl .*\"[.] It held 1800 MB in 2 processes, .* the Mac had 20% of its memory left"))' "$T/hook.out"
+  and (.permissionDecisionReason | test("stopped a shell command of this session, at [0-9:]+[.] The command had started at [0-9:]+, and its largest process was perl[.] It held 1700 MB in 2 processes, .* the Mac had 20% of its memory left"))' "$T/hook.out"
 t "once: the command after that runs"   says_nothing "$CLAUDE" a7 "ls"
 t "so is another agent that ran the same, since either may have started it" not says_nothing "$CLAUDE" a8 "ls"
 clear_away
@@ -2025,24 +2026,25 @@ hook "$CLAUDE" a7 "something else"
 echo "bare$$ 2G" > "$G/holds"
 level 20
 within 10 lines_of stopped 1
-t "of a program in the shell's place the note gives the name, and no argument or environment" sh -c 'grep -qF "\\\"perl\\\". It held" "$1"/*.told && ! grep -qE "bare|SECRET|sentinel" "$1"/*.told' _ "$G/state.d"
+t "the note names the largest process, and gives no argument or environment" sh -c 'grep -q "largest process was perl[.]" "$1"/*.told && ! grep -qE "bare|SECRET|sentinel" "$1"/*.told' _ "$G/state.d"
 t "where no agent is known to have run it, each one there is gets told" not says_nothing "$CLAUDE" a7 "ls"
 clear_away
 
-# The note for the only agent of a session, of a process with this command line and environment.
+# The note for the only agent of a session: of a command that started at second 1 with this command
+# line, and whose largest process is another one than its shell.
 mkdir -p "$G/one.d"
 echo 1 > "$G/one.d/5.s-1.main.ran"
 note_of() {
   # shellcheck disable=SC2016
-  perl -e 'require shift; my $p = {map { ($_ => {start => "1.000000", name => "job", command => $ARGV[1]}) } 5, 7};
-    leave_note("$ARGV[0]/one", {claude => 5, command => 7, pids => [7], mb => 1024}, $p, 20)' "$SRC/bin/memory" "$G" "$1"
+  TZ=UTC perl -e 'require shift; my $p = {map { ($_ => {start => "$_.000000", name => "job$_", command => $ARGV[1]}) } 1, 5, 7};
+    leave_note("$ARGV[0]/one", {claude => 5, largest => 7, pids => [7, 1], mb => 1024}, $p, 20)' "$SRC/bin/memory" "$G" "$1"
 }
 told() { jq -r .hookSpecificOutput.permissionDecisionReason "$G/one.d/5.s-1.main.told"; }
-WRAP="/bin/zsh -c source /x/shell-snapshots/snapshot-1.sh && eval 'ls '\"'\"'a b'\"'\"'' < /dev/null && pwd -P >| /tmp/x"
-note_of "$WRAP X=eval 'SECRET' && pwd -P >| y"
-t "the command is quoted as Claude wrote it, and nothing after it" sh -c 'echo "$1" | grep -qF ": \"ls '"'a b'"'\". It held" && ! echo "$1" | grep -q SECRET' _ "$(told)"
-note_of "/bin/bash -c run SECRET && pwd -P >| y"
-t "of a program that was given such a line the name alone, beside what nobody has read yet" sh -c 'echo "$1" | grep -qF ": \"job\". It held" && echo "$1" | grep -qF "\"ls " && ! echo "$1" | grep -q SECRET' _ "$(told)"
+note_of "/bin/zsh -c source /x/shell-snapshots/snapshot-1.sh && eval 'run SECRET' < /dev/null && pwd -P >| /tmp/x TOKEN=SECRET"
+t "it says when the command started and what its largest process was" sh -c 'echo "$1" | grep -qF "had started at 00:00:01, and its largest process was job7. It held 1024 MB in 2 processes"' _ "$(told)"
+t "and quotes nothing, however the command line reads" sh -c '! echo "$1" | grep -qE "SECRET|TOKEN|eval"' _ "$(told)"
+note_of "job"
+t "one that nobody has read yet is added to" sh -c '[ "$(echo "$1" | grep -c "had started at 00:00:01")" -eq 2 ]' _ "$(told)"
 
 # Nothing that is wrong with the hook or its files may stop a command: Claude Code runs the text the
 # install wires, and an exit status of 2 would block the call.
