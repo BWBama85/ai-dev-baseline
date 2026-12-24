@@ -25,7 +25,8 @@ my $STORED_MAX = 8 * 1024 * 1024;   # bytes; a larger stored output is not clean
 
 # The beginning, what can follow it, and how much of that a whole key has at least.
 my @beginnings = (
-    (map { [$_, 'A-Za-z0-9_-', 20] } 'sk-', 'glpat-'),
+    ['sk-', 'A-Za-z0-9_-', 17],
+    ['glpat-', 'A-Za-z0-9_-', 20],
     (map { [$_, 'A-Za-z0-9-', 20] } 'xoxa-', 'xoxb-', 'xoxp-', 'xoxe-', 'xapp-'),
     (map { [$_, 'A-Za-z0-9', 16] } 'sk_live_', 'sk_test_', 'rk_live_', 'rk_test_', 'whsec_'),
     (map { [$_, 'A-Za-z0-9', 30] } 'ghp_', 'gho_', 'ghu_', 'ghs_', 'ghr_', 'npm_', 'shpat_', 'hf_'),
@@ -43,6 +44,9 @@ my $SURE = qr/(?:token|secret|password|passwd|pwd|salt|authorization|bearer|(?:a
 # What stands between a name and its value: `=`, `:`, `=>` or the comma of `define(`, the column line of
 # a table, the length PHP writes before a stored text, or nothing but space.
 my $BETWEEN = qr/\\*["'`]?\]?[ \t]*(?:=>|:=|=+|[:,|>]|;s:\d+:)[ \t]*|[ \t]+/;
+
+# What a header has before a key.
+my $KIND = qr/(?:(?:Bearer|Basic|Token)[ \t]+)?/i;
 
 # What stands between two quotes, or before the end of the line where the second is missing. Inside a
 # text that is quoted itself the quotes have a backslash before them.
@@ -93,40 +97,8 @@ sub plain {
 # Hides the keys in a text, in place, and returns the names they stood under.
 sub hide {
     my ($text, $file) = @_;
-    my (@names, $clean);
-    my $from = 0;
-    while ($$text =~ /(?<![A-Za-z0-9_.-])(?=[A-Za-z0-9_.-]*?$WORD)([A-Za-z0-9_.-]++)($BETWEEN)(?:(?:Bearer|Basic|Token)[ \t]+)?/gio) {
-        my ($name, $between) = ($1, $2);
-        # A variable as `printenv` shows it has any signs in it, and ends with the line.
-        my $variable = $between eq '=' && $name =~ /^[A-Z][A-Z0-9_]*$/;
-        my $line = $variable && !$file && (!$-[1] || substr($$text, $-[1] - 1, 1) eq "\n");
-        my $after = my $start = pos $$text;
-        my ($value, $cut);
-        if ($$text =~ /\G(\\*)(["'`])/gc) {
-            $start = pos $$text;
-            my $inside = $1 eq '' ? $quoted{$2} : $quoted_twice{$2};
-            $$text =~ /\G$inside/gc;
-            $value = $1;
-            $cut = $$text =~ /\G(?:\r?\n|\z)/;
-        } else {
-            $line ? $$text =~ /\G([^\r\n]*)/gc
-                : $variable ? $$text =~ /\G([^\s"'`<>\\]*(?<![;,&|)]))/gc
-                : $$text =~ /\G([^\s"'`<>&;,|(){}\[\]\\=]*={0,2})/gc;
-            $value = $1;
-        }
-        my $key = $value !~ /^\[key hidden/ && (chance($value)
-            || $cut && $value =~ /^[A-Za-z0-9_+\/=.-]{4,}$/ && ($between =~ /;s:/ || $value =~ /\d/ || pos $$text == length $$text)
-            || !$file && ($between =~ /[=:|\t]/ || $start > $after) && $name =~ $SURE && !plain($value));
-        pos($$text) = $start, next unless $key;
-        $name =~ s/^[.-]+//;
-        # A name can be a key itself.
-        $name = 'no name' if chance($name);
-        $clean .= substr($$text, $from, $start - $from) . "[key hidden: $name]";
-        $from = $start + length $value;
-        pos($$text) = $from;
-        push @names, $name;
-    }
-    $$text = $clean . substr($$text, $from) if @names;
+    my @names;
+    # First, because the first line of such a key can be the value of a name.
     $$text =~ s{(-----BEGIN [A-Z ]*PRIVATE KEY-----)($BLOCK)(-----END)?}{
         my ($begin, $block, $end) = ($1, $2, $3 // '');
         my $length = $block !~ /[A-Za-z0-9+\/]{24}/ ? 0 : $end ? length $block : $block =~ /^$BLOCK_LINES/ ? $+[0] : 0;
@@ -140,6 +112,39 @@ sub hide {
         }
         "$begin$key$block$end";
     }ge;
+    my ($from, $clean) = (0, '');
+    while ($$text =~ /(?<![A-Za-z0-9_.-])(?=[A-Za-z0-9_.-]*?$WORD)([A-Za-z0-9_.-]++)($BETWEEN)$KIND/gio) {
+        my ($name, $between, $at) = ($1, $2, $-[1]);
+        # A variable as `printenv` shows it has any signs in it, and ends with the line.
+        my $variable = $between eq '=' && $name =~ /^[A-Z][A-Z0-9_]*$/;
+        my $line = $variable && !$file && (!$at || substr($$text, $at - 1, 1) eq "\n");
+        my $after = my $start = pos $$text;
+        my ($value, $cut);
+        if ($$text =~ /\G(\\*)(["'`])$KIND/gc) {
+            $start = pos $$text;
+            my $inside = $1 eq '' ? $quoted{$2} : $quoted_twice{$2};
+            $$text =~ /\G$inside/gc;
+            $value = $1;
+            $cut = $$text =~ /\G(?:\r?\n|\z)/;
+        } else {
+            $line ? $$text =~ /\G([^\r\n]*)/gc
+                : $variable ? $$text =~ /\G([^\s"'`<>\\]*(?<![;,&|)]))/gc
+                : $$text =~ /\G([^\s"'`<>&;,|(){}\[\]\\=]*={0,2})/gc;
+            $value = $1;
+        }
+        my $key = $value !~ /\[key hidden|-----BEGIN/ && (chance($value)
+            || $cut && $value =~ /^[A-Za-z0-9_+\/=.-]{4,}$/ && ($between =~ /;s:/ || $value =~ /\d/ || pos $$text == length $$text)
+            || !$file && ($between =~ /[=:|\t]/ || $start > $after) && $name =~ $SURE && !plain($value));
+        pos($$text) = $start, next unless $key;
+        $name =~ s/^[.-]+//;
+        # A name can be a key itself.
+        $name = 'no name' if chance($name);
+        $clean .= substr($$text, $from, $start - $from) . "[key hidden: $name]";
+        $from = $start + length $value;
+        pos($$text) = $from;
+        push @names, $name;
+    }
+    $$text = $clean . substr($$text, $from);
     for (@beginnings) {
         my ($beginning, undef, $least, $form) = @$_;
         next if index($$text, $beginning) < 0;

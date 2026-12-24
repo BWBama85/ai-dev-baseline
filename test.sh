@@ -4855,9 +4855,11 @@ done
 row "a key is hidden in JSON, in JSON inside a text, in a variable and in a header" "cat notes" \
   "{\"apiKey\":\"$K1\"} \"{\\\"token\\\":\\\"$K2\\\"}\"
 ACME_KEY=$K3
-Authorization: Bearer $K1" '{"apiKey":"[key hidden: apiKey]"} "{\"token\":\"[key hidden: token]\"}"
+Authorization: Bearer $K1
+\"Authorization\": \"Bearer $K2\"" '{"apiKey":"[key hidden: apiKey]"} "{\"token\":\"[key hidden: token]\"}"
 ACME_KEY=[key hidden: ACME_KEY]
-Authorization: Bearer [key hidden: Authorization]'
+Authorization: Bearer [key hidden: Authorization]
+"Authorization": "Bearer [key hidden: Authorization]"'
 row "a name that is a key itself is not repeated" "cat notes" "token_$K1: $K2" "token_$K1: [key hidden: no name]"
 BLOCK="-----BEGIN PRIVATE KEY-----
 $(drawn 64 6)
@@ -4887,11 +4889,16 @@ row "  in JSON"                         "cat key.json" "{\"k\": \"-----BEGIN PRI
 row "  and where the end is not shown"  "head -n 2 key" "-----BEGIN PRIVATE KEY-----
 $L1" "-----BEGIN PRIVATE KEY-----
 [key hidden: PRIVATE KEY]"
+row "  and where a variable holds it"   "printenv" "A_PRIVATE_KEY=-----BEGIN PRIVATE KEY-----
+$L1
+-----END PRIVATE KEY-----" "A_PRIVATE_KEY=-----BEGIN PRIVATE KEY-----
+[key hidden: PRIVATE KEY]
+-----END PRIVATE KEY-----"
 CODE='const pem = key.replace("-----BEGIN PRIVATE KEY-----", "").replace("-----END PRIVATE KEY-----", someLongFunctionNameForTheRest);'
 printf '%s\n' "$CODE" "// -----BEGIN PRIVATE KEY----- stands before aVeryLongNameInAProgramThatIsNoKey" > "$T/shown"
 t "  but not a program that names its first line" unchanged bash_call "cat pem.js"
-K=sk-$(drawn 13 5 abcdefghijklmnopqrstuvwxyz)_$(drawn 13 6 abcdefghijklmnopqrstuvwxyz)
-row "a key alone on a line that a diff takes out is hidden, one of small letters too" "git diff" "-$K.
+K=sk-$(drawn 8 5 abcdefghijklmnopqrstuvwxyz)_$(drawn 8 6 abcdefghijklmnopqrstuvwxyz)
+row "a key alone on a line that a diff takes out is hidden, a short one of small letters too" "git diff" "-$K.
 -ACME_TOKEN=$K1" "-[key hidden: sk-...].
 -ACME_TOKEN=[key hidden: ACME_TOKEN]"
 row "  and one at the start of a line in a quoted text" "cat a.json" "{\"log\": \"one\\n$K\\ntwo\"}" '{"log": "one\n[key hidden: sk-...]\ntwo"}'
@@ -4903,6 +4910,8 @@ C_KEYS=$K1,$K2" "ACME_PASSWORD=[key hidden: ACME_PASSWORD]
 B_PASSWORD=[key hidden: B_PASSWORD]
 HOME=/home/acme
 C_KEYS=[key hidden: C_KEYS]"
+row "  but only itself where it stands inside a line" "./deploy" "server: ACME_TOKEN=$K1 status=200 ACME_KEY=$K2 done" \
+  'server: ACME_TOKEN=[key hidden: ACME_TOKEN] status=200 ACME_KEY=[key hidden: ACME_KEY] done'
 row "  and a variable in a file is hidden up to where it ends" "cat run.sh" "A_KEYS=$K1,$K2; x \"B_TOKEN=$K3\"" 'A_KEYS=[key hidden: A_KEYS]; x "B_TOKEN=[key hidden: B_TOKEN]"'
 echo "ACME_PASSWORD=correct-horse" > "$T/shown"
 t "  and a password in words stays there, since a session edits what it saw" unchanged bash_call "cat .env"
