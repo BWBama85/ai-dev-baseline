@@ -106,10 +106,12 @@ sub hide {
     my ($from, $clean) = (0, '');
     while ($$text =~ /(?<![A-Za-z0-9_.-])(?=[A-Za-z0-9_.-]*?$WORD)([A-Za-z0-9_.-]++)($BETWEEN)$KIND/gio) {
         my ($name, $between, $at) = ($1, $2, $-[1]);
-        # A variable as `printenv` shows it has any signs in it, quotes of its own too, and ends with the line.
         my $variable = $between eq '=' && $name =~ /^[A-Z][A-Z0-9_]*$/;
-        my $line = $variable && !$file && (!$at || substr($$text, $at - 1, 1) eq "\n")
-            && $$text !~ /\G(["'`])(?:(?!\1)[^\r\n])*+(?:\1?[ \t]*\r?$)/m;
+        # A line that starts with a name and an equals sign is a variable as `printenv` shows it: all after
+        # that sign is its value, with any signs in it. One quoted text is the value of a setting.
+        my $line = !$file && $between =~ /^=/ && $name =~ /^[A-Za-z_]\w*$/ && (!$at || substr($$text, $at - 1, 1) eq "\n");
+        pos($$text) = $at + length($name) + 1 if $line;
+        $line &&= $$text !~ /\G(["'`])(?:(?!\1)[^\r\n])*+\1[ \t]*\r?$/m;
         my $after = my $start = pos $$text;
         my ($value, $cut);
         if (!$line && $$text =~ /\G(\\{0,31})(["'`])$KIND/gc) {

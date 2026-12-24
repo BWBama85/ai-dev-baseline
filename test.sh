@@ -4876,11 +4876,19 @@ row "a password in words is hidden where the command shows no file, with signs a
 B_PASSWORD=it is (only) \$5 & 7*\"
 D_TOKEN=\"abc\"${K1:0:16}
 E_TOKEN=\"it is this\"
+E_KEY='Bearer \$abc defgh
+F_TOKEN= \"abc\"${K1:0:16}
+g_token=\"abc\"${K1:0:16}
+G_AUTHORIZATION=Bearer \"abc\"${K1:0:16}
 HOME=/home/acme
 C_KEYS=$K1,$K2" "ACME_PASSWORD=[key hidden: ACME_PASSWORD]
 B_PASSWORD=[key hidden: B_PASSWORD]
 D_TOKEN=[key hidden: D_TOKEN]
 E_TOKEN=\"[key hidden: E_TOKEN]\"
+E_KEY=[key hidden: E_KEY]
+F_TOKEN=[key hidden: F_TOKEN]
+g_token=[key hidden: g_token]
+G_AUTHORIZATION=[key hidden: G_AUTHORIZATION]
 HOME=/home/acme
 C_KEYS=[key hidden: C_KEYS]"
 row "  but only itself where it stands inside a line" "./deploy" "server: ACME_TOKEN=$K1 status=200 ACME_KEY=$K2 done" \
