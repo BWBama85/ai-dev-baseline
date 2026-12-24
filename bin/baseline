@@ -2365,7 +2365,8 @@ cmd_doctor() {
 # --- keys -------------------------------------------------------------------------------------
 
 # The files of a project that by their name hold keys, in it and in the folders above it, up to the
-# home folder: each path, then the file it leads to, all ended by a NUL. Nothing in them is read.
+# home folder: each path, then the file it leads to, all ended by a NUL. Nothing in them is read. On
+# stderr, each folder it could not look into.
 key_files() { # key_files <project> <home>
   local d=$1 names
   names=( \( -type f -o -type l \) \( -name .env -o -name '.env.*' -o -name .envrc -o -name .dev.vars -o -name .npmrc
@@ -2375,14 +2376,14 @@ key_files() { # key_files <project> <home>
   { find "$1" -type d \( -name .git -o -name node_modules -o -name vendor -o -name .venv -o -name venv \) -prune -o "${names[@]}"
     while [ "$d" != "$2" ] && [ "$d" != / ]; do d=$(dirname "$d"); find "$d" -maxdepth 1 "${names[@]}"; done
     [ "$d" = "$2" ] || find "$2" -maxdepth 1 "${names[@]}"
-  } 2>/dev/null | /usr/bin/perl -MCwd=realpath -0 -ne 'chomp; my $r = realpath($_); print "$_\0$r\0" if defined $r && -f $r'
+  } | /usr/bin/perl -MCwd=realpath -0 -ne 'chomp; my $r = realpath($_); print "$_\0$r\0" if defined $r && -f $r'
 }
 
 # The rules of one settings file that close or open files to a session, one to a line, each after
 # what it is for: the file tools, the sandboxed commands, or allowRead. The first two read a Read rule
 # differently: to the file tools it is a gitignore pattern, so a bare name counts in every folder of
-# the project, and to the sandbox it is a path in the project's own folder. Both were seen in
-# sessions of Claude Code 2.1.358. A form nobody has seen there is left out, so its file is called open.
+# the project, and so does `name/**`, which in a .gitignore would not. To the sandbox it is a path in
+# the project's own folder. All of it was seen in sessions of Claude Code 2.1.358. A form nobody has seen there is left out, so its file is called open.
 # shellcheck disable=SC2016  # jq's own variables
 KEY_RULES='
 def esc: gsub("(?<c>[*?\\[\\\\ ])"; "\\\(.c)");
@@ -2420,16 +2421,21 @@ keys_lines() {
   local top home main tmp f r i a rule hits rules="" on off retry open=0 n=0 closed=0 how
   local files=() reals=() settings=() tools=() commands=() allows=() opened=()
   top=$(git rev-parse --show-toplevel 2>/dev/null) && top=$(cd "$top" && pwd -P) && home=$(cd "$HOME" && pwd -P) || return 0
-  while IFS= read -r -d '' f && IFS= read -r -d '' r; do files[n]=$f; reals[n]=$r; n=$((n + 1)); done < <(key_files "$top" "$home")
-  [ "$n" -gt 0 ] || { echo "ok       keys: no file here or in the folders above has a name that usually holds keys"; return 0; }
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/baseline-keys.XXXXXX") && git init -q --template= "$tmp/disk" ||
+    { echo "note     keys: which files a session can read is not known: could not create a temporary directory"; return 0; }
+  key_files "$top" "$home" > "$tmp/found" 2> "$tmp/errors"
+  while IFS= read -r -d '' f && IFS= read -r -d '' r; do files[n]=$f; reals[n]=$r; n=$((n + 1)); done < "$tmp/found"
+  sed 's/^/note     keys: not looked into: /' "$tmp/errors"
+  if [ "$n" -eq 0 ]; then
+    [ -s "$tmp/errors" ] || echo "ok       keys: no file here or in the folders above has a name that usually holds keys"
+    rm -rf "$tmp"; return 0
+  fi
   # In a worktree Claude Code takes the local settings of the main checkout.
   main=$(git rev-parse --path-format=absolute --git-common-dir)
   case "$main" in */.git) main=${main%/.git} ;; *) main=$top ;; esac
   for f in "$home/.claude/settings.json" "$top/.claude/settings.json" "$main/.claude/settings.local.json"; do
     ! jq -e 'type == "object"' "$f" > /dev/null 2>&1 || settings[${#settings[@]}]=$f
   done
-  tmp=$(mktemp -d "${TMPDIR:-/tmp}/baseline-keys.XXXXXX") && git init -q --template= "$tmp/disk" ||
-    { echo "note     keys: which files a session can read is not known: could not create a temporary directory"; return 0; }
   # The file tools, one settings file at a time: an exception there counts for its own file only.
   printf '%s\0' "${reals[@]#/}" > "$tmp/paths"
   for f in ${settings[@]+"${settings[@]}"}; do

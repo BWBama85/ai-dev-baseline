@@ -5086,7 +5086,12 @@ is() { # is <file> <closed|open|tools|commands>
   [ "$(grep -F "$1: " "$T/keys.out" | sed 's/.*: \(closed to\|a session\)/\1/;s/.*: closed to/closed to/;s/.*: a session can/a session can/')" = "$want" ]
 }
 chmod 000 "$KP/wp-config.php"
+mkdir "$KP/shut" && chmod 000 "$KP/shut"
 keys_seen mac
+t "doctor names a folder it could not look into" sh -c 'grep "^note     keys: not looked into: " "$1" | grep -qF "/shop [1]/shut"' _ "$T/keys.out"
+rmdir "$KP/shut"
+keys_seen mac
+t "  and no folder where it saw them all" not has "$T/keys.out" "not looked into"
 t "doctor names a file with keys, open"  is "/shop [1]/.env" open
 t "  one in a folder of the project"     is "/shop [1]/config/master.key" open
 t "  one in a folder above it"           is "/code/auth.json" open
@@ -5110,6 +5115,10 @@ t "  and so it is where the sandbox leaves files alone" is "/shop [1]/.env" comm
 rules_are "{\"permissions\": {\"deny\": [\"Read(.env)\"]}, $SANDBOX}}"
 t "a bare name closes the project's own file to both" is "/shop [1]/.env" closed
 t "  and one further down to the file tools only" is "/shop [1]/sub/.env" commands
+mkdir -p "$KP/sub/config"; echo "ACME_TOKEN=$K1" > "$KP/sub/config/master.key"
+rules_are "{\"permissions\": {\"deny\": [\"Read(config/**)\"]}, $SANDBOX}}"
+t "a folder's name with /** does the same" is "/shop [1]/config/master.key" closed
+t "  for one further down as well"      is "/shop [1]/sub/config/master.key" commands
 rules_are "{\"permissions\": {\"deny\": [\"Read(.*)\", \"Read(!.env)\"]}, $SANDBOX}}"
 t "an exception opens a file to the file tools again" is "/shop [1]/.env" tools
 rules_are "{\"permissions\": {\"deny\": [\"Read(//**/.env)\", \"Read(~/code/*.json)\", \"Read(/config/**)\"]}, $SANDBOX}}"
