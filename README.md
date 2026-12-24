@@ -4,7 +4,7 @@ One development workflow for every project on your machine: **Claude builds, Cod
 whether it passes, and what the review teaches is kept.** You start the work. It runs to
 the end without asking you anything.
 
-It is deliberately small: one page of rules, seven skills, one script, three reviewer adapters and
+It is deliberately small: one page of rules, seven skills, two scripts, three reviewer adapters and
 one hook. A second hook, which records how long Claude worked, is installed only where you ask for
 it.
 
@@ -98,6 +98,14 @@ recorded like a round, marked as research, and counts against the same daily cap
 kept in `baseline-research` in the project's git directory, until a later call finds them more than
 14 days old and removes them.
 
+**What sessions take on a Mac.** `baseline load` prints, for each project with an open Claude
+session, how much memory its sessions hold, in how many processes, and which of their commands
+holds the most, with how long ago it started. After that come the rest of the machine and the share
+of memory the kernel counts as left. macOS itself counts all of it against the app the sessions run
+in, so there the projects cannot be told apart. Memory is the physical footprint, as in Activity
+Monitor: the resident size that `ps` shows leaves out compressed and graphics memory. A process
+that no open session started counts to the rest of the machine, and a reading that fails is named.
+
 ## What gets installed
 
 | Piece | Where | What it is |
@@ -111,7 +119,7 @@ kept in `baseline-research` in the project's git directory, until a later call f
 | `/adopt` | `~/.claude/skills/adopt` | Sets a project up |
 | `/release` | `~/.claude/skills/release` | Cuts a release of a project that has them |
 | `/next` | `~/.claude/skills/next` | Says what to do next: the issue to build, a release, or nothing |
-| `baseline` | `~/.claude/baseline/bin/baseline` | `ready`, `review`, `research`, `approved`, `pr`, `usage`, `answer`, `next`, `update`, `doctor`, `version` |
+| `baseline` | `~/.claude/baseline/bin/baseline` | `ready`, `review`, `research`, `approved`, `pr`, `usage`, `load`, `answer`, `next`, `update`, `doctor`, `version` |
 | Settings | `~/.claude/settings.json` | One update hook, the entries that let `baseline` run with no prompt, and the hooks that record Claude's time where you turned that on |
 
 The files are symlinks into one clone of this repository. Nothing is installed for Codex or
@@ -129,7 +137,7 @@ The installer removes only the links it makes, each known by its name and exact 
 baseline v3 made. Any other link is yours, wherever it points, and is left alone.
 
 **No prompts.** The reviewers' CLIs cannot start inside Claude Code's Bash sandbox. The installer
-therefore adds `baseline ready|review|research|approved|pr|answer|next|usage|doctor` to
+therefore adds `baseline ready|review|research|approved|pr|answer|next|usage|load|doctor` to
 `sandbox.excludedCommands` and to `permissions.allow`, so those commands run outside the sandbox
 without asking, in default and in auto mode. Nothing else is opened up.
 
