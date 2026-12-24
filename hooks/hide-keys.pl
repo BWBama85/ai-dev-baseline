@@ -4,7 +4,7 @@
 # gets a note that a key was shown, and under which name.
 #
 # A key is known by one of two things, and any other stays visible:
-#   - its beginning, one of those in @beginnings;
+#   - its beginning, one of those in @beginnings, or the first line of a private key;
 #   - the name before it, which has key, token, secret or the like in it, and a value that looks like
 #     chance and not like words, or that is cut off before its end.
 # Where the command shows no file, a value with such a name need not look like chance. Of a file less
@@ -63,6 +63,14 @@ sub inside {
     return $inside{"$before$quote"} //= qr/((?:[^\\\n$quote]++|(?!(?:\\{$quoted})*+$same$quote)\\++$quote?)*+(?:\\{$quoted})*)/;
 }
 
+# A private key: what can stand between its first line and its last, with what a listing, a diff or a
+# quoted text puts beside each line; the whole lines of one whose end is not shown; and what is hidden of
+# it: each long run, and what a line ends with, but not its number.
+my $BLOCK = qr/(?:[A-Za-z0-9+\/=\s\\"'`,>|:.~\@#*_]|-(?!----)|-(?=-----END))*+/;
+my $BESIDE = qr/\\[nr]|[\s"'`,>|#*+-]|\d+[:\t-]/;
+my $BLOCK_LINES = qr/(?:$BESIDE*[A-Z][A-Za-z-]+: [A-Za-z0-9,-]+)*(?:$BESIDE*[A-Za-z0-9+\/]{24,}={0,2})+(?:$BESIDE*[A-Za-z0-9+\/=]+\z)?/;
+my $BLOCK_KEY = qr/(?:(?<=\\[nr]|\n[+])|(?<![A-Za-z0-9+\/,\\])(?!(?<=\n)[+]))(?!\d+[:\t-]|[+\/]+[^A-Za-z0-9+\/])(?:[A-Za-z0-9+\/]{24,}={0,2}|[A-Za-z0-9+\/]+={0,2}(?=["'`,.+| \t]*(?:\r|\n|\\[nr]|\z)))/;
+
 # How often a character is of another kind than the one before it, from 0 to 1. Among capitals, small
 # letters, digits and signs drawn by chance that is more than half, among words joined to a name a third.
 sub changes {
@@ -103,6 +111,14 @@ sub plain {
 sub hide {
     my ($text, $file) = @_;
     my @names;
+    # First, because the first line of such a key can be the value of a name.
+    $$text =~ s{(-----BEGIN [A-Z ]*PRIVATE KEY-----)($BLOCK)(-----END)?}{
+        my ($begin, $block, $end) = ($1, $2, $3 // '');
+        my $length = $block !~ /[A-Za-z0-9+\/]{24}/ ? 0 : $end ? length $block : $block =~ /^$BLOCK_LINES/ ? $+[0] : 0;
+        my $key = substr $block, 0, $length, '';
+        push @names, 'PRIVATE KEY' if $key =~ s/$BLOCK_KEY/[key hidden: PRIVATE KEY]/g;
+        "$begin$key$block$end";
+    }ge;
     my ($from, $clean) = (0, '');
     while ($$text =~ /(?<![A-Za-z0-9_.-])(?=[A-Za-z0-9_.-]*?$WORD)([A-Za-z0-9_.-]++)($BETWEEN)$KIND/gio) {
         my ($name, $between, $at) = ($1, $2, $-[1]);
@@ -123,7 +139,7 @@ sub hide {
                 : $$text =~ /\G([^\s"'`<>&;,|(){}\[\]\\=]*={0,2})/gc;
             $value = $1;
         }
-        my $key = $value !~ /^(?:\[key hidden|\z)/ && (chance($value) || $value =~ $WHOLE
+        my $key = $value !~ /^(?:\[key hidden|-----BEGIN|\z)/ && (chance($value) || $value =~ $WHOLE
             || $cut && $between =~ /;s:(\d+):/ && $1 > length $value
             || $cut && $value =~ /^[A-Za-z0-9_+\/=.-]{4,}$/ && ($value =~ /\d/ || pos $$text == length $$text)
             || !$file && ($between =~ /[=:|\t]/ || $start > $after) && $name =~ $SURE && !plain($value));

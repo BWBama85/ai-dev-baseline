@@ -4865,6 +4865,60 @@ Authorization: Bearer $K1
 ACME_KEY=[key hidden: ACME_KEY]
 Authorization: Bearer [key hidden: Authorization]
 "Authorization": "Bearer [key hidden: Authorization]"'
+L1=$(drawn 64 6); L2=$(drawn 64 7); L3=AbCde123==
+B="-----BEGIN PRIVATE KEY-----"; E="-----END PRIVATE KEY-----"; M="[key hidden: PRIVATE KEY]"
+row "each line of a private key is hidden, and nothing beside it" "cat key" "$B
+$L1
+$L2
+$L3
+$E
+last" "$B
+$M
+$M
+$M
+$E
+last"
+row "  so are they with their numbers" "cat -n key" "     1	$B
+     2	$L1
+     3	$L3
+     4	$E" "     1	$B
+     2	$M
+     3	$M
+     4	$E"
+for d in - + ./my_dir/key.pem:; do
+  row "  after $d on each line"         "git diff" "$d$B
+$d$L1
+$d$L3
+$d$E
+ last" "$d$B
+$d$M
+$d$M
+$d$E
+ last"
+done
+row "  in JSON"                         "cat key.json" "{\"k\": \"$B\\n$L1\\n$L3\\n$E\\n\", \"b\": 1}" "{\"k\": \"$B\\n$M\\n$M\\n$E\\n\", \"b\": 1}"
+row "  on one line"                     "cat .env" "A_PRIVATE_KEY=\"$B $L1 $L2 $L3 $E\"" "A_PRIVATE_KEY=\"$B $M $M $M $E\""
+row "  where a variable holds it"       "printenv" "A_PRIVATE_KEY=$B
+$L1
+$E" "A_PRIVATE_KEY=$B
+$M
+$E"
+row "  and where its end is not shown"  "head -c 110 key" "$B
+$L1
+${L2:0:12}" "$B
+$M
+$M"
+row "    with a password on it"          "head -n 5 key" "$B
+Proc-Type: 4,ENCRYPTED
+DEK-Info: AES-256-CBC,0123456789ABCDEF
+
+$L1" "$B
+Proc-Type: 4,ENCRYPTED
+DEK-Info: AES-256-CBC,0123456789ABCDEF
+
+$M"
+printf '%s\n' "const pem = key.replace(\"$B\", \"\").replace(\"$E\", someLongFunctionNameForTheRest);" "// $B stands before aVeryLongNameInAProgramThatIsNoKey" > "$T/shown"
+t "  but not a program that names its first line" unchanged bash_call "cat pem.js"
 K=sk-$(drawn 8 5 abcdefghijklmnopqrstuvwxyz)_$(drawn 8 6 abcdefghijklmnopqrstuvwxyz)
 row "a key alone on a line that a diff takes out is hidden, a short one of small letters too" "git diff" "-$K.
 -ACME_TOKEN=$K1" "-[key hidden: sk-...].
