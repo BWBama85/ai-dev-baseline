@@ -29,6 +29,10 @@ use POSIX ();
 use Time::Local ();
 use Time::HiRes qw(time sleep);
 
+# Which file this is, read before the code below is: one that replaces it later is another release.
+my ($file, $release);
+BEGIN { $file = sub { join ' ', (stat __FILE__)[1, 7, 9] }; $release = $file->() }
+
 # How long a program may take to answer, in seconds, and what else ends the wait for one.
 our $patience = 60;
 our $enough;
@@ -592,8 +596,6 @@ sub guard {
     # $looked is the level at which nothing was found to stop. It looks again only once clearly less
     # is left, or the level has been well over the floor in between.
     my ($looked, $again, $asked, $weighed, $weighed_at, $active) = (undef, 0, time, 0, 100, time);
-    my $file = sub { join ' ', (stat __FILE__)[1, 7, 9] };
-    my $release = $file->();
     my $due = sub {
         my $now = $level->() // return 0;
         return $now <= $floor && time >= $again && (!defined $looked || $now <= $looked - 3);
@@ -628,11 +630,13 @@ sub guard {
                 ($weighed, $weighed_at) = (time, $now);
             }
         }
-        # A new release: this process becomes its guard, which takes the lock that the exec lets go. A
-        # hook's own may have given up on that lock during a stop.
+        # A new release: this process starts its guard, since a hook's own may have given up on the lock
+        # during a stop. One that takes the lock now, which the exec lets go, serves as well.
         if ($file->() ne $release) {
             close $pipe;
             waitpid($helper, 0);
+            sleep 0.1;
+            waitpid($_, POSIX::WNOHANG) for @abandoned;
             exec $^X, $0, @ARGV or return 1;
         }
         if (time - $asked >= $often) {

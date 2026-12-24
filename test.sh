@@ -2103,6 +2103,7 @@ cp "$SRC/bin/memory" "$AUTO/bin/code.pl"
 cat > "$AUTO/bin/memory" <<EOF
 #!/usr/bin/perl
 require "$AUTO/bin/code.pl";
+rename "$AUTO/bin/code.next", "$AUTO/bin/code.pl";   # replaced just after it was read, where there is one
 require "$G/stand-ins.pl";
 (\$main::often, \$main::stay) = -e "$G/short" ? (4, 6) : (1, 1800);
 exit main(@ARGV);
@@ -2150,6 +2151,12 @@ cp "$AUTO/bin/code.pl" "$AUTO/bin/code.new"
 mv "$AUTO/bin/code.new" "$AUTO/bin/code.pl"
 t "so does one that waits for a slow program" within 5 test -e "$G/new-release"
 rm "$G/slow-list"
+within 10 guards 1
+t "  and leaves no zombie of that"      sh -c '! "$1" -axo ppid=,stat= | grep -q "^ *$2 Z"' _ "$PS" "$(guard_pid)"
+kill -9 "$(guard_pid)"
+sed "s|new-release|newest|" "$AUTO/bin/code.pl" > "$AUTO/bin/code.next"
+command_runs
+t "a guard whose file was replaced as it started is not taken for the new release" within 10 test -e "$G/newest"
 within 10 guards 1
 command_runs
 "$AUTO/bin/memory" end "$AUTO/.git/baseline-memory"
