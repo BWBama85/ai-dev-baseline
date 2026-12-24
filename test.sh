@@ -4936,8 +4936,9 @@ t "Read's result has a mark in its text and is the same besides" kept_shape '.ho
   '{"hookEventName":"PostToolUse","updatedToolOutput":{"file":{"content":"one\nACME_KEY=[key hidden: ACME_KEY]\n","filePath":"/x","numLines":1,"startLine":1,"totalLines":1},"type":"text"}}' < "$T/call"
 jq -nc --arg k "$K1" '{hook_event_name: "PostToolUse", tool_name: "Grep", tool_input: {}, tool_response: {mode: "content", numFiles: 0, filenames: [], content: "a.ini:2:api_key = \"\($k)\"", numLines: 1}}' > "$T/call"
 t "so has Grep's"                       kept_shape '.hookSpecificOutput.updatedToolOutput' '{"content":"a.ini:2:api_key = \"[key hidden: api_key]\"","filenames":[],"mode":"content","numFiles":0,"numLines":1}' < "$T/call"
-jq -nc --arg k "$K1" '{hook_event_name: "PostToolUse", tool_name: "Read", tool_input: {}, tool_response: {type: "notebook", file: {filePath: "/n", cells: [{source: "token = \"\($k)\"\n", outputs: [{text: "é \"\\ token: \($k)\n"}]}]}}}' > "$T/call"
+jq -nc --arg k "$K1" '{hook_event_name: "PostToolUse", tool_name: "Read", tool_input: {}, tool_response: {type: "notebook", file: {filePath: "/é", cells: [{source: "token = \"\($k)\"\n", outputs: [{text: "é \"\\ token: \($k)\n"}]}]}}}' > "$T/call"
 t "so have the cells of a notebook and what they printed" kept_shape '.hookSpecificOutput.updatedToolOutput.file.cells' '[{"outputs":[{"text":"é \"\\ token: [key hidden: token]\n"}],"source":"token = \"[key hidden: token]\"\n"}]' < "$T/call"
+PERL_UNICODE=SDA t "  also where perl is told to read characters" kept_shape '.hookSpecificOutput.updatedToolOutput.file.cells' '[{"outputs":[{"text":"é \"\\ token: [key hidden: token]\n"}],"source":"token = \"[key hidden: token]\"\n"}]' < "$T/call"
 jq -nc --arg k "ACME_KEY=$K1" '{hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: {command: "x"}, tool_response: {stdout: $k, stderr: "", isImage: true}}' > "$T/call"
 t "a picture is left as it is"          unchanged cat "$T/call"
 

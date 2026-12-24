@@ -58,7 +58,9 @@ my %inside;
 sub inside {
     my ($before, $quote) = (length $_[0], $_[1]);
     my $quoted = 2 * ($before + 1);
-    return $inside{"$before$quote"} //= qr/((?:[^\\\n$quote]++|(?!(?:\\{$quoted})*+\\{$before}$quote)\\++$quote?)*+(?:\\{$quoted})*)/;
+    # Written out, because perl 5.34 takes \\{0} wrongly in a text that is not bytes.
+    my $same = '\\\\' x $before;
+    return $inside{"$before$quote"} //= qr/((?:[^\\\n$quote]++|(?!(?:\\{$quoted})*+$same$quote)\\++$quote?)*+(?:\\{$quoted})*)/;
 }
 
 # How often a character is of another kind than the one before it, from 0 to 1. Among capitals, small
@@ -159,11 +161,11 @@ sub clean_stored {
     return if $path eq '' || -l $path || !-f $path;
     my $not = 'a stored output was not cleaned';
     return failed("$not: it is too large") if -s $path > $STORED_MAX;
-    open(my $in, '<', $path) or return failed("$not: it could not be read");
+    open(my $in, '<:raw', $path) or return failed("$not: it could not be read");
     my $text = do { local $/; <$in> };
     hide(\$text, $file) or return;
     my $new = "$path.$$";
-    if (open(my $out, '>', $new)) {
+    if (open(my $out, '>:raw', $new)) {
         return if print($out $text) && close($out) && rename($new, $path);
         unlink $new;
     }
@@ -199,6 +201,8 @@ sub main {
     my $mark = join '', map { sprintf '%08x', rand 2**32 } 1 .. 4;
     $jq = open(my $parts, '-|', 'jq', '-j', '--arg', 'mark', $mark, $TAKE_APART)
         or return failed("$not: jq could not be started");
+    # Bytes, whatever PERL_UNICODE says: jq gives each length in bytes.
+    binmode $_ for $parts, *STDOUT;
     my @parts;
     while (defined(my $length = <$parts>)) {
         push @parts, '';
