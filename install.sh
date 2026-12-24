@@ -37,9 +37,8 @@ if [ "$(git config --global --type=bool --get baseline.timeRecording 2>/dev/null
     "PreToolUse": {"async": true}, "PostToolUse": {"async": true}, "PostToolUseFailure": {"async": true},
     "PermissionRequest": {"async": true}, "Elicitation": {"async": true}, "ElicitationResult": {"async": true}}'
 fi
-# The hook that tells a session what the memory guard stopped, before a shell command. The guard is for
-# macOS. A hook that exits 2 blocks the command, which is what bash does with a broken script, so what
-# this one exits with never counts.
+# The hook that tells a session what the memory guard stopped, on macOS. A hook that exits 2 blocks the
+# command, which is what bash does with a broken script, so what this one exits with never counts.
 MEMORY_CMD='"$HOME/.claude/baseline/hooks/memory.sh" 2> /dev/null || true'
 MEMORY=0
 [ "$(uname -s)" != Darwin ] || MEMORY=1

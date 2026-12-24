@@ -8,8 +8,7 @@
 # that ran it, .told in place of .ran, and this answers that agent's next command with it, once. That
 # command is not run, and the one after it is.
 #
-# With nothing to hand over it prints nothing, and it exits 0 on every path: a command must never
-# fail over this. install.sh wires it so that a broken copy of this file cannot stop one either.
+# It exits 0 on every path, and install.sh wires it so that a broken copy cannot stop a command either.
 
 main() {
   local root dir pid=${CLAUDE_PID:-} said session agent number mine

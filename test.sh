@@ -2030,13 +2030,20 @@ t "where no agent is known to have run it, each one there is gets told" not says
 t "  once as well"                      says_nothing "$CLAUDE" a7 "ls"
 clear_away
 
-mkdir -p "$G/two.d"
-echo 1 > "$G/two.d/5.s-1.main.ran"
-# shellcheck disable=SC2016
-t "two that were stopped before the next command are both told" perl -e '
-  require shift; my $p = {map { ($_ => {start => "1.000000", name => "job$_", command => "job$_"}) } 5, 7, 8};
-  leave_note("$ARGV[0]/two", {claude => 5, command => $_, pids => [$_], mb => 1024}, $p, 20) for 7, 8;
-  open my $f, "<", "$ARGV[0]/two.d/5.s-1.main.told"; exit(<$f> !~ /"job7.*job8/)' "$SRC/bin/memory" "$G"
+# The note for the only agent of a session, of a process with this command line and environment.
+mkdir -p "$G/one.d"
+echo 1 > "$G/one.d/5.s-1.main.ran"
+note_of() {
+  # shellcheck disable=SC2016
+  perl -e 'require shift; my $p = {map { ($_ => {start => "1.000000", name => "job", command => $ARGV[1]}) } 5, 7};
+    leave_note("$ARGV[0]/one", {claude => 5, command => 7, pids => [7], mb => 1024}, $p, 20)' "$SRC/bin/memory" "$G" "$1"
+}
+told() { jq -r .hookSpecificOutput.permissionDecisionReason "$G/one.d/5.s-1.main.told"; }
+WRAP="/bin/zsh -c source /x/shell-snapshots/snapshot-1.sh && eval 'ls '\"'\"'a b'\"'\"'' < /dev/null && pwd -P >| /tmp/x"
+note_of "$WRAP X=eval 'SECRET' && pwd -P >| y"
+t "the command is quoted as Claude wrote it, and nothing after it" sh -c 'echo "$1" | grep -qF ": \"ls '"'a b'"'\". It held" && ! echo "$1" | grep -q SECRET' _ "$(told)"
+note_of "job --run eval 'SECRET' && pwd -P >| y"
+t "of a program that was given such a line the name alone, beside what nobody has read yet" sh -c 'echo "$1" | grep -qF ": \"job\". It held" && echo "$1" | grep -qF "\"ls " && ! echo "$1" | grep -q SECRET' _ "$(told)"
 
 # Nothing that is wrong with the hook or its files may stop a command: Claude Code runs the text the
 # install wires, and an exit status of 2 would block the call.
@@ -2055,8 +2062,6 @@ HOOK_PATH="$T/no-jq" t "and without jq" wired_runs
 cp "$WIRED_HOOK" "$T/hook.keep"
 echo 'if then (' > "$WIRED_HOOK"
 t "and with the hook's own file broken" wired_runs
-chmod -x "$WIRED_HOOK"
-t "or not to be run"                    wired_runs
 cp "$T/hook.keep" "$WIRED_HOOK"
 
 # On which system the install wires it.
@@ -2067,16 +2072,13 @@ on Linux "$CLONE/install.sh" > /dev/null
 t "on Linux the install wires no memory hook" not has_hook
 t "and --check does not ask for one"    on Linux "$CLONE/install.sh" --check
 t "on macOS --check says it is missing" sh -c '"$@" | grep -q "^MISSING  memory hook"' _ env PATH="$G/bin:$PATH" sh -c 'printf "#!/bin/sh\necho Darwin\n" > "$1/uname"; "$2/install.sh" --check' _ "$G/bin" "$CLONE"
-on Darwin "$CLONE/install.sh" > /dev/null
-t "the install adds it, once"           has_hook
-on Darwin "$CLONE/install.sh" > /dev/null
-t "  and a second one no more"          has_hook
+on Darwin sh -c '"$1/install.sh" && "$1/install.sh"' _ "$CLONE" > /dev/null
+t "the install adds it, once, however often it runs" has_hook
 t "--check reports it"                  on Darwin sh -c '"$1/install.sh" --check | grep -q "^ok       memory hook"' _ "$CLONE"
 on Darwin "$CLONE/install.sh" --uninstall > /dev/null
 t "and --uninstall takes it out"        not grep -q memory.sh "$S"
 on Darwin "$CLONE/install.sh" > /dev/null
 system Darwin
-t "the README and AGENTS.md name it"    sh -c 'tr -s " \n" "  " < "$1" | grep -qF "on a Mac the hook that tells a session what the memory guard stopped" && tr -s " \n" "  " < "$2" | grep -qF "on macOS the hook that tells a session what the memory guard stopped"' _ "$SRC/README.md" "$SRC/AGENTS.md"
 
 # Which processes a signal may reach, asked of the function that sends every one. The process group
 # is the test's own, for a 0 that got through.

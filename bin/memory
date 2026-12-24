@@ -170,11 +170,13 @@ sub owners {
     return \%owner;
 }
 
-# The command as Claude wrote it, out of the shell line Claude Code wraps it in, or that line.
+# The command as Claude wrote it, out of the shell line Claude Code wraps it in, or that line. It is one
+# word in single quotes, in which each quote of its own is written '"'"': what follows it, the
+# environment included, is never taken for a part of it.
 sub written {
     my ($command) = @_;
-    if ($command =~ /\beval '(.*)' (?:< \/dev\/null )?&& pwd -P/s) { ($command = $1) =~ s/'"'"'/'/g; }
-    return $command;
+    return $command unless $command =~ /\beval '([^']*(?:'"'"'[^']*)*)' (?:< \/dev\/null )?&& pwd -P/;
+    return $1 =~ s/'"'"'/'/gr;
 }
 
 # The start of it, on one line.
@@ -414,17 +416,16 @@ sub numbered {
 # wrote it, and nothing else: of a program that took the shell's place it gives the name alone, since
 # its arguments and its environment can hold secrets that Claude has not seen. One that nobody has
 # read yet is added to.
-my %unread_note;
 sub leave_note {
     my ($state, $one, $p, $level) = @_;
     my $pid = $p->{$one->{command}} ? $one->{command} : $one->{pids}[0];
     my $line = line($p, $pid);
-    my $written = written($line);
-    my $number = numbered($written);
+    my $wrapped = wrapped($p, $pid);
+    my $number = $wrapped ? numbered(written($line)) : -1;
     my $told = sprintf 'The memory guard of this Mac stopped a shell command of this session, at %s: "%s". '
         . 'It held %d MB in %d processes, more than any other command of the open sessions, and the Mac had %d%% of its memory left. '
         . 'The command that gets this answer was not run. The next one runs as usual.',
-        POSIX::strftime('%H:%M', localtime), $written eq $line ? $p->{$pid}{name} : asked($line),
+        POSIX::strftime('%H:%M', localtime), $wrapped ? asked($line) : $p->{$pid}{name},
         $one->{mb}, scalar @{$one->{pids}}, $level;
     # The hook's file for each agent. One last written before this `claude` started is of an earlier one.
     opendir(my $d, "$state.d") or return;
@@ -433,11 +434,11 @@ sub leave_note {
     my @ran = grep { my $f; open($f, '<', $_) && grep { $_ == $number } <$f> } @agents;
     for (@ran ? @ran : @agents) {
         my $note = s/ran$/told/r;
-        $unread_note{$note} = -e $note && $unread_note{$note} ? "$unread_note{$note}\n$told" : $told;
-        my $json = JSON::PP->new->canonical->encode({hookSpecificOutput => {hookEventName => 'PreToolUse',
-            permissionDecision => 'deny', permissionDecisionReason => $unread_note{$note}}});
-        my $f;
-        open($f, '>', "$note.new") && print($f $json) && close($f) && rename("$note.new", $note);
+        my ($f, $json, $before) = (undef, JSON::PP->new->canonical);
+        $before = eval { $json->decode(<$f>)->{hookSpecificOutput}{permissionDecisionReason} } if open($f, '<', $note);
+        my $all = $json->encode({hookSpecificOutput => {hookEventName => 'PreToolUse', permissionDecision => 'deny',
+            permissionDecisionReason => defined $before ? "$before\n$told" : $told}});
+        open($f, '>', "$note.new") && print($f $all) && close($f) && rename("$note.new", $note);
     }
 }
 
