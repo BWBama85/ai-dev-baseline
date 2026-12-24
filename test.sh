@@ -4900,7 +4900,9 @@ $d$E
  last"
 done
 row "  in JSON"                         "cat key.json" "{\"k\": \"$B\\n$L1\\n$L3\\n$E\\n\", \"b\": 1}" "{\"k\": \"$B\\n$M\\n$M\\n$E\\n\", \"b\": 1}"
-row "  in JSON with its slashes quoted" "cat key.json" "\"$B\\n${L1:0:8}\\/${L2:0:55}\\n${L1:0:30}\\/${L2:0:33}\\n$L3\\n$E\\n\"" "\"$B\\n$M\\n$M\\n$M\\n$E\\n\""
+for q in '\/' '\\/' '\u002B' '\\u002f'; do
+  row "  in JSON that writes a sign as $q" "cat key.json" "\"$B\\n${L1:0:8}$q${L2:0:55}\\n${L1:0:30}$q${L2:0:33}\\n${L1:0:9}$q${L2:0:6}\\nand more" "\"$B\\n$M\\n$M\\n$M\\nand more"
+done
 row "  on one line"                     "cat .env" "A_PRIVATE_KEY=\"$B $L1 $L2 $L3 $E\"" "A_PRIVATE_KEY=\"$B $M $M $M $E\""
 row "  where a variable holds it"       "printenv" "A_PRIVATE_KEY=$B
 $L1
@@ -4922,11 +4924,11 @@ for l in "$L2" "${L2:0:20}"; do
   row "    and something else follows (${#l})" "head -n 3 k.pem; ls" "$B
 $L1
 $l
-done
+(done)
 Total: 3 documents" "$B
 $M
 $M
-done
+(done)
 Total: 3 documents"
 done
 row "    in its first line"             "head -c 70 key" "$B
@@ -4945,6 +4947,10 @@ printf '%s\n' "$B" "Proc-Type: 4,ENCRYPTED" "DEK-Info: AES-256-CBC,$K2" > "$T/sh
 t "    but not what stands before the lines" unchanged bash_call "head -n 3 key"
 printf '%s\n' "const pem = key.replace(\"$B\", \"\").replace(\"$E\", someLongFunctionNameForTheRest);" "pem_header = \"$B\"" "validateCertificateAndPrivateKey(pem)" "// $B stands before aVeryLongNameInAProgramThatIsNoKey" > "$T/shown"
 t "  but not a program that names its first line" unchanged bash_call "cat pem.js"
+for l in "  validateCertificateAndPrivateKey" "  MISSING"; do
+  printf '%s\n' "pem_header = \"$B\"" "$l" > "$T/shown"
+  t "    before${l/  / }"               unchanged bash_call "tail -n 2 pem.py"
+done
 K=sk-$(drawn 8 5 abcdefghijklmnopqrstuvwxyz)_$(drawn 8 6 abcdefghijklmnopqrstuvwxyz)
 row "a key alone on a line that a diff takes out is hidden, a short one of small letters too" "git diff" "-$K.
 -ACME_TOKEN=$K1" "-[key hidden: sk-...].

@@ -110,20 +110,24 @@ sub hide_private_keys {
         my $starts = $-[0] && substr($$text, $-[0] - 1, 1) eq '+' ? qr/(?<=\n[+])/ : qr/(?:(?<=\\[nr])|(?<![A-Za-z0-9+\/\\]))/;
         my $here = pos $$text;
         my $mark = sub { $clean .= substr($$text, $from, $_[0] - $from) . '[key hidden: PRIVATE KEY]'; $from = $_[1] };
-        my ($any, $key) = (qr/(?:(?!-----[BE]).){0,300}?/s, qr/(?:[A-Za-z0-9+]|\\?\/)/);
-        $mark->($-[1], $+[1]) while $$text =~ /\G$any$starts($key{60,}={0,2})/gc;
-        # Then the last line, on the next one, or a first line that is cut off. A number is that of a line.
+        my $any = qr/(?:(?!-----[BE]).){0,300}?/s;
+        # JSON can write a slash, a plus and an equals sign in other ways too, and quote those again.
+        my $key = qr/(?:[A-Za-z0-9+]|\\*\/|\\+u002[BbFf])/;
+        my $fill = qr/(?:=|\\+u003[Dd]){0,2}/;
+        $mark->($-[1], $+[1]) while $$text =~ /\G$any$starts($key{60,}$fill)/gc;
+        # Then the shorter one on the next line, or a first line that is cut off. A number is that of a line.
         my ($beside, $line_end) = (qr/["'`,.+|; \t]*/, qr/[\r\n]|\\+[nr]/);
-        my $last = qr/$starts(?<!,)(?!\d+[:\t-]|[+\/]+(?![A-Za-z0-9+\/]))($key+={0,2})/;
-        if ($from < $here) {
-            my @cut = $$text =~ /\G$any$last\s*\z/gc ? ($-[1], $+[1], $1) : next;
-            $mark->(@cut) if chance($cut[2]) || $cut[2] =~ /^(?:M[A-Z]|b3B)/;
-            next;
+        my $next = qr/\G$beside(?:$line_end$beside)*(?:(?!-----[BE]|$line_end).){0,300}?$starts(?!\d+[:\t-]|[+\/]+(?![A-Za-z0-9+\/]))($key+$fill)/;
+        if ($from >= $here && $$text =~ /$next(?=$beside(?:$line_end$any)?-----END)/gc) {
+            $mark->($-[1], $+[1]);
+        } elsif ($$text =~ /$next(?=$beside(?:$line_end|\z))/gc) {
+            # Without the end it can be a word of something else.
+            my ($line, @at) = ($1, $-[1], $+[1]);
+            my $long = () = $line =~ /$key/g;
+            my $at_end = $$text =~ /\G(?:["'`,.+|;\s]|\\+[nr])*\z/;
+            $mark->(@at) if $from < $here ? $at_end && $long >= 16 && (chance($line) || $line =~ /^(?:M[A-Z]|b3B)/)
+                : $long >= ($at_end ? 8 : 16) || $line =~ /(?:=|3[Dd])$/;
         }
-        $last = qr/\G$beside(?:$line_end$beside)*(?:(?!-----[BE]|$line_end).){0,300}?$last/;
-        # Where no end follows it can be a word of something else, unless it is long or filled up with =.
-        $mark->($-[1], $+[1]) if $$text =~ /$last(?=$beside(?:$line_end$any)?-----END)/gc
-            || $$text =~ /$last(?:(?<==)|(?<=[A-Za-z0-9+\/]{16})|(?<=[A-Za-z0-9+\/]{8})(?=\s*\z))(?=$beside(?:$line_end|\z))/gc;
     }
     $$text = $clean . substr($$text, $from);
     return $from;
