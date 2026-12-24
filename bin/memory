@@ -170,18 +170,18 @@ sub owners {
     return \%owner;
 }
 
-# The command as Claude wrote it, out of the shell line Claude Code wraps it in, or that line. It is one
-# word in single quotes, in which each quote of its own is written '"'"': what follows it, the
-# environment included, is never taken for a part of it.
+# The command as Claude wrote it, out of the shell line Claude Code wraps it in, or undef where this is
+# none. It is one word in single quotes, its own written '"'"', and what follows is no part of it.
 sub written {
-    my ($command) = @_;
-    return $command unless $command =~ /\beval '([^']*(?:'"'"'[^']*)*)' (?:< \/dev\/null )?&& pwd -P/;
+    my ($line) = @_;
+    return undef unless $line =~ m{^\S*sh\ (?:-\w+\ )*-c\ .*?/shell-snapshots/snapshot-.*?
+        \ eval\ '([^']*(?:'"'"'[^']*)*)'\ (?:<\ /dev/null\ )?&&\ pwd\ -P\ >\|\ }sx;
     return $1 =~ s/'"'"'/'/gr;
 }
 
 # The start of it, on one line.
 sub asked {
-    my ($command) = written(@_);
+    my $command = written(@_) // $_[0];
     $command =~ s/\s+/ /g;
     utf8::decode($command);
     $command = substr($command, 0, 67) . '...' if length $command > 70;
@@ -420,12 +420,12 @@ sub leave_note {
     my ($state, $one, $p, $level) = @_;
     my $pid = $p->{$one->{command}} ? $one->{command} : $one->{pids}[0];
     my $line = line($p, $pid);
-    my $wrapped = wrapped($p, $pid);
-    my $number = $wrapped ? numbered(written($line)) : -1;
+    my $written = written($line);
+    my $number = defined $written ? numbered($written) : -1;
     my $told = sprintf 'The memory guard of this Mac stopped a shell command of this session, at %s: "%s". '
         . 'It held %d MB in %d processes, more than any other command of the open sessions, and the Mac had %d%% of its memory left. '
         . 'The command that gets this answer was not run. The next one runs as usual.',
-        POSIX::strftime('%H:%M', localtime), $wrapped ? asked($line) : $p->{$pid}{name},
+        POSIX::strftime('%H:%M', localtime), defined $written ? asked($line) : $p->{$pid}{name},
         $one->{mb}, scalar @{$one->{pids}}, $level;
     # The hook's file for each agent. One last written before this `claude` started is of an earlier one.
     opendir(my $d, "$state.d") or return;

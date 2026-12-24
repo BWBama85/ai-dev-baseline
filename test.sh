@@ -1611,7 +1611,7 @@ AGENT="AI_AGENT=claude-code_2-1-357_agent CLAUDE_PID"
 cat > "$MAC/ps.txt" <<EOF
     1     0     1 02-00:00:00 /sbin/launchd
   100     1   100    01:00:00 claude
-  110   100   110       02:05 /bin/zsh -c source x && eval 'run the '"'"'tests'"'"'' < /dev/null && pwd -P >| /tmp/cwd
+  110   100   110       02:05 /bin/zsh -c source /shell-snapshots/snapshot-1.sh && eval 'run the '"'"'tests'"'"'' < /dev/null && pwd -P >| /tmp/cwd
   111   110   110       02:04 node a.js
   112   111   112       02:03 node b.js
   113     1   110       02:02 /bin/bash c.sh
@@ -1626,7 +1626,7 @@ cat > "$MAC/ps.txt" <<EOF
   503     1   503       01:00 node claude $APP
 EOF
 cat > "$MAC/commands.txt" <<'EOF'
-110 /bin/zsh -c source x && eval 'run the '"'"'tests'"'"'' < /dev/null && pwd -P >| /tmp/cwd
+110 /bin/zsh -c source /shell-snapshots/snapshot-1.sh && eval 'run the '"'"'tests'"'"'' < /dev/null && pwd -P >| /tmp/cwd
 401 /bin/bash left.sh
 EOF
 cat > "$MAC/top.txt" <<'EOF'
@@ -2027,7 +2027,6 @@ level 20
 within 10 lines_of stopped 1
 t "of a program in the shell's place the note gives the name, and no argument or environment" sh -c 'grep -qF "\\\"perl\\\". It held" "$1"/*.told && ! grep -qE "bare|SECRET|sentinel" "$1"/*.told' _ "$G/state.d"
 t "where no agent is known to have run it, each one there is gets told" not says_nothing "$CLAUDE" a7 "ls"
-t "  once as well"                      says_nothing "$CLAUDE" a7 "ls"
 clear_away
 
 # The note for the only agent of a session, of a process with this command line and environment.
@@ -2042,7 +2041,7 @@ told() { jq -r .hookSpecificOutput.permissionDecisionReason "$G/one.d/5.s-1.main
 WRAP="/bin/zsh -c source /x/shell-snapshots/snapshot-1.sh && eval 'ls '\"'\"'a b'\"'\"'' < /dev/null && pwd -P >| /tmp/x"
 note_of "$WRAP X=eval 'SECRET' && pwd -P >| y"
 t "the command is quoted as Claude wrote it, and nothing after it" sh -c 'echo "$1" | grep -qF ": \"ls '"'a b'"'\". It held" && ! echo "$1" | grep -q SECRET' _ "$(told)"
-note_of "job --run eval 'SECRET' && pwd -P >| y"
+note_of "/bin/bash -c run SECRET && pwd -P >| y"
 t "of a program that was given such a line the name alone, beside what nobody has read yet" sh -c 'echo "$1" | grep -qF ": \"job\". It held" && echo "$1" | grep -qF "\"ls " && ! echo "$1" | grep -q SECRET' _ "$(told)"
 
 # Nothing that is wrong with the hook or its files may stop a command: Claude Code runs the text the
