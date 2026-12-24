@@ -409,47 +409,36 @@ sub numbered {
 
 # Leave a note for the agent that started a command which is about to be stopped: what the hook
 # answers that agent's next command with. %$one is the command, %$p the table, $level the memory left.
-# The hook noted each command's agent, number and time under the pid of its `claude` and its session,
-# since a later session can have that pid. The last one before the process started is the one. Where
-# none is, or two agents ran the same text in the same moment, the note is for "any", the first of the
-# session to run a command. The note quotes the command as Claude wrote it, and nothing else: of a
-# program that took the shell's place it gives the name alone, since its arguments and its environment
-# can hold secrets that Claude has not seen.
+# Every agent of the session that has run this very text gets one, since nothing tells which of them
+# started this one, and where none has, every agent there is. The note quotes the command as Claude
+# wrote it, and nothing else: of a program that took the shell's place it gives the name alone, since
+# its arguments and its environment can hold secrets that Claude has not seen. One that nobody has
+# read yet is added to.
+my %unread_note;
 sub leave_note {
     my ($state, $one, $p, $level) = @_;
     my $pid = $p->{$one->{command}} ? $one->{command} : $one->{pids}[0];
     my $line = line($p, $pid);
     my $written = written($line);
-    my $what = $written eq $line ? $p->{$pid}{name} : asked($line);
-    my ($number, $start) = (numbered($written), int $p->{$pid}{start});
-    my ($session, $agent, $last, $newest) = (undef, 'any', 0, 0);
-    opendir(my $d, "$state.d") or return;
-    for (grep { /^$one->{claude}\.[\w-]+\.ran$/ } readdir $d) {
-        my ($id) = /\.([\w-]+)\./;
-        open(my $ran, '<', "$state.d/$_") or next;
-        while (<$ran>) {
-            my ($who, $n, $at) = /^([\w-]+) (\d+) (\d+)$/ or next;
-            if ($n == $number && $at <= $start + 1 && $at >= $last) {
-                my $both = $last && $at - $last <= 1 && $who ne $agent;
-                ($session, $agent, $last) = ($id, $both ? 'any' : $who, $at);
-            } elsif (!$last && $at >= $newest) { ($session, $newest) = ($id, $at) }
-        }
-    }
-    return unless defined $session;
-    my $note = "$state.d/$one->{claude}.$session.$agent.told";
-    my $json = JSON::PP->new->canonical;
-    my $told = '';
-    if (open(my $f, '<', $note)) {   # an earlier one that nobody has read yet
-        local $/;
-        $told = (eval { $json->decode(<$f>)->{hookSpecificOutput}{permissionDecisionReason} } // '') . "\n";
-    }
-    $told .= sprintf 'The memory guard of this Mac stopped a shell command that was started here, at %s: "%s". '
+    my $number = numbered($written);
+    my $told = sprintf 'The memory guard of this Mac stopped a shell command of this session, at %s: "%s". '
         . 'It held %d MB in %d processes, more than any other command of the open sessions, and the Mac had %d%% of its memory left. '
         . 'The command that gets this answer was not run. The next one runs as usual.',
-        POSIX::strftime('%H:%M', localtime), $what, $one->{mb}, scalar @{$one->{pids}}, $level;
-    open(my $f, '>', "$note.new") or return;
-    print $f $json->encode({hookSpecificOutput => {hookEventName => 'PreToolUse', permissionDecision => 'deny', permissionDecisionReason => $told}});
-    close($f) and rename("$note.new", $note);
+        POSIX::strftime('%H:%M', localtime), $written eq $line ? $p->{$pid}{name} : asked($line),
+        $one->{mb}, scalar @{$one->{pids}}, $level;
+    # The hook's file for each agent. One last written before this `claude` started is of an earlier one.
+    opendir(my $d, "$state.d") or return;
+    my @agents = grep { $p->{$one->{claude}} && ((stat)[9] // 0) >= int $p->{$one->{claude}}{start} }
+                 map { "$state.d/$_" } grep { /^$one->{claude}\..*\.ran$/ } readdir $d;
+    my @ran = grep { my $f; open($f, '<', $_) && grep { $_ == $number } <$f> } @agents;
+    for (@ran ? @ran : @agents) {
+        my $note = s/ran$/told/r;
+        $unread_note{$note} = -e $note && $unread_note{$note} ? "$unread_note{$note}\n$told" : $told;
+        my $json = JSON::PP->new->canonical->encode({hookSpecificOutput => {hookEventName => 'PreToolUse',
+            permissionDecision => 'deny', permissionDecisionReason => $unread_note{$note}}});
+        my $f;
+        open($f, '>', "$note.new") && print($f $json) && close($f) && rename("$note.new", $note);
+    }
 }
 
 sub now { return POSIX::strftime('%Y-%m-%dT%H:%M:%SZ', gmtime) }

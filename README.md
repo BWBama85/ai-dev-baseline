@@ -118,8 +118,8 @@ guard looks, and what is not a session's command can use it up as well. The
 session whose command it stopped is told, because Claude Code itself says only that the command
 failed: a hook answers the next shell command of the agent that had started it with what was
 stopped, how much it held and what the Mac had left. That one command is not run, and the one after
-it is. Where the guard cannot tell which agent that was, the first one of that session to run a
-command is told. Only you set
+it is. Every agent of the session that ran the same command is told, and where none is known to
+have, every one that has run a command. Only you set
 another floor, for the machine: `git config --global baseline.memoryFloor 20`. With 0 the guard is
 off. A project's own setting is not read. `baseline load` says whether a guard is running, and
 `baseline load --days <n>` prints what it recorded over the last days: by project the most one

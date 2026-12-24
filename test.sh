@@ -1991,7 +1991,6 @@ says_nothing() { hook "$@" && [ ! -s "$T/hook.out" ]; }
 echo 'heavy 900M' > "$G/holds"
 level 60
 ONE="perl \"$G/idle.pl\" heavy \"it is é\""
-STARTED=$(date +%s)
 session app "$ONE" "$LIGHT"
 guard
 within 10 running heavy
@@ -1999,21 +1998,23 @@ within 5 test -d "$G/state.d"
 t "with nothing to hand over a command runs as before" says_nothing "$CLAUDE" a7 "$ONE
 "
 hook "$CLAUDE" main "$LIGHT"
-t "what the hook notes is no command's text" sh -c 'grep -qE "^a7 [0-9]+ [0-9]+$" "$1" && ! grep -qE "perl|idle" "$1"' _ "$G/state.d/$CLAUDE.s-1.ran"
-# A command is noted just before it starts. Another agent ran the same text a while later.
-awk -v at="$STARTED" '$1 == "a7" {print "a7", $2, at; print "a8", $2, at + 60}' "$G/state.d/$CLAUDE.s-1.ran" > "$T/ran"
-cp "$T/ran" "$G/state.d/$CLAUDE.s-1.ran"
+t "what the hook notes is no command's text" sh -c 'grep -qE "^[0-9]+$" "$1" && ! grep -qE "perl|idle" "$1"' _ "$G/state.d/$CLAUDE.s-1.a7.ran"
+hook "$CLAUDE" a8 "$ONE"
+# An earlier claude had the same pid, and its agent had run the same.
+cp "$G/state.d/$CLAUDE.s-1.a7.ran" "$G/state.d/$CLAUDE.s-0.a7.ran"
+touch -t 202001010000 "$G/state.d/$CLAUDE.s-0.a7.ran"
 level 20
 within 10 lines_of stopped 1
 level 60
 t "another session is not told"         says_nothing $$ a7 "ls"
 SESSION=s-2 t "nor is a later session with the same pid" says_nothing "$CLAUDE" a7 "ls"
+t "and nothing is left for an earlier one" sh -c '! ls "$1"/*.s-0.* | grep -q told' _ "$G/state.d"
 t "nor is another agent of the session" says_nothing "$CLAUDE" main "ls"
-t "nor one that ran the same text later" says_nothing "$CLAUDE" a8 "ls"
 hook "$CLAUDE" a7 "ls"
 t "the agent that started it is refused its next command, with what was stopped" jq -e '.hookSpecificOutput | .hookEventName == "PreToolUse" and .permissionDecision == "deny"
-  and (.permissionDecisionReason | test("stopped a shell command that was started here, at [0-9:]+: \"perl .*\"[.] It held 1800 MB in 2 processes, .* the Mac had 20% of its memory left"))' "$T/hook.out"
+  and (.permissionDecisionReason | test("stopped a shell command of this session, at [0-9:]+: \"perl .*\"[.] It held 1800 MB in 2 processes, .* the Mac had 20% of its memory left"))' "$T/hook.out"
 t "once: the command after that runs"   says_nothing "$CLAUDE" a7 "ls"
+t "so is another agent that ran the same, since either may have started it" not says_nothing "$CLAUDE" a8 "ls"
 clear_away
 
 level 60
@@ -2025,9 +2026,17 @@ echo "bare$$ 2G" > "$G/holds"
 level 20
 within 10 lines_of stopped 1
 t "of a program in the shell's place the note gives the name, and no argument or environment" sh -c 'grep -qF "\\\"perl\\\". It held" "$1"/*.told && ! grep -qE "bare|SECRET|sentinel" "$1"/*.told' _ "$G/state.d"
-t "where the agent is not known, the next command of the session is answered" sh -c 'grep -q deny "$1"' _ <(hook "$CLAUDE" main "ls"; cat "$T/hook.out")
-t "  once as well"                      says_nothing "$CLAUDE" main "ls"
+t "where no agent is known to have run it, each one there is gets told" not says_nothing "$CLAUDE" a7 "ls"
+t "  once as well"                      says_nothing "$CLAUDE" a7 "ls"
 clear_away
+
+mkdir -p "$G/two.d"
+echo 1 > "$G/two.d/5.s-1.main.ran"
+# shellcheck disable=SC2016
+t "two that were stopped before the next command are both told" perl -e '
+  require shift; my $p = {map { ($_ => {start => "1.000000", name => "job$_", command => "job$_"}) } 5, 7, 8};
+  leave_note("$ARGV[0]/two", {claude => 5, command => $_, pids => [$_], mb => 1024}, $p, 20) for 7, 8;
+  open my $f, "<", "$ARGV[0]/two.d/5.s-1.main.told"; exit(<$f> !~ /"job7.*job8/)' "$SRC/bin/memory" "$G"
 
 # Nothing that is wrong with the hook or its files may stop a command: Claude Code runs the text the
 # install wires, and an exit status of 2 would block the call.
@@ -2036,9 +2045,9 @@ wired_runs() { ( export CLAUDE_PID=77; echo '{"session_id": "s-7", "tool_input":
 WIRED_HOOK="$CLONE/hooks/memory.sh"
 mkdir -p "$CLONE/.git/baseline-memory.d"
 t "the wired hook lets a command run"   wired_runs
-t "and has noted it"                    test -s "$CLONE/.git/baseline-memory.d/77.s-7.ran"
+t "and has noted it"                    test -s "$CLONE/.git/baseline-memory.d/77.s-7.main.ran"
 echo '{"hookSpecificOutput": {}}' > "$CLONE/.git/baseline-memory.d/77.s-7.main.told"
-chmod 000 "$CLONE/.git/baseline-memory.d/77.s-7.main.told" "$CLONE/.git/baseline-memory.d/77.s-7.ran"
+chmod 000 "$CLONE/.git/baseline-memory.d/77.s-7.main.told" "$CLONE/.git/baseline-memory.d/77.s-7.main.ran"
 t "so it does with the guard's files unreadable" wired_runs
 mkdir "$T/no-jq"
 for n in sh bash cat mv rm dirname git; do ln -s "$(command -v "$n")" "$T/no-jq/$n"; done
