@@ -53,11 +53,6 @@ my $KIND = qr/(?:(?:Bearer|Basic|Token)[ \t]+)?/i;
 my %quoted = map { $_ => qr/((?:[^\\\n$_]++|\\.)*+)/ } '"', "'", '`';
 my %quoted_twice = map { $_ => qr/([^\\\n$_]*+)/ } '"', "'", '`';
 
-# What a private key can hold up to its last line, with what a listing, a diff or a quoted text puts
-# before and after each line, and the whole lines of one whose end is not shown.
-my $BLOCK = qr/(?:[A-Za-z0-9+\/=\s\\"'`,>|:.]|-(?!----)|-(?=-----END))*+/;
-my $BLOCK_LINES = qr/(?:(?:\\[nr]|[\s"'`,>|+-]|\d+[:\t-])*[A-Za-z0-9+\/]{24,}={0,2})+/;
-
 # How often a character is of another kind than the one before it, from 0 to 1. Among capitals, small
 # letters, digits and signs drawn by chance that is more than half, among words joined to a name a third.
 sub changes {
@@ -98,20 +93,6 @@ sub plain {
 sub hide {
     my ($text, $file) = @_;
     my @names;
-    # First, because the first line of such a key can be the value of a name.
-    $$text =~ s{(-----BEGIN [A-Z ]*PRIVATE KEY-----)($BLOCK)(-----END)?}{
-        my ($begin, $block, $end) = ($1, $2, $3 // '');
-        my $length = $block !~ /[A-Za-z0-9+\/]{24}/ ? 0 : $end ? length $block : $block =~ /^$BLOCK_LINES/ ? $+[0] : 0;
-        my $key = substr $block, 0, $length, '';
-        if ($length) {
-            push @names, 'PRIVATE KEY';
-            # As many lines as before, so that those after it keep their numbers.
-            my $before_end = $end && $key =~ s/((?:\n|\\n)[^A-Za-z\n\\]*)\z// ? $1 : '';
-            my $first = $key =~ s/^(\n|\\n)// ? $1 : '';
-            $key = "$first\[key hidden: PRIVATE KEY]" . "\n" x ($key =~ tr/\n//) . $before_end;
-        }
-        "$begin$key$block$end";
-    }ge;
     my ($from, $clean) = (0, '');
     while ($$text =~ /(?<![A-Za-z0-9_.-])(?=[A-Za-z0-9_.-]*?$WORD)([A-Za-z0-9_.-]++)($BETWEEN)$KIND/gio) {
         my ($name, $between, $at) = ($1, $2, $-[1]);
@@ -132,7 +113,7 @@ sub hide {
                 : $$text =~ /\G([^\s"'`<>&;,|(){}\[\]\\=]*={0,2})/gc;
             $value = $1;
         }
-        my $key = $value !~ /\[key hidden|-----BEGIN/ && (chance($value)
+        my $key = $value !~ /^\[key hidden/ && (chance($value)
             || $cut && $value =~ /^[A-Za-z0-9_+\/=.-]{4,}$/ && ($between =~ /;s:/ || $value =~ /\d/ || pos $$text == length $$text)
             || !$file && ($between =~ /[=:|\t]/ || $start > $after) && $name =~ $SURE && !plain($value));
         pos($$text) = $start, next unless $key;

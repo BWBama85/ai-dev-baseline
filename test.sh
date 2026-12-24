@@ -4861,42 +4861,6 @@ ACME_KEY=[key hidden: ACME_KEY]
 Authorization: Bearer [key hidden: Authorization]
 "Authorization": "Bearer [key hidden: Authorization]"'
 row "a name that is a key itself is not repeated" "cat notes" "token_$K1: $K2" "token_$K1: [key hidden: no name]"
-BLOCK="-----BEGIN PRIVATE KEY-----
-$(drawn 64 6)
-$(drawn 64 7)
-$(drawn 20 8)==
------END PRIVATE KEY-----"
-row "the lines of a private key are hidden, and those after it keep their numbers" "cat key" "$BLOCK
-last" "-----BEGIN PRIVATE KEY-----
-[key hidden: PRIVATE KEY]
-
-
------END PRIVATE KEY-----
-last"
-
-L1=$(drawn 64 6)
-row "  so are they in a diff that takes the key out, with a short last line" "git diff" "------BEGIN PRIVATE KEY-----
--$L1
--AbCde123==
-------END PRIVATE KEY-----
- last" "------BEGIN PRIVATE KEY-----
-[key hidden: PRIVATE KEY]
-
-------END PRIVATE KEY-----
- last"
-row "  in JSON"                         "cat key.json" "{\"k\": \"-----BEGIN PRIVATE KEY-----\\n$L1\\nAbCde123==\\n-----END PRIVATE KEY-----\\n\", \"b\": 1}" \
-  '{"k": "-----BEGIN PRIVATE KEY-----\n[key hidden: PRIVATE KEY]\n-----END PRIVATE KEY-----\n", "b": 1}'
-row "  and where the end is not shown"  "head -n 2 key" "-----BEGIN PRIVATE KEY-----
-$L1" "-----BEGIN PRIVATE KEY-----
-[key hidden: PRIVATE KEY]"
-row "  and where a variable holds it"   "printenv" "A_PRIVATE_KEY=-----BEGIN PRIVATE KEY-----
-$L1
------END PRIVATE KEY-----" "A_PRIVATE_KEY=-----BEGIN PRIVATE KEY-----
-[key hidden: PRIVATE KEY]
------END PRIVATE KEY-----"
-CODE='const pem = key.replace("-----BEGIN PRIVATE KEY-----", "").replace("-----END PRIVATE KEY-----", someLongFunctionNameForTheRest);'
-printf '%s\n' "$CODE" "// -----BEGIN PRIVATE KEY----- stands before aVeryLongNameInAProgramThatIsNoKey" > "$T/shown"
-t "  but not a program that names its first line" unchanged bash_call "cat pem.js"
 K=sk-$(drawn 8 5 abcdefghijklmnopqrstuvwxyz)_$(drawn 8 6 abcdefghijklmnopqrstuvwxyz)
 row "a key alone on a line that a diff takes out is hidden, a short one of small letters too" "git diff" "-$K.
 -ACME_TOKEN=$K1" "-[key hidden: sk-...].
