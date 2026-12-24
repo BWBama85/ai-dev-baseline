@@ -141,15 +141,14 @@ sub load {
     if ($sessions && $mb && $p) {
         my $owner = owners($p, $sessions);
         my (%project, %of, %rest);
-        for my $claude (grep { $p->{$_} && defined $mb->{$_} } keys %$sessions) {
+        for my $claude (grep { $p->{$_} } keys %$sessions) {
             $of{$claude} = project($sessions->{$claude});
             $project{$of{$claude}}{sessions}++;
         }
-        # Only what was measured is counted, in processes too. A process that ended before ps looked is
-        # nobody's any more, and one that started after top did is named below.
+        # Only what was measured is counted, in processes too, and what was not is named below.
         for my $pid (keys %$mb) {
             my ($claude, $command) = @{$owner->{$pid} // []};
-            my $sum = !$claude ? \%rest : $of{$claude} ? $project{$of{$claude}} : next;
+            my $sum = $claude ? $project{$of{$claude}} : \%rest;
             my @sums = $command ? ($sum, $sum->{commands}{$command} //= {}) : ($sum);
             for (@sums) { $_->{n}++; $_->{mb} += $mb->{$pid} }
             next unless $command;
@@ -160,7 +159,7 @@ sub load {
         }
         print "What the open Claude sessions hold on this Mac, by project:\n";
         print "  no session is open\n" unless %project;
-        for my $name (sort { $project{$b}{mb} <=> $project{$a}{mb} } keys %project) {
+        for my $name (sort { $project{$b}{mb} <=> $project{$a}{mb} } grep { $project{$_}{n} } keys %project) {
             my $sum = $project{$name};
             printf "%8d MB in %4d processes, %d session%s  %s\n", $sum->{mb}, $sum->{n}, $sum->{sessions}, $sum->{sessions} == 1 ? '' : 's', $name;
             my ($top) = sort { $b->{mb} <=> $a->{mb} } values %{$sum->{commands} // {}};
@@ -168,8 +167,8 @@ sub load {
                 span($p->{$top->{oldest}}{age}), asked(command($top->{oldest})) if $top;
         }
         printf "%8d MB in %4d processes  the rest of the machine\n", $rest{mb}, $rest{n};
-        my $new = grep { !defined $mb->{$_} } keys %$p;
-        print "Not measured, and in none of these numbers: $new processes that started meanwhile\n" if $new;
+        my $missing = grep { !defined $mb->{$_} } keys %$p;
+        print "Not measured, and in none of these numbers: $missing processes\n" if $missing;
     }
     print "Memory left, as the kernel counts it: $level%\n" if defined $level;
     print "NOT READ: $_\n" for @failed;

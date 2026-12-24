@@ -1667,6 +1667,11 @@ sed '/^112 /d' "$T/top.keep" | sed 's/^402 .*/402    3M/' > "$MAC/top.txt"
 load
 t "a process top did not measure is not counted as 0" has "$T/load.out" "the most in one command: 1049 MB in 3,"
 t "but named as not measured"           has "$T/load.out" "Not measured, and in none of these numbers: 1 processes"
+sed '/^100 /d; /^300 /d' "$T/top.keep" > "$MAC/top.txt"
+load
+t "where a session's claude was not measured, what it started still counts to its project" grep -qxE " +3748 MB in +8 processes, 2 sessions  $APP" "$T/load.out"
+t "and a session of which nothing was measured is not said to hold 0" sh -c '! grep -q "$2" "$1" && grep -q "none of these numbers: 2 processes" "$1"' _ "$T/load.out" "plain földer"
+cp "$T/top.keep" "$MAC/top.txt"
 for n in top ps claude sysctl; do
   mv "$MAC/$n.txt" "$T/$n.away"
   t "a failed reading of $n: exit 1"    rc_is 1 load
