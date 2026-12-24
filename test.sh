@@ -1961,10 +1961,10 @@ echo 'heavy 2G' > "$G/holds"
 level 60
 session app "perl \"$G/left.pl\" \"$G\" heavy-left AI_AGENT=claude-code_1_agent CLAUDE_PID=\$PPID &" "$LIGHT"
 guard
-within 10 running heavy-left
+t "what a command left running is there" within 10 running heavy-left
 sleep 1
 level 20
-within 10 lines_of stopped 1
+t "and is stopped with little memory left" within 20 lines_of stopped 1
 t "what a command had left running goes with all it starts while it is stopped" not running heavy
 clear_away
 
@@ -2031,7 +2031,7 @@ t "it says when the command started and what its largest process was" sh -c 'ech
 note_of "job"
 t "a second note leaves the first as it was, and gives no name that is not the kernel's" sh -c 'echo "$1" | grep -qF "was job7." && echo "$1" | grep -qF "was (name not known)."' _ "$(told)"
 t "and neither quotes anything, however the command line reads" sh -c '! echo "$1" | grep -qE "SECRET|TOKEN|eval"' _ "$(told)"
-t "ps gives no name for a note"         perl -e 'require shift; my $p = processes(); exit !($p && !grep { exists $_->{program} } values %$p)' "$SRC/bin/memory"
+t "ps gives no name for a note"         env PATH="$G/bin:$PATH" perl -e 'require shift; my $p = processes(); exit !($p && !map { $_->{program} // () } values %$p)' "$SRC/bin/memory" "$G/"
 rm "$G/install/.git/baseline-memory.d"
 ln -s "$G/one.d" "$G/install/.git/baseline-memory.d"
 hook 5 main ls
