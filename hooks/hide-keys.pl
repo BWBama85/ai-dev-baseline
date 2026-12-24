@@ -116,12 +116,13 @@ sub hide_private_keys {
         my $start = defined $1 ? qr/(?:(?<=\\[nr]|\n[+])|(?<![A-Za-z0-9+\/\\])(?!(?<=\n)[+]))/ : qr/(?:(?<=\\[nr])|(?<![A-Za-z0-9+\/\\]))/;
         # A checksum is as long, but of nothing else than small hexadecimal digits.
         my $long = qr/$start(?![0-9a-f]+(?!$key))($key{60,}$equals{0,2})/;
-        # The last line, and not a mere number or sign. With no end after it, it can be a word of something else.
-        my $last = qr/$start(?![0-9+\/]+(?!$key))/;
+        # The last line. A mere number is one only on the line before the end, and without the end a short word is none.
+        my $last = qr/$start(?![0-9+\/]+(?!$key|$equals))/;
         # A long line is looked for again where the next one is none, since anything can stand after a line.
         while ($$text =~ /\G$next_line$long/gc
             || $from >= $first && ($$text =~ /\G$next_line$last($key+$equals*)(?=$beside(?:(?:$line_end$any)?-----END|$line_end$next_line$long))/gc
-                || $$text =~ /\G$next_line$last($key{16,}$equals*|$key+$equals+|$key{8,}(?=(?:$beside$line_end)*$beside\s*\z))(?=$beside(?:$line_end|\z))/gc)
+                || $$text =~ /\G$next_line$start((?:$key{4})+)(?=$beside$line_end$next_line-----END)/gc
+                || $$text =~ /\G$next_line$last($key{16,59}$equals*|$key+$equals+|$key{8,59}(?=(?:$beside$line_end)*$beside\s*\z))(?=$beside(?:$line_end|\z))/gc)
             || $$text =~ /\G$any$long/gc) {
             $clean .= substr($$text, $from, $-[1] - $from) . '[key hidden: PRIVATE KEY]';
             $from = $+[1];

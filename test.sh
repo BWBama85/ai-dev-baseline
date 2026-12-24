@@ -4866,7 +4866,7 @@ ACME_KEY=[key hidden: ACME_KEY]
 Authorization: Bearer [key hidden: Authorization]
 "Authorization": "Bearer [key hidden: Authorization]"'
 B="-----BEGIN PRIVATE KEY-----"; E="-----END PRIVATE KEY-----"
-L=("" "$(drawn 64 6)" "$(drawn 64 7)" AbCd1234 "$(drawn 20 8)" "$(drawn 11 9)=" "+$(drawn 63 10)")
+L=("" "$(drawn 64 6)" "$(drawn 64 7)" AbCd12345 "$(drawn 20 8)" "$(drawn 11 9)=" "+$(drawn 63 10)")
 block() { # block <name> <command> <what it prints, with @B and @E for a private key's first and last line, and @1 to @6 for others>
   local n shown=${3//@B/$B}; shown=${shown//@E/$E}
   local seen=${shown//@[1-6]/[key hidden: PRIVATE KEY]}
@@ -4886,7 +4886,11 @@ block "  and where its end is not shown" "head -c 110 key" $'@B\n@1\n@3'
 block "    with quotes after it"        "head -c 110 a.json" $'"@B\\n@1\\n@3\\n"'
 block "  with something else after each" "cat a.html" $'@B<br/>\n@1<br/>\n@2 = 1\n@1<br/>\n@3<br/>\n@E<br/>'
 block "  in a table"                     "./report" $'| @B  |\n| @1  |\n| @2  |\n| @E  |'
-for l in $'@2\n(done)' $'@2\ndone' $'@4\ndone' $'@5\ndone' $'@4\n'"$K2$K2  key" $'@4\n'"$K2$K2 key"; do block "    and something else follows" "head -n 3 k.pem; ls" $'@B\n@1\n'"$l"$'\nTotal: 3 documents'; done
+for l in $'@2\n(done)' $'@2\ndone' $'@4\ndone' $'@5\ndone' $'@4\n'"$K2$K2  key" $'@4\n'"$K2$K2 key" $'@4\n'"$K2$K2"; do block "    and something else follows" "head -n 3 k.pem; ls" $'@B\n@1\n'"$l"$'\nTotal: 3 documents'; done
+for l in 1234 12/3 123=; do
+  L[4]=$l
+  block "  with $l for its last line"    "cat -n key" $'1\t@B\n2\t@1\n3\t@4\n4\t@E'
+done
 for q in "" '\/' '\\/' '\u002B' '\\u002f'; do
   L[4]=c0de$q${L[2]:0:59}; L[5]=42$q${L[2]:0:14}
   block "  in JSON, with a sign written as '$q'" "cat key.json" '{"k": "@B\n@4\n@1\n@5\n(and)\naVeryLongNameInAProgram\n", "b": 1}'
