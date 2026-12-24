@@ -142,7 +142,7 @@ the clone your install points at.
 | `/release` | `~/.claude/skills/release` | Cuts a release of a project that has them |
 | `/next` | `~/.claude/skills/next` | Says what to do next: the issue to build, a release, or nothing |
 | `baseline` | `~/.claude/baseline/bin/baseline` | `ready`, `review`, `research`, `approved`, `pr`, `usage`, `load`, `guard`, `answer`, `next`, `update`, `doctor`, `version` |
-| Settings | `~/.claude/settings.json` | One update hook, on a Mac the hook that starts the memory guard and tells a session what it stopped, the entries that let `baseline` run with no prompt, and the hooks that record Claude's time where you turned that on |
+| Settings | `~/.claude/settings.json` | One update hook, the hook that hides keys from sessions, on a Mac the hook that starts the memory guard and tells a session what it stopped, the entries that let `baseline` run with no prompt, and the hooks that record Claude's time where you turned that on |
 
 The files are symlinks into one clone of this repository. Nothing is installed for Codex or
 Gemini: they are handed a prompt when a review runs.
@@ -166,6 +166,35 @@ without asking, in default and in auto mode. Nothing else is opened up.
 The baseline cannot pre-approve a project's own commands (its check, `git push`, the host's CLI),
 because it does not know them. A run with no prompts at all therefore needs Claude Code's auto
 mode as the default permission mode, and `baseline ready` refuses to start work without it.
+
+**Keys are hidden from sessions.** When a command prints a key or a file shows one, a hook puts a
+mark in its place, such as `[key hidden: ACME_TOKEN]`, before Claude sees it. The copy Claude Code
+stores of a long output is cleaned as well. A key is known by its beginning (`sk-`, `AIza`, `ghp_`,
+`xoxb-` and others, and the first line of a private key) or by the name before it, one with key,
+token, secret, password or the like in it. In a file or a diff only what looks like a key drawn by
+chance is hidden, because Claude edits files with what it saw there.
+`git config --global baseline.hideKeys false` turns this off at once for every project on this
+machine, and `~/.claude/baseline/install.sh` then takes the hook out. A project's own setting is not
+read.
+
+It catches most keys and not every one, so a key does not belong where a session can read it. What
+stays visible:
+
+- a key that has neither such a beginning nor such a name, in a file a password made of words, and a
+  private key that is cut off within its first line;
+- the output of a command that failed: Claude Code lets no hook change it, and the session gets a
+  note that a key was shown and under which name;
+- a command you type with `!`, and a file you attach with `@`;
+- the text of a command itself, and what a command watched with `Monitor` prints;
+- the results of MCP servers, and of every tool but `Bash`, `Read` and `Grep`;
+- telemetry you turned on, which takes the output before the hook runs;
+- what other agents see, a reviewer's CLI and Pi among them;
+- what is in logs already;
+- an output for which the hook could not do its work: a line in
+  `~/.local/state/baseline/hide-keys.log` then says why.
+
+Where another hook, of a project or a plugin, replaces the output of the same call, Claude Code
+keeps only one of the two, and a key can show again.
 
 What a reviewer is sent is the patch and a copy of the tracked files, placed outside the project.
 Untracked and ignored files are never sent. A file nobody writes by hand is in the copy but not in

@@ -10,7 +10,8 @@
 #   - the symlinks into this clone it makes under ~/.claude and Pi's agent directory, each known by
 #     its name and exact target, and those baseline v3 made there and under ~/.codex and ~/.gemini;
 #   - hook entries in ~/.claude/settings.json that run a script it installed: the update hook, the
-#     memory hook on macOS, and those that record Claude's time where `git config --global baseline.timeRecording` is true;
+#     hook that hides keys unless `git config --global baseline.hideKeys` is false, the memory hook on
+#     macOS, and those that record Claude's time where `git config --global baseline.timeRecording` is true;
 #   - the entries in that file that let `baseline ready|review|research|approved|pr|answer|next|usage|load|doctor` run outside the Bash sandbox
 #     without a permission prompt (the reviewers' CLIs cannot start inside the sandbox).
 # Anything else at a path it wants is reported and left alone, a link of the owner's into this clone
@@ -41,6 +42,10 @@ fi
 # does with a broken script, so what this one exits with never counts.
 MEMORY_CMD='"$HOME/.claude/baseline/hooks/memory.sh" 2> /dev/null || true'
 MEMORY=$([ "$(uname -s)" != Darwin ] && echo 0 || echo 1)
+# The hook that hides keys, on what shows a session a command's output or a file. It never comes
+# between a session and a result, broken or not.
+HIDE_CMD='"$HOME/.claude/baseline/hooks/hide-keys.pl" 2> /dev/null || true'
+HIDE=$([ "$(git config --global --type=bool --get baseline.hideKeys 2>/dev/null)" = false ] && echo 0 || echo 1)
 # Pi's agent directory, found the way Pi finds it. Pi gets the same rules and skills where it is
 # installed, which is where that directory exists.
 PI=${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}
@@ -196,7 +201,7 @@ link_all() {
 # The settings change, as a jq program. `wire` is 1 to add the hook and 0 to only take hooks out.
 # $legacy holds the commands v3 wired that are this install's to remove. Only an exact match is taken out.
 JQ_HOOKS='
-def ours: ((.command? // "") | tostring) as $c | ($c == $cmd) or ($c == $timecmd) or ($c == $memorycmd) or any($legacy[]; . == $c);
+def ours: ((.command? // "") | tostring) as $c | ($c == $cmd) or ($c == $timecmd) or ($c == $memorycmd) or ($c == $hidecmd) or any($legacy[]; . == $c);
 def strip:
   if (.hooks | type) == "object" then
     .hooks |= with_entries(
@@ -222,6 +227,9 @@ strip
         {type: "command", command: $cmd, timeout: 60, statusMessage: "baseline: checking for a new release"}]}]))
     | if $memory == 1 then .hooks.PreToolUse = ((.hooks.PreToolUse // []) + [
         {matcher: "Bash|Monitor", hooks: [{type: "command", command: $memorycmd, timeout: 5}]}]) else . end
+    | if $hide == 1 then reduce ("PostToolUse", "PostToolUseFailure") as $e (.;
+        .hooks[$e] = ((.hooks[$e] // []) + [
+          {matcher: "Bash|Read|Grep", hooks: [{type: "command", command: $hidecmd, timeout: 5}]}])) else . end
     | reduce ($timeevents | to_entries[]) as $e (.;
         .hooks[$e.key] = ((.hooks[$e.key] // []) + [{hooks: [{type: "command", command: $timecmd, timeout: 5} + $e.value]}]))
   elif .hooks == {} then del(.hooks)
@@ -260,6 +268,7 @@ settings() {
   if ! jq --arg cmd "$HOOK_CMD" --argjson wire "$wire" --argjson legacy "$legacy" \
           --arg timecmd "$TIME_CMD" --argjson timeevents "$TIME_EVENTS" \
           --arg memorycmd "$MEMORY_CMD" --argjson memory "$MEMORY" \
+          --arg hidecmd "$HIDE_CMD" --argjson hide "$HIDE" \
           --argjson exclude "$EXCLUDE" --argjson allow "$ALLOW" "$JQ_HOOKS" "$SETTINGS" > "$tmp" 2>/dev/null; then
     rm -f "$tmp"
     problem "$(short "$SETTINGS") is not JSON this installer can read. It was not touched."
@@ -301,6 +310,14 @@ EOF
       echo "ok       memory hook in $(short "$SETTINGS")"
     else
       echo "MISSING  memory hook in $(short "$SETTINGS") (the memory guard is then not started)"; bad=1
+    fi
+  fi
+  if [ "$HIDE" -eq 1 ]; then
+    if command -v jq >/dev/null 2>&1 && [ -f "$SETTINGS" ] &&
+       jq -e --arg cmd "$HIDE_CMD" '. as $s | all("PostToolUse", "PostToolUseFailure"; [$s.hooks[.][]?.hooks[]?.command] | index($cmd) != null)' "$SETTINGS" >/dev/null 2>&1; then
+      echo "ok       key-hiding hooks in $(short "$SETTINGS")"
+    else
+      echo "MISSING  key-hiding hooks in $(short "$SETTINGS") (a key that a command prints or a file shows then reaches the session)"; bad=1
     fi
   fi
   if [ "$TIME_EVENTS" != '{}' ]; then
