@@ -20,7 +20,10 @@ spelling (Pi's is `/skill:implement`), use that spelling in anything you tell th
    check once before review. A fix made during a review runs only the tests of what it touched
    and the project's lint: the full check runs again on the commit that ships, not after each
    round (`/implement` step 4 says how). Do not start long or CPU-heavy runs the task does not
-   need.
+   need. Before several heavy processes are started at once (browsers, test runs, builds,
+   mutants), start one and read what it takes of the machine's free memory; then start no more
+   than fit, and count what runs to see that the limit holds. A run that was stopped for memory
+   is not started again as it was.
 4. **The reviewers decide.** You are the author. Codex is the quality gate: a change in
    behaviour is done when it passes, through `/peer-review` (`/implement` includes it). Two
    things can name other reviewers, beside Codex or in its place, and nothing else can: the
@@ -121,7 +124,7 @@ reason. A project without CI gets none added: the standards apply to its check.
   filter that stops the run from starting.
 - **No check is dropped to be fast.** The budget is met by removing repeated work, running parts
   in parallel and moving slow proofs, and whatever leaves the pull request's run is named with
-  where it runs instead.
+  where it runs instead. No more parts run at once than the memory of the machine holds.
 
 `/adopt` sets a project's CI up for this where it can, and says where it cannot.
 
