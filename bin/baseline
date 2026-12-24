@@ -122,13 +122,25 @@
 #       tokens by day and by project, over the last <n> days (7 when not given), today included, in
 #       the machine's local time. A round counts once, however many reviewers it asked; a reviewer
 #       whose CLI reported no tokens adds none. Exit 0 · 1 the record could not be read · 3 usage.
-#   baseline load
+#   baseline load [--days <n>]
 #       What the open Claude sessions hold in this Mac's memory now, by project: how much, in how many
 #       processes, and the command that holds the most, with how long ago it started. Then what the
 #       rest of the machine holds, and the share of memory the kernel counts as left. Memory is the
 #       physical footprint (top's MEM column), not the resident size ps shows. A process that no open
-#       session started counts to the rest of the machine.
+#       session started counts to the rest of the machine. It ends with whether a guard is running.
+#       With --days, what the guard recorded over the last <n> days, today included: by project the
+#       most that one command held, each command it stopped with when, how much and in how many
+#       processes, and the lowest level the machine reached.
 #       Exit 0 · 1 something could not be read, and it says what · 3 usage, or not macOS.
+#   baseline guard
+#       Watch this Mac's memory until it is ended. When the share the kernel counts as left falls to
+#       the floor, pause every command of the Claude sessions, see what each holds, stop the one that
+#       holds the most with all it started (asked first, killed after three seconds), and let the
+#       others go on. One that holds under 1 GB is never stopped, and nothing but a session's command
+#       ever is. Only the owner sets another floor, for the machine, or turns the guard off with 0:
+#       `git config --global baseline.memoryFloor 25`. It records what each project took in
+#       .git/baseline-memory.jsonl in the install, with no command's text.
+#       Exit 0 one is running already, or it is turned off · 1 it cannot write its files · 3 usage, or not macOS.
 #   baseline answer <thread-id> <reply-file>
 #       Reply to a review thread on a pull request and mark it resolved.
 #   baseline next
@@ -2591,10 +2603,32 @@ $rows
 ROWS
 }
 
+# Run the reader or the guard ($1), with the rest of the arguments. The guard's lock and its record
+# are in the install's git directory, outside every project, as the record of what reviews used is.
+memory() {
+  local what=$1 state
+  shift
+  [ "$(uname -s)" = Darwin ] || die "$what is for macOS: it reads what processes hold the way macOS counts it"
+  state=$(gitpath "$ROOT" baseline-memory) || die "cannot find the install's git directory"
+  "$ROOT/bin/memory" "$what" "$state" "$@"
+}
+
 cmd_load() {
-  [ $# -eq 0 ] || die "load: unknown argument '$1'"
-  [ "$(uname -s)" = Darwin ] || die "load is for macOS: it reads what processes hold the way macOS counts it"
-  "$ROOT/bin/memory" load
+  local days=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --days) [ $# -ge 2 ] || die "--days needs a number"; days=$2; shift 2
+              case "$days" in ''|0*|*[!0-9]*) die "--days must be a whole number above 0, not '$days'" ;; esac
+              [ "${#days}" -le 5 ] || die "--days must be 99999 or fewer" ;;
+      *) die "load: unknown argument '$1'" ;;
+    esac
+  done
+  memory load ${days:+"$days"}
+}
+
+cmd_guard() {
+  [ $# -eq 0 ] || die "guard: unknown argument '$1'"
+  memory guard
 }
 
 main() {
@@ -2612,6 +2646,7 @@ main() {
     next)    cmd_next "$@" ;;
     usage)   cmd_usage "$@" ;;
     load)    cmd_load "$@" ;;
+    guard)   cmd_guard "$@" ;;
     version|--version) version ;;
     help|-h|--help) sed -n '2,/^# Runs on /p' "$ROOT/bin/baseline" | sed -e '$d' -e 's/^# \{0,1\}//' ;;
     *) die "unknown command '$cmd' (try: $SELF help)" ;;

@@ -1,7 +1,11 @@
 #!/usr/bin/perl
-# What the commands of Claude's sessions hold in this Mac's memory. `baseline load` runs it.
+# What the commands of Claude's sessions hold in this Mac's memory, and the guard that stops the one
+# that is about to use it up. `baseline load` and `baseline guard` run it. <state> is the start of the
+# names of the guard's own files: its lock (<state>.lock) and its record (<state>.jsonl).
 #
-#   memory load    Print, for each project, what its open sessions hold now.
+#   memory load <state> [<days>]   Print, for each project, what its open sessions hold now, or what
+#                                  the guard recorded over the last <days> days.
+#   memory guard <state>           Watch the memory, until it is ended or turned off.
 #
 # A process belongs to the session it descends from. One whose parents have ended (a `nohup` job)
 # belongs to the session its process group's shell descends from, or that the environment it was
@@ -14,20 +18,44 @@
 use strict;
 use warnings;
 use Cwd ();
+use Fcntl ':flock';
 use JSON::PP ();
+use POSIX ();
+use Time::Local ();
+use Time::HiRes qw(time sleep);
 
-# The output of a program, or undef where it could not be run, failed or said nothing.
+# How long a program may take to answer, in seconds, and what else ends the wait for one.
+our $patience = 60;
+our $enough;
+
+# The output of a program, or undef where it could not be run, failed, said nothing or took too long.
+# One that took too long is killed and not waited for: it may be unable to end.
+my @abandoned;
 sub reading {
-    my $pid = open(my $out, '-|') // return undef;
-    if (!$pid) { open(STDERR, '>', '/dev/null'); exec(@_) or exit 127; }
-    local $/;
-    my $text = <$out>;
-    return close($out) && defined $text && $text =~ /\S/ ? $text : undef;
+    @abandoned = grep { waitpid($_, POSIX::WNOHANG) == 0 } @abandoned;
+    pipe(my $out, my $in) or return undef;
+    my $pid = fork // return undef;
+    if (!$pid) {
+        open(STDOUT, '>&', $in) && open(STDERR, '>', '/dev/null') && exec(@_);
+        POSIX::_exit(127);
+    }
+    close $in;
+    my ($text, $late) = ('', time + $patience);
+    while (1) {
+        vec(my $ready = '', fileno($out), 1) = 1;
+        last if select($ready, undef, undef, 0.1) > 0 && !sysread($out, $text, 65536, length $text);
+        if (time >= $late || $enough && $enough->()) {
+            kill 'KILL', $pid;
+            push @abandoned, $pid;
+            return undef;
+        }
+    }
+    waitpid($pid, 0);
+    return $? == 0 && $text =~ /\S/ ? $text : undef;
 }
 
-# Every process, by pid: parent, process group, seconds since it started, command line, and the
-# session that started it (`claude`) where its environment says one did. macOS shows no environment
-# for the programs it ships itself. The command line has the environment at its end: it is searched
+# Every process, by pid: parent, process group, seconds since it started, name and command line. The
+# command line has the environment at its end, but for the programs macOS ships itself: it is searched
 # here, and never printed.
 sub processes {
     my $text = reading(qw(ps -axEww -o), 'pid=,ppid=,pgid=,etime=,command=') // return undef;
@@ -35,11 +63,36 @@ sub processes {
     for (split /\n/, $text) {
         my ($pid, $ppid, $group, $days, $h, $m, $s, $command) =
             /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)\s+(.*)/ or next;
-        my ($claude) = $command =~ / AI_AGENT=claude-code_\S*_agent(?: |$)/ ? $command =~ /.* CLAUDE_PID=(\d+)/ : ();
-        $p{$pid} = {ppid => $ppid, group => $group, command => $command, claude => $claude,
+        next if $command =~ /<defunct>$/;    # it has ended, and holds nothing
+        $p{$pid} = {ppid => $ppid, group => $group, command => $command,
+                    name => $command =~ m{^(?:\S*/)?([^\s/]+)} ? $1 : '',
                     age => ((($days // 0) * 24 + ($h // 0)) * 60 + $m) * 60 + $s};
     }
+    $_->{start} = int(time) - $_->{age} for values %p;
     return %p ? \%p : undef;
+}
+
+# The pid of the `claude` that started a process, where its environment says so.
+sub starter {
+    my $command = line(@_);
+    return undef unless $command =~ / AI_AGENT=claude-code_\S*_agent(?: |$)/;
+    return $command =~ /.* CLAUDE_PID=(\d+)/s ? $1 : undef;
+}
+
+# The command line of a process in a table, environment included. The kernel is asked for it only here:
+# while Chrome starts, reading that of every process took half a second. It is kept for as long as the
+# process is there and runs the same program: an exec changes the program and not the start.
+my %line;
+sub line {
+    my ($p, $pid) = @_;
+    my $q = $p->{$pid};
+    return $q->{command} if defined $q->{command};
+    if (!$line{$pid} || $line{$pid}[0] ne "$q->{start} $q->{name}") {
+        my $said = kernel_line($pid);
+        return $q->{command} = '' if $said eq '';   # another user's, or gone: nothing to keep
+        $line{$pid} = ["$q->{start} $q->{name}", $said];
+    }
+    return $q->{command} = $line{$pid}[1];
 }
 
 # The command line of one process, without the environment, which can hold secrets.
@@ -105,7 +158,7 @@ sub owners {
     }
     for my $group (keys %left) {
         for my $pid (@{$left{$group}}) {
-            my $claude = $p->{$pid}{claude} // next;
+            my $claude = starter($p, $pid) // next;
             # An older process with that pid is the session itself, and not one that has it since.
             $named{$group}{$claude} = 1 if $sessions->{$claude} && $p->{$claude} && $p->{$claude}{age} >= $p->{$pid}{age};
         }
@@ -175,6 +228,394 @@ sub load {
     return @failed ? 1 : 0;
 }
 
-my $what = shift // '';
-$what eq 'load' or die "memory: unknown command '$what'\n";
-exit load();
+# --- the guard ------------------------------------------------------------------------------------
+
+# The least a command holds, in MB, for it to be stopped.
+use constant SMALL => 1024;
+
+# The guard asks the kernel itself, by the calls that sysctl, ps and top make, and starts no program
+# for it. On a Mac that is running out of memory a new program takes half a second to start, or never
+# does. 202 is sysctl, 274 sysctlbyname and 336 proc_info. The layouts are those of macOS on 64 bits.
+
+# The share of memory left, in percent.
+sub kernel_level {
+    my ($name, $value, $size) = ('kern.memorystatus_level', "\0" x 4, pack('Q', 4));
+    return undef if syscall(274, $name, length $name, $value, $size, 0, 0) != 0;
+    return unpack 'l', $value;
+}
+
+# What sysctl answers to these numbers, up to $room bytes.
+sub kernel_answer {
+    my ($room, @name) = @_;
+    my ($answer, $size) = ("\0" x $room, pack('Q', $room));
+    return undef if syscall(202, pack('l*', @name), scalar @name, $answer, $size, 0, 0) != 0;
+    return substr $answer, 0, unpack('Q', $size);
+}
+
+# kern.procargs2: how many arguments, the program, the arguments, the environment. Nothing for another
+# user's process.
+sub kernel_line {
+    my ($pid) = @_;
+    my $answer = kernel_answer(1 << 20, 1, 49, $pid) // '';    # as long as a command line can be
+    my (undef, @words) = length $answer > 4 ? split(/\0+/, substr($answer, 4)) : ();
+    return join ' ', @words;
+}
+
+# Every process, as processes() gives it but for the command line, or undef where the answer has
+# another shape than the one known here.
+sub kernel_processes {
+    my $table = kernel_answer(4 << 20, 1, 14, 0) // return undef;    # kern.proc.all
+    my %p;
+    for my $entry (unpack '(a648)*', $table) {
+        return undef if length $entry != 648;
+        my ($start, $micro, $state, $pid, $name, $ppid, $group) = unpack 'q l x24 C x3 l x199 Z17 x300 l l', $entry;
+        next if $pid < 1 || $state == 5;    # 5: it has ended, and holds nothing
+        $p{$pid} = {ppid => $ppid, group => $group, start => sprintf('%d.%06d', $start, $micro),
+                    age => int(time) - $start, name => $name};
+    }
+    delete @line{grep { !$p{$_} } keys %line};
+    return $p{$$} && $p{$$}{ppid} == getppid() && $p{$$}{group} == getpgrp() ? \%p : undef;
+}
+
+# The physical footprint of these processes in MB, by pid, or undef where there is none for any.
+sub kernel_footprints {
+    my %mb;
+    for my $pid (@_) {
+        my $usage = "\0" x 512;
+        $mb{$pid} = unpack('x72 Q', $usage) / 1048576 if syscall(336, 9, $pid + 0, 0, 0, $usage, 0) == 0;
+    }
+    return %mb ? \%mb : undef;
+}
+
+# Every process, from the kernel, or else from ps.
+sub table { return kernel_processes() // processes() }
+
+# The floor the owner set for the machine, 25 where none is set, or undef where it is not one. A
+# project's own setting is not read.
+sub floor {
+    my ($n) = (reading(qw(git config --global --default 25 --get baseline.memoryFloor)) // '') =~ /^(\d{1,2})$/;
+    return $n;
+}
+
+# Is this the shell line Claude Code wraps a command in? A hook or an MCP server has no such line.
+sub wrapped { return $_[0]{$_[1]} && line(@_) =~ m{^\S*sh (?:-\w+ )*-c .*(?:/shell-snapshots/snapshot-|&& pwd -P >\| )}s }
+
+# The `claude` processes: by name, or by having started a session command.
+sub claudes {
+    my ($p) = @_;
+    my %claude;
+    for my $pid (keys %$p) {
+        $claude{$pid} = 1 if $p->{$pid}{name} eq 'claude';
+        my $up = $p->{$pid}{ppid};
+        $claude{$up} = 1 if $up > 1 && $p->{$pid}{group} == $pid && wrapped($p, $pid) && !wrapped($p, $up);
+    }
+    return \%claude;
+}
+
+# The commands of every session: {command => {claude => pid, pids => [...]}}. What a command
+# started belongs to it, but for a `claude` and what that one started. The guard is in none, nor is
+# anything it started.
+sub commands {
+    my ($p) = @_;
+    my $owner = owners($p, {%{claudes($p)}, $$ => 1});
+    my %c;
+    for my $pid (keys %$owner) {
+        my ($claude, $command) = @{$owner->{$pid}};
+        next if !$command || $claude == $$;
+        push @{$c{$command}{pids}}, $pid;
+        $c{$command}{claude} = $claude;
+    }
+    # A hook leads a process group too. What a command execs in the shell's place still has the mark.
+    return {map { ($_ => $c{$_}) } grep {
+        my $command = $_;
+        wrapped($p, $command) || grep { starter($p, $_) } @{$c{$command}{pids}}
+    } keys %c};
+}
+
+# Is $pid still the process that started at $start? The kernel gives that to the microsecond. From ps
+# it is worked out from an age in whole seconds, and is off by as much as two.
+sub same {
+    my ($p, $pid, $start) = @_;
+    my $now = $p->{$pid} ? $p->{$pid}{start} : return 0;
+    return $now eq $start if $now =~ /\./ && $start =~ /\./;
+    return abs($now - $start) <= 2;
+}
+
+# Send $signal to those of %$pids (pid => start) that are still the same process in the table $p.
+sub signal {
+    my ($signal, $pids, $p) = @_;
+    kill $signal, grep { /^\d+$/ && $_ > 1 && $_ != $$ && same($p, $_, $pids->{$_}) } keys %$pids;
+}
+
+# Start the helper that lets paused processes go on. It is told each one before it is paused, and
+# lets all of them go on once the pipe closes, which the guard's own end does too.
+sub helper {
+    my ($lock) = @_;
+    pipe(my $from, my $to) or die "baseline guard: no pipe: $!\n";
+    my $pid = fork // die "baseline guard: cannot start its helper: $!\n";
+    if (!$pid) {
+        close $to;
+        close $lock;
+        setpgrp(0, 0);
+        $SIG{$_} = 'IGNORE' for qw(TERM INT HUP);
+        my %paused;
+        while (<$from>) { $paused{$1} = $2 if /^(\d+) ([\d.]+)$/ }
+        # With no table to check against they go on all the same: a paused process does not end by
+        # itself, so its pid is still its own.
+        my $p = table() // {map { ($_ => {start => $paused{$_}}) } keys %paused};
+        signal('CONT', \%paused, $p);
+        POSIX::_exit(0);
+    }
+    close $from;
+    $to->autoflush(1);
+    return ($pid, $to);
+}
+
+# Add to %$gone, the processes of a command that is being stopped, what they have started since: what
+# descends from one of them, or has lost its parents and is in the process group of one. What a
+# nested `claude` started is not the command's, whatever its group.
+sub grown {
+    my ($gone, $p) = @_;
+    my $claude = claudes($p);
+    my $its = sub { my ($id) = @_; return defined $gone->{$id} && (!$p->{$id} || same($p, $id, $gone->{$id})) };
+    for my $pid (keys %$p) {
+        my ($q, $found, %seen, @chain) = ($pid);
+        while (!$found && $q > 1 && $p->{$q} && !$claude->{$q} && $q != $$ && !$seen{$q}++) {
+            push @chain, $q;
+            $found = $its->($q);
+            $q = $p->{$q}{ppid};
+        }
+        $found ||= ($q <= 1 || !$p->{$q}) && grep { $its->($p->{$_}{group}) } @chain;
+        if ($found) { $gone->{$_} //= $p->{$_}{start} for @chain }
+    }
+}
+
+sub now { return POSIX::strftime('%Y-%m-%dT%H:%M:%SZ', gmtime) }
+
+sub guard {
+    my ($state) = @_;
+    $| = 1;
+    $SIG{PIPE} = 'IGNORE';
+    umask 077;
+    my $floor = floor() // do { print STDERR "baseline guard: baseline.memoryFloor must be a whole number of percent from 0 to 99\n"; return 3 };
+    if ($floor == 0) { print "The guard is turned off: baseline.memoryFloor is 0.\n"; return 0 }
+    open(my $lock, '>>', "$state.lock") or do { print STDERR "baseline guard: cannot write $state.lock\n"; return 1 };
+    # Another command may be looking whether a guard holds it, which takes no time.
+    my $held;
+    for (1 .. 3) { last if $held = flock($lock, LOCK_EX | LOCK_NB); sleep 0.1 }
+    if (!$held) { print "A guard is running already.\n"; return 0 }
+    # The floor it goes by, for baseline load.
+    my $say = sub { truncate $lock, 0; print $lock "$floor\n" };
+    $lock->autoflush(1);
+    $say->();
+    print "The guard is running: at $floor% of memory left it stops the session command that holds the most.\n";
+
+    my $json = JSON::PP->new->canonical;   # it takes and gives bytes, as a path is
+    my $record = sub {
+        my $line = $json->encode({at => now(), @_});
+        my $f;
+        open($f, '>>', "$state.jsonl") && print($f "$line\n") && close($f)
+            or print STDERR "baseline guard: cannot write $state.jsonl\n";
+    };
+    my (%unread, %folder, %most, $low, $day);
+    my $unread = sub {
+        my ($what) = @_;
+        # Nothing failed where a program was cut short. That asks for the level, which is never cut short.
+        return undef if $what ne 'level' && $enough && $enough->();
+        $record->(kind => 'unread', what => $what) unless $unread{$what}++;
+        return undef;
+    };
+    my $level = sub {
+        my $n = kernel_level();
+        return $unread->('level') unless defined $n && $n =~ /^\d+$/ && $n <= 100;
+        delete $unread{level};
+        $low = $n if !defined $low || $n < $low;
+        return $n;
+    };
+    my $table = sub { my $p = table() // return $unread->('ps'); delete $unread{ps}; return $p };
+    # The commands with what each holds, heaviest first. A process the kernel gave no footprint for is
+    # looked up with top: one that is there and was not measured must not count as nothing.
+    my $weigh = sub {
+        my ($c, $p) = @_;
+        my @all = map { @{$_->{pids}} } values %$c;
+        my $mb = kernel_footprints(@all) // {};
+        my @missing = grep { !defined $mb->{$_} } @all;
+        my $still = @missing ? $table->() // return undef : {};
+        if (@missing = grep { same($still, $_, $p->{$_}{start}) } @missing) {
+            my $top = footprints() // return $unread->('top');
+            for (@missing) { $mb->{$_} = $top->{$_} // return $unread->('top') }
+        }
+        delete $unread{top};
+        for my $one (values %$c) { $one->{mb} = 0; $one->{mb} += $mb->{$_} // 0 for @{$one->{pids}} }
+        return [sort { $b->{mb} <=> $a->{mb} } values %$c];
+    };
+    my $project = sub {
+        my ($claude) = @_;
+        if (!$folder{$claude}) {
+            my $sessions = sessions() // return undef;
+            %folder = map { ($_ => project($sessions->{$_})) } keys %$sessions;
+        }
+        return $folder{$claude} // '(unknown)';
+    };
+    # Record what is new since the last time: the lowest level, and the most a command held.
+    my $note = sub {
+        my ($ranked) = @_;
+        my $today = POSIX::strftime('%Y-%m-%d', localtime);
+        if (($day // '') ne $today) { %most = (); $day = $today }
+        if (defined $low && $low < ($most{level} // 101)) { $record->(kind => 'level', level => $low); $most{level} = $low }
+        $low = undef;
+        for my $one (@$ranked) {
+            my $name = $project->($one->{claude}) // last;
+            next if $one->{mb} <= ($most{project}{$name} // 0);
+            $most{project}{$name} = $one->{mb};
+            $record->(kind => 'held', project => $name, mb => int $one->{mb}, processes => scalar @{$one->{pids}});
+        }
+    };
+
+    # The helper stands ready beforehand: starting it at the floor took 0.3 seconds.
+    my ($helper, $pipe) = helper($lock);
+
+    # At the floor: pause every session command, choose while nothing grows, and stop the heaviest.
+    # Returns whether it stopped one, or undef where it could not tell what they hold.
+    my $relieve = sub {
+        my ($at) = @_;
+        my $began = time;
+        my ($p, $c, %paused, $after);
+        # Until nothing is new: a command goes on starting processes until each of them is paused.
+        for (1 .. 10) {
+            $p = $table->() // last;
+            $c = commands($p);
+            my %new = map { ($_ => $p->{$_}{start}) } grep { !$paused{$_} } map { @{$_->{pids}} } values %$c;
+            last unless %new;
+            print $pipe "$_ $new{$_}\n" for keys %new;
+            signal('STOP', \%new, $p);
+            %paused = (%paused, %new);
+            $after //= time - $began;
+        }
+        my $ranked = !$p ? undef : %$c ? $weigh->($c, $p) : [];
+        my $worst = $ranked && $ranked->[0];
+        my %gone;
+        %gone = map { ($_ => $p->{$_}{start}) } @{$worst->{pids}} if $worst && $worst->{mb} >= SMALL;
+        # A group whose leader has ended is the command's as well, with whatever is in it later.
+        $gone{$_} //= 0 for grep { !$p->{$_} } map { $p->{$_}{group} } keys %gone;
+        my $took = time - $began;
+        close $pipe;
+        waitpid($helper, 0);
+        signal('CONT', \%paused, $p // {}) if $?;   # it was killed, so nobody has let them go on
+        # Only once nothing is paused any more: where the first of a process group ends while others in it
+        # are paused, the kernel hangs up on the whole group, a nested claude in it too.
+        signal('TERM', \%gone, $p) if %gone;
+        ($helper, $pipe) = helper($lock);
+        my %times = (level => $at, paused_after => sprintf('%.2f', $after // 0) + 0, went_on_after => sprintf('%.2f', $took) + 0);
+        if (!%gone) {
+            return undef unless $ranked;
+            $record->(kind => 'none', %times, mb => int($worst ? $worst->{mb} : 0));
+            $note->($ranked);
+            return 0;
+        }
+        my $kill = time + 3;
+        my $when = now();
+        while (1) {
+            sleep 0.25;
+            $level->();
+            $p = $table->() // next;
+            grown(\%gone, $p);
+            last unless grep { same($p, $_, $gone{$_}) } keys %gone;
+            signal('KILL', \%gone, $p) if time >= $kill;
+        }
+        # Only now: which project it was takes a program to find out, which can be slow to answer.
+        $record->(at => $when, kind => 'stopped', %times, project => $project->($worst->{claude}) // '(unknown)',
+                  claude => $worst->{claude}, mb => int $worst->{mb}, processes => scalar @{$worst->{pids}});
+        $note->($ranked);
+        return 1;
+    };
+
+    # $looked is the level at which nothing was found to stop. It looks again only once clearly less
+    # is left, or the level has been well over the floor in between.
+    my ($looked, $again, $asked, $weighed, $weighed_at) = (undef, 0, time, 0, 100);
+    my $due = sub {
+        my $now = $level->() // return 0;
+        return $now <= $floor && time >= $again && (!defined $looked || $now <= $looked - 3);
+    };
+    while (1) {
+        my $now = $level->();
+        if (defined $now) {
+            $looked = undef if defined $looked && $now >= $floor + 5;
+            if ($due->()) {
+                my $stopped = $relieve->($now);
+                $looked = defined $stopped && !$stopped ? $now : undef;
+                $again = time + 30 unless defined $stopped;
+            } elsif (time - $weighed >= 60 || $now <= $weighed_at - 5 && time - $weighed >= 10) {
+                # Memory can be gone before a program has answered, so the level is watched meanwhile.
+                local $enough = $due;
+                my $p = $table->();
+                my $c = $p ? commands($p) : {};
+                $note->(%$c ? $weigh->($c, $p) // [] : []);
+                ($weighed, $weighed_at) = (time, $now);
+            }
+        }
+        if (time - $asked >= 60) {
+            local $enough = $due;
+            $floor = floor() // $floor;
+            return 0 if $floor == 0;
+            $say->();
+            $asked = time;
+        }
+        sleep 0.1;
+    }
+}
+
+# What the guard recorded over the last $days local days, today included.
+sub history {
+    my ($state, $days) = @_;
+    my @t = localtime;
+    my $from = POSIX::mktime(0, 0, 0, $t[3] - $days + 1, $t[4], $t[5], 0, 0, -1);
+    my (%most, @stopped, $low, %odd);
+    if (open(my $f, '<', "$state.jsonl")) {
+        while (<$f>) {
+            my $l = eval { JSON::PP->new->decode($_) };
+            next unless ref $l eq 'HASH' && ($l->{at} // '') =~ /^(\d+)-(\d+)-(\d+)T(\d+):(\d+):(\d+)Z$/;
+            my $at = Time::Local::timegm($6, $5, $4, $3, $2 - 1, $1);
+            next if $at < $from;
+            $l->{when} = POSIX::strftime('%Y-%m-%d %H:%M', localtime $at);
+            $low = $l if defined $l->{level} && (!$low || $l->{level} < $low->{level});
+            push @stopped, $l if $l->{kind} eq 'stopped';
+            $odd{$l->{kind}}++ if $l->{kind} =~ /^(?:none|unread)$/;
+            $most{$l->{project}} = $l if $l->{project} && $l->{mb} > ($most{$l->{project}}{mb} // -1);
+        }
+    } elsif (-e "$state.jsonl") { print STDERR "baseline load: the record $state.jsonl could not be read\n"; return 1 }
+    else { print "No guard has recorded anything on this machine yet. The record will be $state.jsonl\n"; return 0 }
+    printf "What the guard recorded from %s to %s.\n\nThe most one command held, by project:\n", map { POSIX::strftime('%Y-%m-%d', localtime $_) } $from, time;
+    printf "%8d MB in %4d processes  %s  %s\n", @{$_}{qw(mb processes when project)} for sort { $b->{mb} <=> $a->{mb} } values %most;
+    print "  none was recorded\n" unless %most;
+    print "\nStopped:\n";
+    printf "  %s  %d MB in %d processes, at %d%% left  %s\n", @{$_}{qw(when mb processes level project)} for @stopped;
+    print "  nothing\n" unless @stopped;
+    print "\n";
+    printf "The least memory left: %d%%, on %s\n", @{$low}{qw(level when)} if $low;
+    print "At the floor with no session command of " . SMALL . " MB or more to stop: $odd{none} times\n" if $odd{none};
+    print "Readings that failed: $odd{unread}\n" if $odd{unread};
+    print "The record: $state.jsonl\n";
+    return 0;
+}
+
+# Whether a guard is running: one holds its lock, and has written the floor it goes by into it.
+sub guarded {
+    my ($state) = @_;
+    if (open(my $lock, '<', "$state.lock")) {
+        return 'A guard is running, with its floor at ' . (<$lock> =~ /^(\d+)$/ ? $1 : '?') . '%.' if !flock($lock, LOCK_SH | LOCK_NB);
+    }
+    return 'No guard is running' . ((floor() // 1) == 0 ? ': baseline.memoryFloor is 0, which turns it off.' : '.');
+}
+
+sub main {
+    my ($what, $state, @rest) = @_;
+    if ($what eq 'guard') { $patience = 15; return guard($state) }
+    return history($state, @rest) if @rest;
+    my $rc = load();
+    print guarded($state), "\n";
+    return $rc;
+}
+
+exit main(@ARGV) unless caller;
+1;
