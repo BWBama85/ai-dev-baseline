@@ -2039,6 +2039,10 @@ t "two notes answer two commands"       grep -qF job7 "$T/hook.out"
 hook 5 main ls
 t "  each with its own"                 grep -qF "not known" "$T/hook.out"
 t "  and the third runs"                says_nothing 5 main ls
+rm "$G/install/.git/baseline-memory.d"
+for n in 1 2 3 4 5 6 7 8; do hook 6 "a$n" ls & done
+within 5 sh -c '[ "$(ls "$1" | grep -c "^6[.].*[.]ran$")" -eq 8 ]' _ "$G/install/.git/baseline-memory.d"
+t "each of several agents that start at once is noted, with no folder there yet" sh -c '[ "$(ls "$1" | grep -c "^6[.].*[.]ran$")" -eq 8 ]' _ "$G/install/.git/baseline-memory.d"
 
 # Nothing that is wrong with the hook or its files may stop a command: Claude Code runs the text the
 # install wires, and an exit status of 2 would block the call.
