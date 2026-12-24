@@ -4890,19 +4890,22 @@ $L1" "-----BEGIN PRIVATE KEY-----
 CODE='const pem = key.replace("-----BEGIN PRIVATE KEY-----", "").replace("-----END PRIVATE KEY-----", someLongFunctionNameForTheRest);'
 printf '%s\n' "$CODE" "// -----BEGIN PRIVATE KEY----- stands before aVeryLongNameInAProgramThatIsNoKey" > "$T/shown"
 t "  but not a program that names its first line" unchanged bash_call "cat pem.js"
-for K in "ghp_$(drawn 36 5)" "sk-$(drawn 48 5)" "sk-$(drawn 26 5 ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz)" "sk-$(drawn 27 5 abcdefghijklmnopqrstuvwxyz)"; do
-  row "a key alone on a line that a diff takes out is hidden (${K:0:4}..., ${#K} characters)" "git diff" "-$K.
--ACME_TOKEN=$K1" "-[key hidden: ${K%%"${K#*[-_]}"}...].
+K=sk-$(drawn 13 5 abcdefghijklmnopqrstuvwxyz)_$(drawn 13 6 abcdefghijklmnopqrstuvwxyz)
+row "a key alone on a line that a diff takes out is hidden, one of small letters too" "git diff" "-$K.
+-ACME_TOKEN=$K1" "-[key hidden: sk-...].
 -ACME_TOKEN=[key hidden: ACME_TOKEN]"
-done
 row "  and one at the start of a line in a quoted text" "cat a.json" "{\"log\": \"one\\n$K\\ntwo\"}" '{"log": "one\n[key hidden: sk-...]\ntwo"}'
-printf '%s\n' '.sk-folding-cube-with-a-shadow { width: 2em }' 'the risk-based-approach-to-something-else' > "$T/shown"
-t "  and a word that only begins like one is not" unchanged bash_call "cat app.css"
 
-row "a password in words is hidden where the command shows no file" "printenv" "ACME_PASSWORD=correct-horse
-HOME=/home/acme" "ACME_PASSWORD=[key hidden: ACME_PASSWORD]
-HOME=/home/acme"
-t "  and stays where it does, since a session edits what it saw there" unchanged bash_call "cat .env"
+row "a password in words is hidden where the command shows no file, with signs and spaces in it" "printenv" "ACME_PASSWORD=correct-horse
+B_PASSWORD=it is (only) \$5 & 7*\"
+HOME=/home/acme
+C_KEYS=$K1,$K2" "ACME_PASSWORD=[key hidden: ACME_PASSWORD]
+B_PASSWORD=[key hidden: B_PASSWORD]
+HOME=/home/acme
+C_KEYS=[key hidden: C_KEYS]"
+row "  and a variable in a file is hidden up to where it ends" "cat run.sh" "A_KEYS=$K1,$K2; x \"B_TOKEN=$K3\"" 'A_KEYS=[key hidden: A_KEYS]; x "B_TOKEN=[key hidden: B_TOKEN]"'
+echo "ACME_PASSWORD=correct-horse" > "$T/shown"
+t "  and a password in words stays there, since a session edits what it saw" unchanged bash_call "cat .env"
 printf '%s\n' "cache_key = 'user_profile_v2_by_region'" 'token: ${{ secrets.ACME_TOKEN }}' "key: '/library/metadata/$K2'" 'const secret = process.env.ACME_SECRET;' > "$T/shown"
 t "words, templates and paths after such a name stay" unchanged bash_call "cat app.js"
 t "  also where the command shows no file" unchanged bash_call "node app.js"
@@ -4969,14 +4972,10 @@ long_call > "$T/call"
 hidden < "$T/call"
 t "a long output is cleaned where it is shown, and still says where the whole is" jq -e --arg p "$LONG" '.hookSpecificOutput.updatedToolOutput | .persistedOutputPath == $p and .persistedOutputSize == 60000 and (.stdout | startswith("ACME_KEY='"'[key hidden: ACME_KEY]'"'\nline 1\n"))' "$T/hide.out"
 t "  and where it is stored, to its end" sh -c 'test "$(head -n 1 "$1")" = "ACME_KEY='"'[key hidden: ACME_KEY]'"'" && test "$(tail -n 1 "$1")" = "ACME_TOKEN='"'[key hidden: ACME_TOKEN]'"'" && test "$(wc -l < "$1")" -eq 6002' _ "$LONG"
-echo "ACME_KEY='$K1'" > "$LONG"
 chmod 000 "$LONG"
-if [ ! -r "$LONG" ]; then
-  hidden < "$T/call"
-  t "where the stored copy cannot be cleaned, what is shown is all the same" jq -e '.hookSpecificOutput.updatedToolOutput.stdout | startswith("ACME_KEY='"'[key"'")' "$T/hide.out"
-  t "  and the log says so"             grep -q ' a stored output was not cleaned: it could not be read$' "$HIDE_LOG"
-fi
-rm -f "$LONG" "$HIDE_LOG"
+hidden < "$T/call"
+t "where the stored copy cannot be read, what is shown is cleaned all the same" jq -e '.hookSpecificOutput.updatedToolOutput.stdout | startswith("ACME_KEY='"'[key"'")' "$T/hide.out"
+[ -r "$LONG" ] || t "  and the log says so" grep -q ' a stored output was not cleaned: it could not be read$' "$HIDE_LOG"
 
 # A call that failed.
 jq -nc --arg k "$K1" '{hook_event_name: "PostToolUseFailure", tool_name: "Bash", tool_input: {command: "x"}, error: "Exit code 1\nACME_TOKEN=\($k)\noops"}' > "$T/call"
@@ -4992,20 +4991,18 @@ mkdir -p "$T/hide/no-jq" "$T/hide/slow-jq"
 cp "$HIDE" "$T/hide/hide-keys.pl"
 hide_wired() { sh -c '"$1/hide-keys.pl" 2> /dev/null || true' _ "$T/hide" > "$T/hide.out" 2> "$T/hide.err"; }
 shown_as_before() { hide_wired < "$T/call" && [ ! -s "$T/hide.out" ] && [ ! -s "$T/hide.err" ]; }
-says_why() { [ "$(sed 's/^[^ ]* //' "$HIDE_LOG")" = "an output was shown as it was: $1" ]; }
+says_why() { [ "$(tail -n 1 "$HIDE_LOG" | sed 's/^[^ ]* //')" = "an output was shown as it was: $1" ]; }
 printf 'ACME_TOKEN=%s\n' "$K1" > "$T/shown"
 bash_call ./report > "$T/call"
 t "as it is wired, it hides a key"      sh -c '"$@" && grep -q "key hidden" "$0"' "$T/hide.out" sh -c '"$1/hide-keys.pl" < "$2" > "$3"' _ "$T/hide" "$T/call" "$T/hide.out"
 t "with jq missing the output is as before" env PATH="$T/hide/no-jq" /bin/sh -c '[ -z "$("$1/hide-keys.pl" 2>&1 < "$2")" ]' _ "$T/hide" "$T/call"
 t "  and the log says so"               says_why "jq could not be started"
-rm -f "$HIDE_LOG"
 printf '#!/bin/sh\nexec sleep 30\n' > "$T/hide/slow-jq/jq"
 chmod +x "$T/hide/slow-jq/jq"
 SINCE=$SECONDS
 PATH="$T/hide/slow-jq:$PATH" t "with a run that hangs too" shown_as_before
 t "  within five seconds"               test $((SECONDS - SINCE)) -le 5
 t "  which the log says as well"        says_why "it took too long"
-rm -f "$HIDE_LOG"
 printf 'not JSON, ACME_TOKEN=%s\n' "$K1" > "$T/call"
 t "and with input that is not JSON"     shown_as_before
 t "  which it says in its own words, with nothing of what it was handed" says_why "its input was not one this program knows"

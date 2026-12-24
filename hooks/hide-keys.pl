@@ -87,7 +87,7 @@ sub chance {
 # Whether a value after such a name is plainly something else than a key.
 sub plain {
     my $value = shift;
-    return length $value < 8 || $value =~ /^[\d.,:-]+$|^[.~]?\/|^\W+$|[\$<{(\[*]|^\w+(?:(?:\.|::)[A-Za-z_]+)+$|^[A-Z]+(?:_[A-Z]+)+$/;
+    return length $value < 8 || $value =~ /^[\d.,:-]+$|^[.~]?\/|^\W+$|^[\$<{(\[]|\$[{(]|\{\{|^\w+\(|^\w+(?:(?:\.|::)[A-Za-z_]+)+$|^[A-Z]+(?:_[A-Z]+)+$/;
 }
 
 # Hides the keys in a text, in place, and returns the names they stood under.
@@ -97,6 +97,9 @@ sub hide {
     my $from = 0;
     while ($$text =~ /(?<![A-Za-z0-9_.-])(?=[A-Za-z0-9_.-]*?$WORD)([A-Za-z0-9_.-]++)($BETWEEN)(?:(?:Bearer|Basic|Token)[ \t]+)?/gio) {
         my ($name, $between) = ($1, $2);
+        # A variable as `printenv` shows it has any signs in it, and ends with the line.
+        my $variable = $between eq '=' && $name =~ /^[A-Z][A-Z0-9_]*$/;
+        my $line = $variable && !$file && (!$-[1] || substr($$text, $-[1] - 1, 1) eq "\n");
         my $after = my $start = pos $$text;
         my ($value, $cut);
         if ($$text =~ /\G(\\*)(["'`])/gc) {
@@ -104,9 +107,11 @@ sub hide {
             my $inside = $1 eq '' ? $quoted{$2} : $quoted_twice{$2};
             $$text =~ /\G$inside/gc;
             $value = $1;
-            $cut = $$text =~ /\G(?:\n|\z)/;
+            $cut = $$text =~ /\G(?:\r?\n|\z)/;
         } else {
-            $$text =~ /\G([^\s"'`<>&;,|(){}\[\]\\=]*={0,2})/gc;
+            $line ? $$text =~ /\G([^\r\n]*)/gc
+                : $variable ? $$text =~ /\G([^\s"'`<>\\]*(?<![;,&|)]))/gc
+                : $$text =~ /\G([^\s"'`<>&;,|(){}\[\]\\=]*={0,2})/gc;
             $value = $1;
         }
         my $key = $value !~ /^\[key hidden/ && (chance($value)
@@ -139,9 +144,7 @@ sub hide {
         my ($beginning, undef, $least, $form) = @$_;
         next if index($$text, $beginning) < 0;
         $$text =~ s{$form(\z)?}{
-            # Small words with hyphens between them, after sk-, are a name in a stylesheet.
-            my $whole = length $1 >= $least && ($beginning ne 'sk-' || $1 =~ /[A-Z0-9]|[a-z]{20}/);
-            $whole || defined $2 && length $1 >= 4 ? do { push @names, "$beginning..."; "[key hidden: $beginning...]" } : $&;
+            length $1 >= $least || defined $2 && length $1 >= 4 ? do { push @names, "$beginning..."; "[key hidden: $beginning...]" } : $&;
         }ge;
     }
     return @names;
@@ -233,7 +236,6 @@ sub main {
 sub json {
     my $text = shift;
     $text =~ s/(["\\])/\\$1/g;
-    $text =~ s/\n/\\n/g;
     $text =~ s/([\x00-\x1f])/sprintf '\\u%04x', ord $1/ge;
     return qq("$text");
 }
