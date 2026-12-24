@@ -402,11 +402,10 @@ sub numbered {
 }
 
 # Leave the note with which the hook answers the next command of the agent that started the one about
-# to be stopped. %$one is that command, %$p the table, $level the memory left. Every agent of the
-# session that has run this very text gets one, since nothing tells which of them started this one,
-# and where none has, every agent there is. It quotes nothing of a command line, which can hold secrets
-# that Claude has not seen: it says when the command started, and names the program of the largest
-# process where the kernel gave that. The name that ps gives is the first word of the command line.
+# to be stopped (%$one; %$p is the table, $level the memory left). Every agent of the session that has
+# run this very text gets one, since nothing tells which of them started this one, and where none has,
+# every agent there is. It quotes nothing of a command line, which can hold secrets that Claude has not
+# seen, and so gives no name that comes from ps, which is the first word of one.
 sub leave_note {
     my ($state, $one, $p, $level) = @_;
     # The oldest is the command's shell, while that is there.
@@ -445,7 +444,6 @@ sub guard {
     my $floor = floor() // do { print STDERR "baseline guard: baseline.memoryFloor must be a whole number of percent from 0 to 99\n"; return 3 };
     if ($floor == 0) { print "The guard is turned off: baseline.memoryFloor is 0.\n"; return 0 }
     open(my $lock, '>>', "$state.lock") or do { print STDERR "baseline guard: cannot write $state.lock\n"; return 1 };
-    mkdir "$state.d";
     # Another command may be looking whether a guard holds it, which takes no time.
     my $held;
     for (1 .. 3) { last if $held = flock($lock, LOCK_EX | LOCK_NB); sleep 0.1 }

@@ -1980,6 +1980,7 @@ t "a nested claude in a folder with a space in its name is no part of the comman
 # The hook as an install holds it, on the state of the guard under test.
 mkdir -p "$G/install/hooks" "$G/install/.git"
 cp "$SRC/hooks/memory.sh" "$G/install/hooks/"
+mkdir "$G/state.d"
 ln -s "$G/state.d" "$G/install/.git/baseline-memory.d"
 hook() {  # hook <pid of claude> <agent, or main> <command>: what the hook answers, in $T/hook.out
   jq -nc --arg s "${SESSION:-s-1}" --arg a "$2" --arg c "$3" '{session_id: $s, hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $c}} + if $a == "main" then {} else {agent_id: $a} end' |
@@ -1993,7 +1994,6 @@ ONE="perl \"$G/idle.pl\" heavy \"it is é\""
 session app "$ONE" "$LIGHT"
 guard
 within 10 running heavy
-within 5 test -d "$G/state.d"
 t "with nothing to hand over a command runs as before" says_nothing "$CLAUDE" a7 "$ONE
 "
 hook "$CLAUDE" main "$LIGHT"
@@ -2041,8 +2041,7 @@ t "  each with its own"                 grep -qF "not known" "$T/hook.out"
 t "  and the third runs"                says_nothing 5 main ls
 rm "$G/install/.git/baseline-memory.d"
 for n in 1 2 3 4 5 6 7 8; do hook 6 "a$n" ls & done
-within 5 sh -c '[ "$(ls "$1" | grep -c "^6[.].*[.]ran$")" -eq 8 ]' _ "$G/install/.git/baseline-memory.d"
-t "each of several agents that start at once is noted, with no folder there yet" sh -c '[ "$(ls "$1" | grep -c "^6[.].*[.]ran$")" -eq 8 ]' _ "$G/install/.git/baseline-memory.d"
+t "each of several agents that start at once is noted, with no folder there yet" within 5 sh -c '[ "$(ls "$1" | grep -c "^6[.].*[.]ran$")" -eq 8 ]' _ "$G/install/.git/baseline-memory.d"
 
 # Nothing that is wrong with the hook or its files may stop a command: Claude Code runs the text the
 # install wires, and an exit status of 2 would block the call.
@@ -2055,7 +2054,7 @@ echo '{"hookSpecificOutput": {}}' > "$CLONE/.git/baseline-memory.d/77.s-7.main.t
 chmod 000 "$CLONE/.git/baseline-memory.d/77.s-7.main.told.1" "$CLONE/.git/baseline-memory.d/77.s-7.main.ran"
 t "so it does with the guard's files unreadable" wired_runs
 mkdir "$T/no-jq"
-for n in sh bash cat mv rm dirname git; do ln -s "$(command -v "$n")" "$T/no-jq/$n"; done
+for n in sh bash cat mkdir mv rm dirname git; do ln -s "$(command -v "$n")" "$T/no-jq/$n"; done
 HOOK_PATH="$T/no-jq" t "and without jq" wired_runs
 cp "$WIRED_HOOK" "$T/hook.keep"
 echo 'if then (' > "$WIRED_HOOK"

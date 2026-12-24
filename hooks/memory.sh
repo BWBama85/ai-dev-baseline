@@ -18,7 +18,6 @@ main() {
   dir=$root/.git
   [ -d "$dir" ] || dir=$(git -C "$root" rev-parse --absolute-git-dir) || return
   dir=$dir/baseline-memory.d
-  # Made before any guard runs: one started later can stop a command noted now.
   mkdir -p "$dir" || return
   # The number is the one numbered() in bin/memory works out.
   said=$(jq -r '"\(.session_id) \(.agent_id // "main") \(.tool_input.command | sub("\\s+$"; "") | reduce explode[] as $c (0; (. * 31 + $c) % 4294967291))"') || return
