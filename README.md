@@ -106,8 +106,10 @@ in, so there the projects cannot be told apart. Memory is the physical footprint
 Monitor: the resident size that `ps` shows leaves out compressed and graphics memory. A process
 that no open session started counts to the rest of the machine, and a reading that fails is named.
 
-**The guard.** `baseline guard`, started by hand on a Mac, watches the share of memory the kernel
-counts as left. When that falls to the floor, 25 percent, it pauses every command of the open Claude
+**The guard.** On a Mac a guard runs by itself while sessions work: each shell command of a session
+sees to it that one is there, and it ends once no session has run a command for half an hour. To
+turn it off, set `git config --global baseline.memoryFloor 0`. It watches the share of memory
+the kernel counts as left. When that falls to the floor, 25 percent, it pauses every command of the open Claude
 sessions, sees what each of them holds, and stops the one that holds the most with everything it
 started: it asks first, and kills what is left after three seconds. The others go on, and so they
 do when the guard itself is killed in between. It never stops a command that holds less than 1 GB,
@@ -120,9 +122,8 @@ next shell command of the agent that had started it with when that one, or what 
 how much it held and what the Mac had left, and never with its text, which can hold secrets. That one
 command is not run, and can be run again. Every agent of the session that ran the same command is
 told, and where none is known to have, every one that has run a command. Only you set another floor,
-for the machine: `git config --global baseline.memoryFloor 20`. With 0 the guard is off. A project's
-own setting is not read. `baseline load` says whether a guard is running, and
-`baseline load --days <n>` prints what it recorded over the last days: by project the most one
+for the machine: `git config --global baseline.memoryFloor 20`. A project's own setting is not read.
+`baseline load` says whether a guard is running, and `baseline load --days <n>` prints what it recorded over the last days: by project the most one
 command held, each command it stopped, and the lowest level the machine reached. The record is kept
 on your machine, outside every project, and holds no command's text: `.git/baseline-memory.jsonl` in
 the clone your install points at.
@@ -141,7 +142,7 @@ the clone your install points at.
 | `/release` | `~/.claude/skills/release` | Cuts a release of a project that has them |
 | `/next` | `~/.claude/skills/next` | Says what to do next: the issue to build, a release, or nothing |
 | `baseline` | `~/.claude/baseline/bin/baseline` | `ready`, `review`, `research`, `approved`, `pr`, `usage`, `load`, `guard`, `answer`, `next`, `update`, `doctor`, `version` |
-| Settings | `~/.claude/settings.json` | One update hook, on a Mac the hook that tells a session what the memory guard stopped, the entries that let `baseline` run with no prompt, and the hooks that record Claude's time where you turned that on |
+| Settings | `~/.claude/settings.json` | One update hook, on a Mac the hook that starts the memory guard and tells a session what it stopped, the entries that let `baseline` run with no prompt, and the hooks that record Claude's time where you turned that on |
 
 The files are symlinks into one clone of this repository. Nothing is installed for Codex or
 Gemini: they are handed a prompt when a review runs.

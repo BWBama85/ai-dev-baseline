@@ -6,7 +6,10 @@
 #
 #   memory load <state> [<days>]   Print, for each project, what its open sessions hold now, or what
 #                                  the guard recorded over the last <days> days.
-#   memory guard <state>           Watch the memory, until it is ended or turned off.
+#   memory guard <state>           Watch the memory, until it is ended or turned off, this file has
+#                                  changed, or no session has run a command for half an hour.
+#   memory start <state>           The same, apart from the hook that starts it.
+#   memory end <state>             End the guard that is running.
 #
 # A process belongs to the session it descends from. One whose parents have ended (a `nohup` job)
 # belongs to the session its process group's shell descends from, or that the environment it was
@@ -231,6 +234,10 @@ sub load {
 
 # --- the guard ------------------------------------------------------------------------------------
 
+# How often the guard looks at more than the level, and how long it stays while no session runs a
+# command, in seconds.
+our ($often, $stay) = (60, 1800);
+
 # The least a command holds, in MB, for it to be stopped.
 use constant SMALL => 1024;
 
@@ -449,8 +456,8 @@ sub guard {
     my $held;
     for (1 .. 3) { last if $held = flock($lock, LOCK_EX | LOCK_NB); sleep 0.1 }
     if (!$held) { print "A guard is running already.\n"; return 0 }
-    # The floor it goes by, for baseline load.
-    my $say = sub { truncate $lock, 0; print $lock "$floor\n" };
+    # The floor it goes by, for baseline load, and its pid, for `memory end`.
+    my $say = sub { truncate $lock, 0; print $lock "$floor $$\n" };
     $lock->autoflush(1);
     $say->();
     print "The guard is running: at $floor% of memory left it stops the session command that holds the most.\n";
@@ -583,7 +590,8 @@ sub guard {
 
     # $looked is the level at which nothing was found to stop. It looks again only once clearly less
     # is left, or the level has been well over the floor in between.
-    my ($looked, $again, $asked, $weighed, $weighed_at) = (undef, 0, time, 0, 100);
+    my ($looked, $again, $asked, $weighed, $weighed_at, $active) = (undef, 0, time, 0, 100, time);
+    my $release = join ' ', (stat __FILE__)[1, 7, 9];
     my $due = sub {
         my $now = $level->() // return 0;
         return $now <= $floor && time >= $again && (!defined $looked || $now <= $looked - 3);
@@ -596,24 +604,34 @@ sub guard {
                 my $stopped = $relieve->($now);
                 $looked = defined $stopped && !$stopped ? $now : undef;
                 $again = time + 30 unless defined $stopped;
-            } elsif (time - $weighed >= 60 || $now <= $weighed_at - 5 && time - $weighed >= 10) {
+            } elsif (time - $weighed >= $often || $now <= $weighed_at - 5 && time - $weighed >= 10) {
                 # Memory can be gone before a program has answered, so the level is watched meanwhile.
                 local $enough = $due;
                 my $p = $table->();
                 my $c = $p ? commands($p) : {};
-                # What was noted for a session that has ended.
+                $active = time if %$c;
+                # What the hook notes says when a session last ran a command. That of one that has ended goes.
                 if ($p && opendir(my $d, "$state.d")) {
-                    for (readdir $d) { unlink "$state.d/$_" if /^(\d+)\./ && !$p->{$1} }
+                    for (map { "$state.d/$_" } grep { /^\d+\./ } readdir $d) {
+                        my $at = (stat)[9] // 0;
+                        $active = $at if $at > $active;
+                        unlink if m{/(\d+)\.[^/]*$} && !$p->{$1};
+                    }
                 }
+                # Decided only here, where it has just looked. The next command starts another one.
+                return 0 if $p && time - $active >= $stay;
                 $note->(%$c ? $weigh->($c, $p) // [] : []);
                 ($weighed, $weighed_at) = (time, $now);
             }
         }
-        if (time - $asked >= 60) {
+        # A new release starts its own at the next command.
+        return 0 if (join ' ', (stat __FILE__)[1, 7, 9]) ne $release;
+        if (time - $asked >= $often) {
             local $enough = $due;
+            my $was = $floor;
             $floor = floor() // $floor;
             return 0 if $floor == 0;
-            $say->();
+            $say->() if $floor != $was;
             $asked = time;
         }
         sleep 0.1;
@@ -654,18 +672,34 @@ sub history {
     return 0;
 }
 
-# Whether a guard is running: one holds its lock, and has written the floor it goes by into it.
+# Whether a guard is running: one holds its lock, and has written the floor it goes by and
+# its pid into it.
 sub guarded {
     my ($state) = @_;
     if (open(my $lock, '<', "$state.lock")) {
-        return 'A guard is running, with its floor at ' . (<$lock> =~ /^(\d+)$/ ? $1 : '?') . '%.' if !flock($lock, LOCK_SH | LOCK_NB);
+        return 'A guard is running, with its floor at ' . (<$lock> =~ /^(\d+) / ? $1 : '?') . '%.' if !flock($lock, LOCK_SH | LOCK_NB);
     }
     return 'No guard is running' . ((floor() // 1) == 0 ? ': baseline.memoryFloor is 0, which turns it off.' : '.');
 }
 
+# End the guard that is running, if one is. Its helper lets what is paused go on. One that a hook has
+# just started waits up to 0.3 seconds for the lock, and is ended as well.
+sub end_guard {
+    my ($state) = @_;
+    for (1 .. 6) {
+        open(my $lock, '<', "$state.lock") or return 0;
+        kill 'TERM', $1 if !flock($lock, LOCK_SH | LOCK_NB) && (<$lock> // '') =~ /^\d+ (\d+)$/;
+        close $lock;
+        sleep 0.1;
+    }
+    return 0;
+}
+
 sub main {
     my ($what, $state, @rest) = @_;
-    if ($what eq 'guard') { $patience = 15; return guard($state) }
+    return end_guard($state) if $what eq 'end';
+    if ($what eq 'start') { POSIX::setsid(); chdir '/' }   # it outlives the hook, and holds no folder
+    if ($what =~ /^(?:guard|start)$/) { $patience = 15; return guard($state) }
     return history($state, @rest) if @rest;
     my $rc = load();
     print guarded($state), "\n";

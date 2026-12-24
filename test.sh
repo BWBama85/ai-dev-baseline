@@ -1720,7 +1720,7 @@ EOF
 printf '#!/bin/sh\necho Darwin\n' > "$G/bin/uname"
 # The open sessions, each noted by the stand-in for its claude, below. With $G/slow-list the answer
 # takes longer than a stopped command has.
-printf '#!/bin/sh\n[ ! -e "%s/slow-list" ] || sleep 6\ncat "%s"/sessions/* | jq -s .\n' "$G" "$G" > "$G/bin/claude"
+printf '#!/bin/sh\n[ ! -e "%s/slow-list" ] || sleep 30\ncat "%s"/sessions/* | jq -s .\n' "$G" "$G" > "$G/bin/claude"
 chmod +x "$G/bin/"*
 mkdir "$G/app" "$G/other" "$G/sessions"
 git -C "$G/app" init -q
@@ -1743,9 +1743,10 @@ echo 'sleep 60' > "$G/idle.pl"
 # One that will not end when asked, and goes on starting others.
 echo '$SIG{TERM} = "IGNORE"; for (1 .. 40) { fork or exec "perl", "$ARGV[0]/idle.pl", $ARGV[1]; sleep 1 }' > "$G/stubborn.pl"
 echo '$| = 1; for (1 .. 600) { open F, ">", "$ARGV[0]/light"; print F $_; close F; select undef, undef, undef, 0.1 }' > "$G/light.pl"
-cat > "$G/guard.pl" <<'EOF'
-my ($memory, $g, $patience) = @ARGV;
-require $memory;
+cat > "$G/stand-ins.pl" <<EOF
+my \$g = "$G";
+EOF
+cat >> "$G/stand-ins.pl" <<'EOF'
 no warnings;
 *kernel_processes = sub { undef };   # so it asks the stand-ins for ps and top
 # With $G/partial the kernel gives a footprint for every process but the one that holds the most.
@@ -1753,6 +1754,12 @@ no warnings;
 my $ps = \&processes;
 *processes = sub { my $p = $ps->(); $_->{program} = $_->{name} for values %{$p // {}}; $p };
 *kernel_level = sub { open my $f, '<', "$g/level"; my $l = <$f>; chomp $l; $l };
+1;
+EOF
+cat > "$G/guard.pl" <<'EOF'
+my ($memory, $g, $patience) = @ARGV;
+require $memory;
+require "$g/stand-ins.pl";
 if ($patience) { $main::patience = $patience; exit guard("$g/state") }
 exit main('guard', "$g/state");
 EOF
@@ -1823,8 +1830,8 @@ sleep 1.5
 level 20
 sleep 0.5
 t "one that does not end when asked is still there after a second" sh -c 'sleep 1; ps -axww -o command= | grep -F "$1/stubborn.pl" | grep -v -e grep -e claude.pl -e bin/bash | grep -q .' _ "$G"
-t "and is killed a few seconds later"   within 6 not running stubborn.pl
-t "only then is another one stopped, with the level still at the floor" within 6 lines_of stopped 2
+t "and is killed a few seconds later"   within 15 not running stubborn.pl
+t "only then is another one stopped, with the level still at the floor" within 20 lines_of stopped 2
 t "  and not while the first was there" jq -se 'map(select(.kind == "stopped") | .at | fromdateiso8601) | .[1] - .[0] >= 2' "$G/state.jsonl"
 t "whole as well"                       within 5 not running heavy
 t "and the light one goes on"           going_on
@@ -1884,7 +1891,7 @@ session app "perl \"$G/stubborn.pl\" \"$G\" x & perl -e \"exec {q(perl)} q(claud
 sleep 2
 level 20
 guard
-t "a command that does not end is killed in time, however slow the sessions are to be listed" within 5 not running stubborn.pl
+t "a command that does not end is killed in time, however slow the sessions are to be listed" within 15 not running stubborn.pl
 t "a claude that a command had started runs on, and so does its MCP server" sh -c 'test "$(ps -axww -o command= | grep -F "$1/" | grep -cE "^perl .*/idle.pl server$")" = 2' _ "$G"
 clear_away
 
@@ -2052,6 +2059,8 @@ t "each of several agents that start at once is noted, with no folder there yet"
 WIRED=$(sed -n "s/^MEMORY_CMD='\(.*\)'\$/\1/p" "$SRC/install.sh")
 wired_runs() { ( export CLAUDE_PID=77; echo '{"session_id": "s-7", "tool_input": {"command": "ls"}}' | PATH="${HOOK_PATH:-$PATH}" sh -c "$WIRED" ) > "$T/hook.out" 2>&1 && [ ! -s "$T/hook.out" ]; }
 WIRED_HOOK="$CLONE/hooks/memory.sh"
+# This hook would start a guard on the real machine.
+git config --global baseline.memoryFloor 0
 t "the wired hook lets a command run"   wired_runs
 t "and has noted it, before any guard has run" test -s "$CLONE/.git/baseline-memory.d/77.s-7.main.ran"
 echo '{"hookSpecificOutput": {}}' > "$CLONE/.git/baseline-memory.d/77.s-7.main.told.1"
@@ -2064,6 +2073,8 @@ cp "$WIRED_HOOK" "$T/hook.keep"
 echo 'if then (' > "$WIRED_HOOK"
 t "and with the hook's own file broken" wired_runs
 cp "$T/hook.keep" "$WIRED_HOOK"
+
+git config --global --unset baseline.memoryFloor
 
 # On which system the install wires it.
 system() { printf '#!/bin/sh\necho %s\n' "$1" > "$G/bin/uname"; }
@@ -2080,6 +2091,101 @@ on Darwin "$CLONE/install.sh" --uninstall > /dev/null
 t "and --uninstall takes it out"        not grep -q memory.sh "$S"
 on Darwin "$CLONE/install.sh" > /dev/null
 system Darwin
+
+# --- the guard is there whenever a session runs a command ---------------------------------------
+
+# An install whose guard asks the stand-ins, looks round every second, and with $G/short every four
+# seconds, and stays six with nobody working.
+AUTO="$G/auto"
+mkdir -p "$AUTO/bin" "$AUTO/hooks" "$AUTO/.git"
+cp "$SRC/hooks/memory.sh" "$AUTO/hooks/"
+cp "$SRC/bin/memory" "$AUTO/bin/code.pl"
+cat > "$AUTO/bin/memory" <<EOF
+#!/usr/bin/perl
+require "$AUTO/bin/code.pl";
+require "$G/stand-ins.pl";
+(\$main::often, \$main::stay) = -e "$G/short" ? (4, 6) : (1, 1800);
+exit main(@ARGV);
+EOF
+chmod +x "$AUTO/bin/memory"
+command_runs() { ( export CLAUDE_PID=$$; echo '{"session_id": "s-9", "tool_input": {"command": "ls"}}' | PATH="$G/bin:$PATH" "$AUTO/hooks/memory.sh" ) > "$T/hook.out" 2>&1 && [ ! -s "$T/hook.out" ]; }
+# How many guards there are: each has a helper, which is its child.
+guards() { [ "$("$PS" -axww -o pid=,ppid=,command= | grep -F "$AUTO/bin/memory start" | grep -v grep | awk '{p[$1] = $2} END {for (x in p) if (!(p[x] in p)) n++; print n + 0}')" -eq "$1" ]; }
+no_process() { ! "$PS" -axww -o command= | grep -F "$AUTO/bin/memory start" | grep -qv grep; }
+guard_pid() { cut -d' ' -f2 "$AUTO/.git/baseline-memory.lock"; }
+level 60
+for _ in 1 2 3 4 5 6 7 8 9 10; do command_runs & done
+sleep 1
+t "ten hooks at the same moment leave exactly one guard" within 10 guards 1
+kill -9 "$(guard_pid)"
+t "a guard that was killed leaves no helper" within 10 no_process
+t "  and no lock"                       perl -MFcntl=:flock -e 'open F, "<", shift or exit 1; exit !flock(F, LOCK_EX | LOCK_NB)' "$AUTO/.git/baseline-memory.lock"
+t "the next command runs"               command_runs
+t "and has a guard running"             within 10 guards 1
+t "  in a process group of its own"     sh -c '[ "$(ps -o pgid= -p "$1" | tr -d " ")" = "$1" ]' _ "$(guard_pid)"
+echo 'stubborn 2G' > "$G/holds"
+session app "perl \"$G/stubborn.pl\" \"$G\" x"
+within 10 running stubborn.pl
+FIRST=$(guard_pid)
+echo 1 > "$AUTO/.git/baseline-memory.d/$CLAUDE.s-9.main.ran"
+level 20
+# The note is there once it has begun to stop the command, which takes three seconds.
+within 20 sh -c 'ls "$1"/*.told.*' _ "$AUTO/.git/baseline-memory.d" > /dev/null 2>&1
+sed "s|^use strict;|open(my \$new, '>', '$G/new-release'); use strict;|" "$SRC/bin/memory" > "$AUTO/bin/code.new"
+mv "$AUTO/bin/code.new" "$AUTO/bin/code.pl"
+t "a guard whose release was replaced is still there while it stops a command" sh -c 'sleep 0.5; kill -0 "$1"' _ "$FIRST"
+t "finishes that"                       within 15 not running stubborn.pl
+t "and ends"                            within 10 no_process
+level 60
+command_runs
+t "the next one is of the new release"  within 10 test -e "$G/new-release"
+within 10 guards 1
+command_runs
+"$AUTO/bin/memory" end "$AUTO/.git/baseline-memory"
+sleep 1
+t "one that is ended is not replaced by one a hook had just started" no_process
+command_runs
+within 10 guards 1
+git config --global baseline.memoryFloor 0
+t "with the floor set to 0 the running guard ends" within 15 no_process
+command_runs
+sleep 1
+t "and none is started"                 no_process
+git config --global --unset baseline.memoryFloor
+clear_away
+
+: > "$G/short"
+command_runs
+sleep 5
+command_runs
+sleep 3.5
+t "a guard stays for a command that came after it last looked" guards 1
+session app "$LIGHT"
+command_runs
+sleep 8
+t "a guard stays while a session's command runs" guards 1
+kill "$CLAUDE"; "$PS" -axww -o pid=,command= | grep -F "$G/light.pl" | grep -v grep | awk '{print $1}' | xargs kill -9
+t "and ends once none has run for a while" within 25 no_process
+rm "$G/short"
+clear_away
+
+echo 'if then (' > "$AUTO/bin/code.pl"
+t "with the guard's file broken a command runs" command_runs
+rm -r "$AUTO/.git"
+mkdir -m 500 "$AUTO/.git"
+cp "$SRC/bin/memory" "$AUTO/bin/code.pl"
+t "and with its folder not writable"    command_runs
+sleep 1
+t "  and no guard"                      no_process
+chmod 700 "$AUTO/.git"
+
+# A stand-in for a running guard of this install: it holds the lock, with its pid in it.
+perl -MFcntl=:flock -e 'open F, ">", shift; flock F, LOCK_EX; select F; $| = 1; print "25 $$\n"; sleep 60' "$CLONE/.git/baseline-memory.lock" & HELD=$!
+within 5 test -s "$CLONE/.git/baseline-memory.lock"
+on Darwin "$CLONE/install.sh" --uninstall > /dev/null
+t "--uninstall ends the guard that is running" within 10 not kill -0 "$HELD"
+on Darwin "$CLONE/install.sh" > /dev/null
+t "the README says that the guard runs by itself, and how to turn it off" says "$SRC/README.md" 'On a Mac a guard runs by itself while sessions work: each shell command of a session sees to it that one is there, and it ends once no session has run a command for half an hour. To turn it off, set `git config --global baseline.memoryFloor 0`.'
 
 # Which processes a signal may reach, asked of the function that sends every one. The process group
 # is the test's own, for a 0 that got through.

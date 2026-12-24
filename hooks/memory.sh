@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-# Claude Code PreToolUse hook for shell commands, on macOS: tells a session what the memory guard
-# (`baseline guard`) stopped, before it runs another command.
+# Claude Code PreToolUse hook for shell commands, on macOS: sees that the memory guard (`baseline
+# guard`) is running, and tells a session what it stopped, before it runs another command.
+#
+# It starts a guard each time. One that finds another running, or that is turned off, ends at once, so
+# nothing here has to know whether one is there.
 #
 # The guard cannot see which agent of a session started a command, so this notes it, in a file for each
 # agent, <state>.d/<pid of claude>.<session>.<agent>.ran: for each command a number worked out from the
@@ -17,6 +20,7 @@ main() {
   root=$(cd "$(dirname "$0")/.." && pwd -P) || return
   dir=$root/.git
   [ -d "$dir" ] || dir=$(git -C "$root" rev-parse --absolute-git-dir) || return
+  "$root/bin/memory" start "$dir/baseline-memory" < /dev/null > /dev/null 2>&1 &
   dir=$dir/baseline-memory.d
   mkdir -p "$dir" || return
   # The number is the one numbered() in bin/memory works out.

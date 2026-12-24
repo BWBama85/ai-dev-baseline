@@ -133,13 +133,15 @@
 #       processes, and the lowest level the machine reached.
 #       Exit 0 · 1 something could not be read, and it says what · 3 usage, or not macOS.
 #   baseline guard
-#       Watch this Mac's memory until it is ended. When the share the kernel counts as left falls to
-#       the floor, pause every command of the Claude sessions, see what each holds, stop the one that
-#       holds the most with all it started (asked first, killed after three seconds), and let the
-#       others go on. One that holds under 1 GB is never stopped, and nothing but a session's command
-#       ever is. Only the owner sets another floor, for the machine, or turns the guard off with 0:
-#       `git config --global baseline.memoryFloor 25`. It records what each project took in
-#       .git/baseline-memory.jsonl in the install, with no command's text.
+#       Watch this Mac's memory. A hook starts it before a session's shell command, so nobody has
+#       to. When the share the kernel counts as left falls to the floor, pause every command of the
+#       Claude sessions, see what each holds, stop the one that holds the most with all it started
+#       (asked first, killed after three seconds), and let the others go on. One that holds under 1
+#       GB is never stopped, and nothing but a session's command ever is. Only the owner sets
+#       another floor, for the machine, or turns the guard off with 0: `git config --global
+#       baseline.memoryFloor 25`. It records what each project took in .git/baseline-memory.jsonl in
+#       the install, with no command's text. It ends by itself once no session has run a command for
+#       half an hour, and when a new release has replaced it.
 #       Exit 0 one is running already, or it is turned off · 1 it cannot write its files · 3 usage, or not macOS.
 #   baseline answer <thread-id> <reply-file>
 #       Reply to a review thread on a pull request and mark it resolved.
