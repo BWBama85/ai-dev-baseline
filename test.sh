@@ -4807,6 +4807,189 @@ t "and nothing is opened blind"         not test -e "$STUB/ghw.created"
 
 fi
 
+if part keys; then
+
+# --- keys are hidden from sessions --------------------------------------------------------------
+
+HIDE="$SRC/hooks/hide-keys.pl"
+HIDE_LOG="$HOME/.local/state/baseline/hide-keys.log"
+t "the program that hides keys compiles" perl -wc "$HIDE"
+
+# The invented keys are drawn here and stand in no file of the repository.
+drawn() { perl -e 'srand $ARGV[1]; my @c = split //, $ARGV[2] || join "", "A".."Z", "a".."z", 0 .. 9; print map { $c[rand @c] } 1 .. $ARGV[0]' "$@"; }  # drawn <length> <seed> [<characters>]
+K1=$(drawn 40 1); K2=$(drawn 32 2 0123456789abcdef); K3=$(drawn 24 3)
+# What Claude Code hands a hook after a call, and what the session then sees.
+bash_call() { jq -nc --arg c "$1" --rawfile o "$T/shown" '{session_id: "s-1", hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: {command: $c}, tool_response: {stdout: ($o | rtrimstr("\n")), stderr: "", interrupted: false, isImage: false}}'; }
+read_call() { jq -nc --rawfile o "$T/shown" '{hook_event_name: "PostToolUse", tool_name: "Read", tool_input: {file_path: "/x"}, tool_response: {type: "text", file: {filePath: "/x", content: $o, numLines: 1, startLine: 1, totalLines: 1}}}'; }
+hidden() { "$HIDE" > "$T/hide.out" 2> "$T/hide.err"; }
+now_shows() { [ "$(jq -r '.hookSpecificOutput.updatedToolOutput.stdout' "$T/hide.out")" = "$1" ]; }
+row() { # row <name> <command> <what it printed> <what the session is to see>
+  printf '%s\n' "$3" > "$T/shown"
+  bash_call "$2" | hidden
+  t "$1" now_shows "$4"
+}
+unchanged() { "$@" | hidden && [ ! -s "$T/hide.out" ]; }
+
+row "a key whose name ends in TOKEN is hidden, and nothing beside it" 'sed -n 85,140p conf.php | grep -v "KEY\|PASS"' \
+  "define( 'ACME_URL', 'https://acme.example' );
+define( 'ACME_TOKEN', '$K1' ); // from the shop" "define( 'ACME_URL', 'https://acme.example' );
+define( 'ACME_TOKEN', '[key hidden: ACME_TOKEN]' ); // from the shop"
+row "so is each of several, in either sort of quotes" "sed -n '85,125p' conf.php" \
+  "define('ACME_KEY', '$K2');
+\$acme['client_secret'] = \"$K1\";" "define('ACME_KEY', '[key hidden: ACME_KEY]');
+\$acme['client_secret'] = \"[key hidden: client_secret]\";"
+row "and one a mask of the command's own has missed" "grep ACME conf.php | sed 's/\\(KEY\\|TOKEN\\).*/\\1 .../'" \
+  "define('ACME_SECRET', '$K3');" "define('ACME_SECRET', '[key hidden: ACME_SECRET]');"
+for n in 1 9; do for c in 'wp db query "SELECT LEFT(option_value, 120) FROM wp_options"' 'cat options.txt'; do
+  row "a key inside a stored array is hidden, and one that is cut off (${c%% *}, $n)" "$c" \
+    "a:3:{s:3:\"url\";s:4:\"acme\";s:7:\"api_key\";s:32:\"$K2\";s:6:\"secret\";s:40:\"${K1:0:$n}" \
+    'a:3:{s:3:"url";s:4:"acme";s:7:"api_key";s:32:"[key hidden: api_key]";s:6:"secret";s:40:"[key hidden: secret]'
+done; done
+row "a key is hidden in what a search prints" "grep -rn acme ." \
+  "./conf.php:88:define( 'ACME_TOKEN', '$K1' );" "./conf.php:88:define( 'ACME_TOKEN', '[key hidden: ACME_TOKEN]' );"
+nested() { perl -MJSON::PP -e 'my $j = JSON::PP->new->allow_nonref->escape_slash; my $t = [{client_secret => $ARGV[0]}, "b"]; $t = $j->encode($t) for 0 .. $ARGV[1]; print $t' "$@"; }  # nested <value> <times>
+for n in 0 1 2 3; do
+  row "a key with a slash, a quote and a backslash is hidden whole in JSON quoted $n times" "cat a.json" "$(nested "${K1:0:20}/$K3\"$K2\\" "$n")" "$(nested "[key hidden: client_secret]" "$n")"
+done
+row "  and in JSON, where no part of it is long" "cat a.json" "{\"token\": \"${K1:0:14}\\/${K3:0:14}\"}" '{"token": "[key hidden: token]"}'
+for b in sk- AIza ghp_ xoxb-; do
+  K=$b$(drawn 36 5)
+  row "a key that begins with $b is hidden with no name beside it" "cat notes" "it said $K, twice" "it said [key hidden: $b...], twice"
+  row "  and so is the start of one at the end of what is shown" "cat notes" "it said ${K:0:14}" "it said [key hidden: $b...]"
+done
+row "a key is hidden in JSON, in JSON inside a text, in a variable and in a header" "cat notes" \
+  "{\"apiKey\":\"$K1\"} \"{\\\"token\\\":\\\"$K2\\\"}\"
+ACME_KEY=$K3
+Authorization: Bearer $K1
+\"Authorization\": \"Bearer $K2\"" '{"apiKey":"[key hidden: apiKey]"} "{\"token\":\"[key hidden: token]\"}"
+ACME_KEY=[key hidden: ACME_KEY]
+Authorization: Bearer [key hidden: Authorization]
+"Authorization": "Bearer [key hidden: Authorization]"'
+K=sk-$(drawn 8 5 abcdefghijklmnopqrstuvwxyz)_$(drawn 8 6 abcdefghijklmnopqrstuvwxyz)
+row "a key alone on a line that a diff takes out is hidden, a short one of small letters too" "git diff" "-$K.
+-ACME_TOKEN=$K1" "-[key hidden: sk-...].
+-ACME_TOKEN=[key hidden: ACME_TOKEN]"
+row "  and with a name before it the whole value is" "cat a.php" "define('ACME_TOKEN', 'not sk-old but $K here');" "define('ACME_TOKEN', '[key hidden: ACME_TOKEN]');"
+row "  and one at the start of a line in a quoted text" "cat a.json" "{\"log\": \"one\\n$K\\ntwo\"}" '{"log": "one\n[key hidden: sk-...]\ntwo"}'
+
+row "a password in words is hidden where the command shows no file, with signs and spaces in it" "printenv" "ACME_PASSWORD=correct-horse
+B_PASSWORD=it is (only) \$5 & 7*\"
+HOME=/home/acme
+C_KEYS=$K1,$K2" "ACME_PASSWORD=[key hidden: ACME_PASSWORD]
+B_PASSWORD=[key hidden: B_PASSWORD]
+HOME=/home/acme
+C_KEYS=[key hidden: C_KEYS]"
+row "  but only itself where it stands inside a line" "./deploy" "server: ACME_TOKEN=$K1 status=200 ACME_KEY=$K2 done" \
+  'server: ACME_TOKEN=[key hidden: ACME_TOKEN] status=200 ACME_KEY=[key hidden: ACME_KEY] done'
+row "  and a variable in a file is hidden up to where it ends" "cat run.sh" "A_KEYS=$K1,$K2; x \"B_TOKEN=$K3\"" 'A_KEYS=[key hidden: A_KEYS]; x "B_TOKEN=[key hidden: B_TOKEN]"'
+echo "ACME_PASSWORD=correct-horse" > "$T/shown"
+t "  and a password in words stays there, since a session edits what it saw" unchanged bash_call "cat .env"
+printf '%s\n' "cache_key = 'user_profile_v2_by_region'" 'token: ${{ secrets.ACME_TOKEN }}' "key: '/library/metadata/$K2'" 'const secret = process.env.ACME_SECRET;' 'a risk-based-approach-to-something' > "$T/shown"
+t "words, templates and paths after such a name stay" unchanged bash_call "cat app.js"
+t "  also where the command shows no file" unchanged bash_call "node app.js"
+
+# Lines of real outputs, those that come closest to a key.
+cat > "$T/shown" <<'END'
+commit 0d0f61ebb9dad1b6df5a43b680417225cfa92ff9
+Author: Brent Wilson <41128321+BWBama85@users.noreply.github.com>
+Date:   Thu Dec 24 10:35:12 2026 -0600
+
+    The memory guard runs by itself whenever a session runs a command (#902) (#921)
+    how much it held and what the Mac had left, and never with its text, which can hold secrets.
+END
+t "the output of git log is unchanged"  unchanged bash_call "git log -5"
+cat > "$T/shown" <<'END'
+diff --git a/bin/memory b/bin/memory
+index 5c31b9a0f7d2..e8a4470b61c9 100755
+@@ -12,3 +12,4 @@ sub projects {
+-    for my $pid (keys %$p) {
++        my @claude = keys %{$named{$group} // {}};
+ | `allowed_signers` | The public keys an install takes a release from |
+END
+t "  and that of git diff"              unchanged bash_call "git diff"
+cat > "$T/shown" <<'END'
+{"body":"| `allowed_signers` | The public keys an install takes a release from |\r\nReview: 5 rounds, 164709 tokens.\r\n","commits":[{"authoredDate":"2026-12-24T14:02:11Z","authors":[{"id":"MDQ6VXNlcjQxMTI4MzIx","login":"BWBama85"}],"oid":"c3b980219cf7ce04ad54d53a643121511c2e80ca"}],"headRefOid":"0d0f61ebb9dad1b6df5a43b680417225cfa92ff9","url":"https://github.com/BWBama85/ai-dev-baseline/pull/921"}
+END
+t "  that of gh pr view --json"         unchanged bash_call "gh pr view 921 --json body,commits,headRefOid,url"
+cat > "$T/shown" <<'END'
+By day:
+     107 rounds       4498350 tokens  2026-12-24
+     186 rounds       6378705 tokens  2026-12-23
+END
+t "  and that of baseline usage"        unchanged bash_call "baseline usage"
+git -C "$SRC" ls-files -z > "$T/files"
+every_file() { # every_file <read_call, or bash_call cat>: the files of this repository in which something is hidden
+  while IFS= read -r -d '' f; do
+    [ -f "$SRC/$f" ] && cp "$SRC/$f" "$T/shown" || continue
+    unchanged "$@" || echo "$f"
+  done < "$T/files"
+}
+t "the files of this repository are listed" test -s "$T/files"
+t "in no file of this repository is anything hidden, as Read returns it" test -z "$(every_file read_call)"
+t "  nor as cat prints it"              test -z "$(every_file bash_call cat)"
+
+# The shape of each result is kept, or Claude Code shows what the tool returned.
+kept_shape() { hidden && [ "$(jq -cS "$1" "$T/hide.out")" = "$2" ]; }
+printf 'one\nACME_KEY=%s\n' "$K1" > "$T/shown"
+read_call > "$T/call"
+t "Read's result has a mark in its text and is the same besides" kept_shape '.hookSpecificOutput' \
+  '{"hookEventName":"PostToolUse","updatedToolOutput":{"file":{"content":"one\nACME_KEY=[key hidden: ACME_KEY]\n","filePath":"/x","numLines":1,"startLine":1,"totalLines":1},"type":"text"}}' < "$T/call"
+jq -nc --arg k "$K1" '{hook_event_name: "PostToolUse", tool_name: "Grep", tool_input: {}, tool_response: {mode: "content", numFiles: 0, filenames: [], content: "a.ini:2:api_key = \"\($k)\"", numLines: 1}}' > "$T/call"
+t "so has Grep's"                       kept_shape '.hookSpecificOutput.updatedToolOutput' '{"content":"a.ini:2:api_key = \"[key hidden: api_key]\"","filenames":[],"mode":"content","numFiles":0,"numLines":1}' < "$T/call"
+jq -nc --arg k "$K1" '{hook_event_name: "PostToolUse", tool_name: "Read", tool_input: {}, tool_response: {type: "notebook", file: {filePath: "/é", cells: [{source: "token = \"\($k)\"\n", outputs: [{text: "é \"\\ token: \($k)\n"}]}]}}}' > "$T/call"
+t "so have the cells of a notebook and what they printed" kept_shape '.hookSpecificOutput.updatedToolOutput.file.cells' '[{"outputs":[{"text":"é \"\\ token: [key hidden: token]\n"}],"source":"token = \"[key hidden: token]\"\n"}]' < "$T/call"
+PERL_UNICODE=SDA t "  also where perl is told to read characters" kept_shape '.hookSpecificOutput.updatedToolOutput.file.cells' '[{"outputs":[{"text":"é \"\\ token: [key hidden: token]\n"}],"source":"token = \"[key hidden: token]\"\n"}]' < "$T/call"
+jq -nc --arg k "ACME_KEY=$K1" '{hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: {command: "x"}, tool_response: {stdout: $k, stderr: "", isImage: true}}' > "$T/call"
+t "a picture is left as it is"          unchanged cat "$T/call"
+
+# A long output: Claude Code hands over its beginning, and stores the whole.
+mkdir "$T/token=$K2"
+LONG="$T/token=$K2/long output.txt"
+{ echo "ACME_KEY='$K1'"; perl -e 'print "line $_\n" for 1 .. 6000'; echo "ACME_TOKEN='$K3'"; } > "$LONG"
+long_call() { jq -nc --arg p "$LONG" --rawfile o "$LONG" '{hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: {command: "./report"}, tool_response: {stdout: $o[0:30000], stderr: "", interrupted: false, isImage: false, persistedOutputPath: $p, persistedOutputSize: 60000}}'; }
+long_call > "$T/call"
+hidden < "$T/call"
+t "a long output is cleaned where it is shown, and still says where the whole is" jq -e --arg p "$LONG" '.hookSpecificOutput.updatedToolOutput | .persistedOutputPath == $p and .persistedOutputSize == 60000 and (.stdout | startswith("ACME_KEY='"'[key hidden: ACME_KEY]'"'\nline 1\n"))' "$T/hide.out"
+t "  and where it is stored, to its end" sh -c 'test "$(head -n 1 "$1")" = "ACME_KEY='"'[key hidden: ACME_KEY]'"'" && test "$(tail -n 1 "$1")" = "ACME_TOKEN='"'[key hidden: ACME_TOKEN]'"'" && test "$(wc -l < "$1")" -eq 6002' _ "$LONG"
+chmod 000 "$LONG"
+hidden < "$T/call"
+t "where the stored copy cannot be read, what is shown is cleaned all the same" jq -e '.hookSpecificOutput.updatedToolOutput.stdout | startswith("ACME_KEY='"'[key"'")' "$T/hide.out"
+[ -r "$LONG" ] || t "  and the log says so" grep -q ' a stored output was not cleaned: it could not be read$' "$HIDE_LOG"
+
+# A call that failed.
+jq -nc --arg k "$K1" --arg b sk- '{hook_event_name: "PostToolUseFailure", tool_name: "Bash", tool_input: {command: "x"}, error: "Exit code 1\nACME_TOKEN=\($k)\ntoken_\($k): \($k)\n\($b)old.\($b)token-in-small-letters: \($k)\noops"}' > "$T/call"
+hidden < "$T/call"
+t "after a call that failed the session is told that a key was shown, and under which name" jq -e '.hookSpecificOutput | .hookEventName == "PostToolUseFailure" and (.additionalContext | startswith("The output of this call shows a key (ACME_TOKEN, no name, sk-...)."))' "$T/hide.out"
+t "  and the note holds no key, not one that is a name either" not grep -qE "$K1|small-letters" "$T/hide.out"
+echo '{"hook_event_name": "PostToolUseFailure", "tool_name": "Bash", "tool_input": {"command": "x"}, "error": "Exit code 1\nno such file"}' > "$T/call"
+t "one that showed no key brings no note" unchanged cat "$T/call"
+
+# Whatever is wrong with the program, the output is shown as it was. Claude Code runs a text such as
+# this one, and an exit status of 2 would come between the session and the result.
+mkdir -p "$T/hide/no-jq" "$T/hide/slow-jq"
+cp "$HIDE" "$T/hide/hide-keys.pl"
+hide_wired() { sh -c '"$1/hide-keys.pl" 2> /dev/null || true' _ "$T/hide" > "$T/hide.out" 2> "$T/hide.err"; }
+shown_as_before() { hide_wired < "$T/call" && [ ! -s "$T/hide.out" ] && [ ! -s "$T/hide.err" ]; }
+says_why() { [ "$(tail -n 1 "$HIDE_LOG" | sed 's/^[^ ]* //')" = "an output was shown as it was: $1" ]; }
+printf 'ACME_TOKEN=%s\n' "$K1" > "$T/shown"
+bash_call ./report > "$T/call"
+t "as it is wired, it hides a key"      sh -c '"$@" && grep -q "key hidden" "$0"' "$T/hide.out" sh -c '"$1/hide-keys.pl" < "$2" > "$3"' _ "$T/hide" "$T/call" "$T/hide.out"
+t "with jq missing the output is as before" env PATH="$T/hide/no-jq" /bin/sh -c '[ -z "$("$1/hide-keys.pl" 2>&1 < "$2")" ]' _ "$T/hide" "$T/call"
+t "  and the log says so"               says_why "jq could not be started"
+printf '#!/bin/sh\nexec sleep 30\n' > "$T/hide/slow-jq/jq"
+chmod +x "$T/hide/slow-jq/jq"
+SINCE=$SECONDS
+PATH="$T/hide/slow-jq:$PATH" t "with a run that hangs too" shown_as_before
+t "  within five seconds"               test $((SECONDS - SINCE)) -le 5
+t "  which the log says as well"        says_why "it took too long"
+printf 'not JSON, ACME_TOKEN=%s\n' "$K1" > "$T/call"
+t "and with input that is not JSON"     shown_as_before
+t "  which it says in its own words, with nothing of what it was handed" says_why "its input was not one this program knows"
+bash_call ./report > "$T/call"
+echo 'sub {' > "$T/hide/hide-keys.pl"
+t "and with the program itself broken"  shown_as_before
+fi
+
 if part install; then
 # --- uninstall --------------------------------------------------------------------------------
 

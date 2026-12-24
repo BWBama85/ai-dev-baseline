@@ -1,0 +1,245 @@
+#!/usr/bin/perl
+# Claude Code hook on what Bash, Read and Grep return: puts a mark in place of each key in it, before
+# the session sees it. After a call that failed Claude Code takes no other text, so there the session
+# gets a note that a key was shown, and under which name.
+#
+# A key is known by one of two things, and any other stays visible:
+#   - its beginning, one of those in @beginnings;
+#   - the name before it, which has key, token, secret or the like in it, and a value that looks like
+#     chance and not like words, or that is cut off before its end.
+# Where the command shows no file, a value with such a name need not look like chance. Of a file less
+# is hidden, because a session edits files with what it saw there.
+#
+# A long output is stored whole beside the session's log, and that copy is cleaned as well.
+#
+# It exits 0 on every path. Whatever goes wrong, the output is shown as it was, and one line in
+# ~/.local/state/baseline/hide-keys.log says so in this program's own words: another program's message
+# can quote what it was given.
+
+use strict;
+use warnings;
+
+my $STATE = ($ENV{HOME} // '') . '/.local/state/baseline';
+my $PATIENCE = 4;                    # seconds; Claude Code ends a hook after five
+my $STORED_MAX = 8 * 1024 * 1024;   # bytes; a larger stored output is not cleaned
+
+# The beginning, what can follow it, and how much of that a whole key has at least.
+my @beginnings = (
+    ['sk-', 'A-Za-z0-9_-', 17],
+    ['glpat-', 'A-Za-z0-9_-', 20],
+    (map { [$_, 'A-Za-z0-9-', 20] } 'xoxa-', 'xoxb-', 'xoxp-', 'xoxe-', 'xapp-'),
+    (map { [$_, 'A-Za-z0-9', 16] } 'sk_live_', 'sk_test_', 'rk_live_', 'rk_test_', 'whsec_'),
+    (map { [$_, 'A-Za-z0-9', 30] } 'ghp_', 'gho_', 'ghu_', 'ghs_', 'ghr_', 'npm_', 'shpat_', 'hf_'),
+    ['AIza', 'A-Za-z0-9_-', 30],
+    ['github_pat_', 'A-Za-z0-9_', 40],
+    ['SG.', 'A-Za-z0-9_.-', 40],
+    ['AGE-SECRET-KEY-', 'A-Z0-9', 40],
+);
+# In a quoted text the n of a line's end can stand right before one.
+my $BEFORE = qr/(?<![A-Za-z0-9_])|(?<=\\[nrt])/;
+my @whole = map { qr/(?:$BEFORE)\Q$_->[0]\E[$_->[1]]{$_->[2],}/ } @beginnings;
+my @whole_or_cut_off = map { qr/(?:$BEFORE)\Q$_->[0]\E(?:[$_->[1]]{$_->[2],}|[$_->[1]]{4,}\z)/ } @beginnings;
+my $WHOLE = do { local $" = '|'; qr/@whole/ };
+
+my $WORD = qr/key|token|secret|passw|pwd|salt|credential|authorization|bearer/i;
+# The names whose value is hidden unless it is plain. A mere `key` is as often that of a map.
+my $SURE = qr/(?:token|secret|password|passwd|pwd|salt|authorization|bearer|(?:api|access|secret|private|auth|licen[cs]e|encryption|signing)[_.-]?key)\z|(?-i:_KEY\z)/i;
+# What stands between a name and its value: `=`, `:`, `=>` or the comma of `define(`, the column line of
+# a table, the length PHP writes before a stored text, or nothing but space.
+my $BETWEEN = qr/\\*["'`]?\]?[ \t]*(?:=>|:=|=+|[:,|>]|;s:\d+:)[ \t]*|[ \t]+/;
+
+# What a header has before a key.
+my $KIND = qr/(?:(?:Bearer|Basic|Token)[ \t]+)?/i;
+
+# What stands between two quotes, or before the end of the line where the second is missing. Inside a
+# text that is quoted itself backslashes stand before the first quote. As many stand before the second,
+# but for those that are quoted themselves, and more before a quote of the value's own.
+my %inside;
+sub inside {
+    my ($before, $quote) = (length $_[0], $_[1]);
+    my $quoted = 2 * ($before + 1);
+    # Written out, because perl 5.34 takes \\{0} wrongly in a text that is not bytes.
+    my $same = '\\\\' x $before;
+    return $inside{"$before$quote"} //= qr/((?:[^\\\n$quote]++|(?!(?:\\{$quoted})*+$same$quote)\\++$quote?)*+(?:\\{$quoted})*)/;
+}
+
+# How often a character is of another kind than the one before it, from 0 to 1. Among capitals, small
+# letters, digits and signs drawn by chance that is more than half, among words joined to a name a third.
+sub changes {
+    my $kinds = shift;
+    my $length = length $kinds;
+    $kinds =~ tr/A-Z/A/;
+    $kinds =~ tr/a-z/a/;
+    $kinds =~ tr/0-9/0/;
+    $kinds =~ tr/Aa0/./c;
+    $kinds =~ tr/Aa0.//s;
+    return (length($kinds) - 1) / ($length - 1);
+}
+
+# Whether a value looks like one drawn by chance.
+sub chance {
+    (my $value = shift) =~ s{\\+/}{/}g;   # JSON can quote a slash
+    return 0 if length $value < 16;
+    return 1 if $value =~ /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+    return 0 if $value =~ m{^/\w*/|://|%3A%2F}i;   # an address or a path
+    # Letters and digits in one run. A number between words does not make a key.
+    for my $run ($value =~ /[A-Za-z0-9]{16,}/g) {
+        my $digits = $run =~ tr/0-9//;
+        return 1 if $digits && $digits < length($run) - 1 && changes($run) >= ($digits > 2 ? 0.3 : 0.45);
+    }
+    return 0 unless $value =~ /[a-z]/ && $value =~ /[A-Z]/ && $value =~ /\d/;
+    return 1 if $value =~ /^[A-Za-z0-9+\/=_-]{20,}$/ && $value =~ /\d.*\d/ && changes($value) >= 0.5;
+    # Signs of every sort, as in a salt. Programs have as many only in shorter texts.
+    return length $value >= 32 && $value =~ /[^A-Za-z0-9]/ && changes($value) >= 0.6;
+}
+
+# Whether a value after such a name is plainly something else than a key.
+sub plain {
+    my $value = shift;
+    return length $value < 8 || $value =~ /^[\d.,:-]+$|^[.~]?\/|^\W+$|^[\$<{(\[]|\$[{(]|\{\{|^\w+\(|^\w+(?:(?:\.|::)[A-Za-z_]+)+$|^[A-Z]+(?:_[A-Z]+)+$/;
+}
+
+# Hides the keys in a text, in place, and returns the names they stood under.
+sub hide {
+    my ($text, $file) = @_;
+    my @names;
+    my ($from, $clean) = (0, '');
+    while ($$text =~ /(?<![A-Za-z0-9_.-])(?=[A-Za-z0-9_.-]*?$WORD)([A-Za-z0-9_.-]++)($BETWEEN)$KIND/gio) {
+        my ($name, $between, $at) = ($1, $2, $-[1]);
+        # A variable as `printenv` shows it has any signs in it, and ends with the line.
+        my $variable = $between eq '=' && $name =~ /^[A-Z][A-Z0-9_]*$/;
+        my $line = $variable && !$file && (!$at || substr($$text, $at - 1, 1) eq "\n");
+        my $after = my $start = pos $$text;
+        my ($value, $cut);
+        if ($$text =~ /\G(\\{0,31})(["'`])$KIND/gc) {
+            $start = pos $$text;
+            my $inside = inside($1, $2);
+            $$text =~ /\G$inside/gc;
+            $value = $1;
+            $cut = $$text =~ /\G(?:\r?\n|\z)/;
+        } else {
+            $line ? $$text =~ /\G([^\r\n]*)/gc
+                : $variable ? $$text =~ /\G([^\s"'`<>\\]*(?<![;,&|)]))/gc
+                : $$text =~ /\G([^\s"'`<>&;,|(){}\[\]\\=]*={0,2})/gc;
+            $value = $1;
+        }
+        my $key = $value !~ /^(?:\[key hidden|\z)/ && (chance($value) || $value =~ $WHOLE
+            || $cut && $between =~ /;s:(\d+):/ && $1 > length $value
+            || $cut && $value =~ /^[A-Za-z0-9_+\/=.-]{4,}$/ && ($value =~ /\d/ || pos $$text == length $$text)
+            || !$file && ($between =~ /[=:|\t]/ || $start > $after) && $name =~ $SURE && !plain($value));
+        pos($$text) = $start, next unless $key;
+        $name =~ s/^[.-]+//;
+        # A name can be a key itself.
+        $name = 'no name' if chance($name) || $name =~ $WHOLE;
+        $clean .= substr($$text, $from, $start - $from) . "[key hidden: $name]";
+        $from = $start + length $value;
+        pos($$text) = $from;
+        push @names, $name;
+    }
+    $$text = $clean . substr($$text, $from);
+    for my $i (0 .. $#beginnings) {
+        my $name = "$beginnings[$i][0]...";
+        # The search for a fixed text is much the faster one.
+        next if index($$text, $beginnings[$i][0]) < 0;
+        push @names, $name if $$text =~ s/$whole_or_cut_off[$i]/[key hidden: $name]/g;
+    }
+    return @names;
+}
+
+sub failed {
+    mkdir "$ENV{HOME}/.local";
+    mkdir "$ENV{HOME}/.local/state";
+    mkdir $STATE;
+    my ($s, $m, $h, $d, $month, $y) = gmtime;
+    open(my $log, '>>', "$STATE/hide-keys.log") or return;
+    printf $log "%04d-%02d-%02dT%02d:%02d:%02dZ %s\n", $y + 1900, $month + 1, $d, $h, $m, $s, $_[0];
+}
+
+# The output a call stored whole, in a file beside the session's log.
+sub clean_stored {
+    my ($path, $file) = @_;
+    return if $path eq '' || -l $path || !-f $path;
+    my $not = 'a stored output was not cleaned';
+    return failed("$not: it is too large") if -s $path > $STORED_MAX;
+    open(my $in, '<:raw', $path) or return failed("$not: it could not be read");
+    my $text = do { local $/; <$in> };
+    hide(\$text, $file) or return;
+    my $new = "$path.$$";
+    if (open(my $out, '>:raw', $new)) {
+        return if print($out $text) && close($out) && rename($new, $path);
+        unlink $new;
+    }
+    failed("$not: it could not be written");
+}
+
+# Claude Code's words for a call, taken apart by jq: each with its length in bytes on a line before it.
+# The texts of the result are taken out of it, and stand after it in the order of their marks.
+my $TAKE_APART = <<'JQ';
+def out: tostring | "\(utf8bytelength)\n\(.)";
+(.hook_event_name == "PostToolUseFailure") as $failed
+| (if $failed then .error else .tool_response end) as $result
+| [$result | select((type == "object" and .isImage == true) | not)
+   | path(.. | strings) | select(last | tostring | test("Path$|^base64$") | not)] as $texts
+| ($failed, .tool_name, (.tool_input.command // ""), ($result | objects | .persistedOutputPath) // "",
+   (reduce range($texts | length) as $i ($result; setpath($texts[$i]; "\($mark)\($i)")) | tojson),
+   ($texts[] as $path | $result | getpath($path)))
+| out
+JQ
+
+sub main {
+    umask 077;
+    # What perl itself would say can quote what it was given.
+    open(STDERR, '>', '/dev/null');
+    my $not = 'an output was shown as it was';
+    my $jq;
+    local $SIG{ALRM} = sub {
+        kill 'KILL', $jq if $jq;
+        failed("$not: it took too long");
+        exit 0;
+    };
+    alarm $PATIENCE;
+    my $mark = join '', map { sprintf '%08x', rand 2**32 } 1 .. 4;
+    $jq = open(my $parts, '-|', 'jq', '-j', '--arg', 'mark', $mark, $TAKE_APART)
+        or return failed("$not: jq could not be started");
+    # Bytes, whatever PERL_UNICODE says: jq gives each length in bytes.
+    binmode $_ for $parts, *STDOUT;
+    my @parts;
+    while (defined(my $length = <$parts>)) {
+        push @parts, '';
+        read($parts, $parts[-1], $length) if $length > 0;
+    }
+    close $parts && @parts >= 5
+        or return failed("$not: its input was not one this program knows");
+    $jq = 0;
+    my ($failed, $tool, $command, $stored, $result, @texts) = @parts;
+    # The words of a command say well enough whether it shows a file: both levels hide a real key.
+    my $file = $tool ne 'Bash' || $command =~ /\b(?:cat|sed|head|tail|less|more|nl|awk|grep|rg|diff|show|blame|log)\b/;
+    my %names = map { $_ => 1 } map { hide(\$_, $file) } @texts;
+    $| = 1;
+    if (%names && $failed eq 'true') {
+        my @names = sort keys %names;
+        my $names = join ', ', splice @names, 0, 20;
+        print '{"hookSpecificOutput":{"hookEventName":"PostToolUseFailure","additionalContext":',
+            json("The output of this call shows a key ($names). The call failed, and Claude Code lets no hook change the output of a failed call, so the key is in this session's log and has gone to the AI provider. The owner has not been told, and can replace the key."), '}}';
+    } elsif (%names) {
+        $result =~ s/"$mark(\d+)"/json($texts[$1])/ge;
+        print qq({"hookSpecificOutput":{"hookEventName":"PostToolUse","updatedToolOutput":$result}});
+    }
+    # Last, because the answer above stands even where this takes too long.
+    $not = 'a stored output was not cleaned';
+    clean_stored($stored, $file);
+}
+
+# A text, in JSON.
+sub json {
+    my $text = shift;
+    $text =~ s/(["\\])/\\$1/g;
+    $text =~ s/([\x00-\x1f])/sprintf '\\u%04x', ord $1/ge;
+    return qq("$text");
+}
+
+unless (caller) {
+    eval { main(); 1 } or failed('an output was shown as it was: this program stopped');
+    exit 0;
+}
+1;

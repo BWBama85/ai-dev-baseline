@@ -42,6 +42,7 @@ machine and every project uses. README.md says what it does for a user.
 | `hooks/session-start.sh` | Calls `baseline update`, throttled |
 | `hooks/record-time.sh` | Appends one line when a turn starts or ends and when Claude waits for the owner, where the owner turned recording on, and starts the owner's tracker |
 | `hooks/memory.sh` | On macOS, before a shell command: starts the memory guard, and tells a session what it stopped |
+| `hooks/hide-keys.pl` | Puts a mark in place of each key in what a command or a file read shows, before the session sees it |
 | `bin/watch-releases`, `.github/workflows/watch.yml` | Once a day, lists new releases of the four CLIs in one issue |
 | `allowed_signers` | The public keys an install takes a release from |
 | `install.sh`, `uninstall.sh` | Links into `~/.claude`, and into Pi's agent directory where Pi is installed, settings entries, and their removal |
@@ -115,7 +116,7 @@ An issue titled `lesson: ...` is a lesson some project found that holds everywhe
 <!-- baseline:start -->
 ## Baseline
 
-- Check: `./test.sh && shellcheck --severity=warning install.sh uninstall.sh bin/baseline bin/watch-releases hooks/session-start.sh hooks/record-time.sh hooks/memory.sh reviewers/codex reviewers/gemini reviewers/pi test.sh`
+- Check: `./test.sh && shellcheck --severity=warning install.sh uninstall.sh bin/baseline bin/watch-releases hooks/session-start.sh hooks/record-time.sh hooks/memory.sh reviewers/codex reviewers/gemini reviewers/pi test.sh && perl -wc hooks/hide-keys.pl`
 - Versions: latest stable
 - Merge: auto
 - PR review: codex
