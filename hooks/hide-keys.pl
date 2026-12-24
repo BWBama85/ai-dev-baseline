@@ -34,7 +34,8 @@ my @beginnings = (
     ['SG.', 'A-Za-z0-9_.-', 40],
     ['AGE-SECRET-KEY-', 'A-Z0-9', 40],
 );
-$_->[3] = qr/(?<![A-Za-z0-9_-])\Q$_->[0]\E([$_->[1]]+)/ for @beginnings;
+# In a quoted text the n of a line's end can stand right before it.
+$_->[3] = qr/(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))\Q$_->[0]\E([$_->[1]]+)/ for @beginnings;
 
 my $WORD = qr/key|token|secret|passw|pwd|salt|credential|authorization|bearer/i;
 # The names whose value is hidden unless it is plain. A mere `key` is as often that of a map.
@@ -48,8 +49,10 @@ my $BETWEEN = qr/\\*["'`]?\]?[ \t]*(?:=>|:=|=+|[:,|>]|;s:\d+:)[ \t]*|[ \t]+/;
 my %quoted = map { $_ => qr/((?:[^\\\n$_]++|\\.)*+)/ } '"', "'", '`';
 my %quoted_twice = map { $_ => qr/([^\\\n$_]*+)/ } '"', "'", '`';
 
-# The lines of a private key, with what a listing or a quoted text puts before and after each.
-my $lines = qr/(?:(?:\\[nr]|[\s"'+,>|]|\d+[:\t-])*[A-Za-z0-9+\/]{24,}={0,2})+(?:(?:\\[nr]|[\s"'+,>|]|\d+[:\t-])*[A-Za-z0-9+\/=]+(?=[^A-Za-z0-9]{0,8}-----END))?\s?/;
+# What a private key can hold up to its last line, with what a listing, a diff or a quoted text puts
+# before and after each line, and the whole lines of one whose end is not shown.
+my $BLOCK = qr/(?:[A-Za-z0-9+\/=\s\\"'`,>|:.]|-(?!----)|-(?=-----END))*+/;
+my $BLOCK_LINES = qr/(?:(?:\\[nr]|[\s"'`,>|+-]|\d+[:\t-])*[A-Za-z0-9+\/]{24,}={0,2})+/;
 
 # How often a character is of another kind than the one before it, from 0 to 1. Among capitals, small
 # letters, digits and signs drawn by chance that is more than half, among words joined to a name a third.
@@ -110,6 +113,7 @@ sub hide {
             || $cut && $value =~ /^[A-Za-z0-9_+\/=.-]{4,}$/ && ($between =~ /;s:/ || $value =~ /\d/ || pos $$text == length $$text)
             || !$file && ($between =~ /[=:|\t]/ || $start > $after) && $name =~ $SURE && !plain($value));
         pos($$text) = $start, next unless $key;
+        $name =~ s/^[.-]+//;
         # A name can be a key itself.
         $name = 'no name' if chance($name);
         $clean .= substr($$text, $from, $start - $from) . "[key hidden: $name]";
@@ -118,17 +122,24 @@ sub hide {
         push @names, $name;
     }
     $$text = $clean . substr($$text, $from) if @names;
-    $$text =~ s{(-----BEGIN [A-Z ]*PRIVATE KEY-----)($lines)}{
-        push @names, 'PRIVATE KEY';
-        # As many lines as before, so that those after it keep their numbers.
-        my $ends = $2 =~ tr/\n//;
-        $1 . ($ends ? "\n" : '') . '[key hidden: PRIVATE KEY]' . ($ends ? "\n" x ($ends - 1) : '');
+    $$text =~ s{(-----BEGIN [A-Z ]*PRIVATE KEY-----)($BLOCK)(-----END)?}{
+        my ($begin, $block, $end) = ($1, $2, $3 // '');
+        my $length = $block !~ /[A-Za-z0-9+\/]{24}/ ? 0 : $end ? length $block : $block =~ /^$BLOCK_LINES/ ? $+[0] : 0;
+        my $key = substr $block, 0, $length, '';
+        if ($length) {
+            push @names, 'PRIVATE KEY';
+            # As many lines as before, so that those after it keep their numbers.
+            my $before_end = $end && $key =~ s/((?:\n|\\n)[^A-Za-z\n\\]*)\z// ? $1 : '';
+            my $first = $key =~ s/^(\n|\\n)// ? $1 : '';
+            $key = "$first\[key hidden: PRIVATE KEY]" . "\n" x ($key =~ tr/\n//) . $before_end;
+        }
+        "$begin$key$block$end";
     }ge;
     for (@beginnings) {
         my ($beginning, undef, $least, $form) = @$_;
         next if index($$text, $beginning) < 0;
         $$text =~ s{$form(\z)?}{
-            my $whole = length $1 >= $least && ($beginning ne 'sk-' || chance($1));
+            my $whole = length $1 >= $least && ($beginning ne 'sk-' || $1 =~ /[A-Z0-9]/);
             $whole || defined $2 && length $1 >= 4 ? do { push @names, "$beginning..."; "[key hidden: $beginning...]" } : $&;
         }ge;
     }

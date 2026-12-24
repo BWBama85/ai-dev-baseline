@@ -4872,6 +4872,33 @@ last" "-----BEGIN PRIVATE KEY-----
 -----END PRIVATE KEY-----
 last"
 
+L1=$(drawn 64 6)
+row "  so are they in a diff that takes the key out, with a short last line" "git diff" "------BEGIN PRIVATE KEY-----
+-$L1
+-AbCde123==
+------END PRIVATE KEY-----
+ last" "------BEGIN PRIVATE KEY-----
+[key hidden: PRIVATE KEY]
+
+------END PRIVATE KEY-----
+ last"
+row "  in JSON"                         "cat key.json" "{\"k\": \"-----BEGIN PRIVATE KEY-----\\n$L1\\nAbCde123==\\n-----END PRIVATE KEY-----\\n\", \"b\": 1}" \
+  '{"k": "-----BEGIN PRIVATE KEY-----\n[key hidden: PRIVATE KEY]\n-----END PRIVATE KEY-----\n", "b": 1}'
+row "  and where the end is not shown"  "head -n 2 key" "-----BEGIN PRIVATE KEY-----
+$L1" "-----BEGIN PRIVATE KEY-----
+[key hidden: PRIVATE KEY]"
+CODE='const pem = key.replace("-----BEGIN PRIVATE KEY-----", "").replace("-----END PRIVATE KEY-----", someLongFunctionNameForTheRest);'
+printf '%s\n' "$CODE" "// -----BEGIN PRIVATE KEY----- stands before aVeryLongNameInAProgramThatIsNoKey" > "$T/shown"
+t "  but not a program that names its first line" unchanged bash_call "cat pem.js"
+for K in "ghp_$(drawn 36 5)" "sk-$(drawn 48 5)" "sk-$(drawn 26 5 ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz)"; do
+  row "a key alone on a line that a diff takes out is hidden (${K:0:4}..., ${#K} characters)" "git diff" "-$K.
+-ACME_TOKEN=$K1" "-[key hidden: ${K%%"${K#*[-_]}"}...].
+-ACME_TOKEN=[key hidden: ACME_TOKEN]"
+done
+row "  and one at the start of a line in a quoted text" "cat a.json" "{\"log\": \"one\\n$K\\ntwo\"}" '{"log": "one\n[key hidden: sk-...]\ntwo"}'
+printf '%s\n' '.sk-folding-cube-with-a-shadow { width: 2em }' 'the risk-based-approach-to-something-else' > "$T/shown"
+t "  and a word that only begins like one is not" unchanged bash_call "cat app.css"
+
 row "a password in words is hidden where the command shows no file" "printenv" "ACME_PASSWORD=correct-horse
 HOME=/home/acme" "ACME_PASSWORD=[key hidden: ACME_PASSWORD]
 HOME=/home/acme"
