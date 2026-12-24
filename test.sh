@@ -2113,6 +2113,7 @@ command_runs() { ( export CLAUDE_PID=$$; echo '{"session_id": "s-9", "tool_input
 guards() { [ "$("$PS" -axww -o pid=,ppid=,command= | grep -F "$AUTO/bin/memory start" | grep -v grep | awk '{p[$1] = $2} END {for (x in p) if (!(p[x] in p)) n++; print n + 0}')" -eq "$1" ]; }
 no_process() { ! "$PS" -axww -o command= | grep -F "$AUTO/bin/memory start" | grep -qv grep; }
 guard_pid() { cut -d' ' -f2 "$AUTO/.git/baseline-memory.lock"; }
+own_group() { [ "$("$PS" -o pgid= -p "$(guard_pid)" | tr -d ' ')" = "$(guard_pid)" ]; }
 level 60
 for _ in 1 2 3 4 5 6 7 8 9 10; do command_runs & done
 sleep 1
@@ -2122,7 +2123,7 @@ t "a guard that was killed leaves no helper" within 10 no_process
 t "  and no lock"                       perl -MFcntl=:flock -e 'open F, "<", shift or exit 1; exit !flock(F, LOCK_EX | LOCK_NB)' "$AUTO/.git/baseline-memory.lock"
 t "the next command runs"               command_runs
 t "and has a guard running"             within 10 guards 1
-t "  in a process group of its own"     sh -c '[ "$(ps -o pgid= -p "$1" | tr -d " ")" = "$1" ]' _ "$(guard_pid)"
+t "  in a process group of its own"     within 5 own_group
 echo 'stubborn 2G' > "$G/holds"
 session app "perl \"$G/stubborn.pl\" \"$G\" x"
 within 10 running stubborn.pl
