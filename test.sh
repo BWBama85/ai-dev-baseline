@@ -1663,6 +1663,10 @@ cp "$MAC/top.txt" "$T/top.keep"
 sed 's/^402 .*/402    3M/' "$T/top.keep" > "$MAC/top.txt"
 load
 t "a command counts what is below it, in another group or with its parent gone" has "$T/load.out" "the most in one command: 1549 MB in 4, started 2 min ago: run the 'tests'"
+sed '/^112 /d' "$T/top.keep" | sed 's/^402 .*/402    3M/' > "$MAC/top.txt"
+load
+t "a process top did not measure is not counted as 0" has "$T/load.out" "the most in one command: 1049 MB in 3,"
+t "but named as not measured"           has "$T/load.out" "Not measured, and in none of these numbers: 1 processes"
 for n in top ps claude sysctl; do
   mv "$MAC/$n.txt" "$T/$n.away"
   t "a failed reading of $n: exit 1"    rc_is 1 load

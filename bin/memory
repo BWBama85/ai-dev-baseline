@@ -141,15 +141,17 @@ sub load {
     if ($sessions && $mb && $p) {
         my $owner = owners($p, $sessions);
         my (%project, %of, %rest);
-        for my $claude (grep { $p->{$_} } keys %$sessions) {
+        for my $claude (grep { $p->{$_} && defined $mb->{$_} } keys %$sessions) {
             $of{$claude} = project($sessions->{$claude});
             $project{$of{$claude}}{sessions}++;
         }
-        for my $pid (keys %{{%$p, %$mb}}) {
+        # Only what was measured is counted, in processes too. A process that ended before ps looked is
+        # nobody's any more, and one that started after top did is named below.
+        for my $pid (keys %$mb) {
             my ($claude, $command) = @{$owner->{$pid} // []};
-            my $sum = $claude ? $project{$of{$claude}} : \%rest;
+            my $sum = !$claude ? \%rest : $of{$claude} ? $project{$of{$claude}} : next;
             my @sums = $command ? ($sum, $sum->{commands}{$command} //= {}) : ($sum);
-            for (@sums) { $_->{n}++; $_->{mb} += $mb->{$pid} // 0 }
+            for (@sums) { $_->{n}++; $_->{mb} += $mb->{$pid} }
             next unless $command;
             # What is left of a command that has ended is shown as its oldest process.
             my $c = $sums[1];
@@ -166,6 +168,8 @@ sub load {
                 span($p->{$top->{oldest}}{age}), asked(command($top->{oldest})) if $top;
         }
         printf "%8d MB in %4d processes  the rest of the machine\n", $rest{mb}, $rest{n};
+        my $new = grep { !defined $mb->{$_} } keys %$p;
+        print "Not measured, and in none of these numbers: $new processes that started meanwhile\n" if $new;
     }
     print "Memory left, as the kernel counts it: $level%\n" if defined $level;
     print "NOT READ: $_\n" for @failed;
