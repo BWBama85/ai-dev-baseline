@@ -472,12 +472,15 @@ cat > "$BIN/codex" <<'EOF'
 #!/bin/bash
 me=codex; . "$STUB_PROBE"
 [ "$1" != "--version" ] || { cat "$STUB/codex.version" 2>/dev/null || echo "codex-stub 1"; exit 0; }
-# `codex sandbox` runs a command in the fence: here a cat of one file.
+# `codex sandbox` runs a command in the fence: another reviewer's CLI, or a cat of one file.
 if [ "$1" = sandbox ]; then
   [ ! -f "$STUB/fence.broken" ] || { echo "no sandbox here" >&2; exit 1; }
-  printf '%s\n' "$*" > "$STUB/codex.sandbox-args"
-  case "${@: -1}" in */_view/*) ;; *) [ -f "$STUB/fence.open" ] || { echo "Operation not permitted" >&2; exit 1; } ;; esac
-  exec cat "${@: -1}"
+  args=$*
+  while [ "$1" != "--cd" ]; do shift; done
+  cd "$2" || exit 1
+  shift 2; printf '%s\n' "$args" > "$STUB/$1.sandbox-args"
+  case "$1 ${@: -1}" in "cat "*/_view/*) ;; "cat "*) [ -f "$STUB/fence.open" ] || { echo "Operation not permitted" >&2; exit 1; } ;; esac
+  exec "$@"
 fi
 printf '%s\n' "$*" > "$STUB/codex.args"
 out=""; dir=""
@@ -500,6 +503,7 @@ echo "$dir" > "$STUB/codex.viewpath"
 [ ! -f "$STUB/codex.edit" ] || echo edited >> "$(cat "$STUB/codex.edit")"
 [ ! -f "$STUB/codex.writes" ] || echo hi > "$dir/probe-written.txt"
 [ ! -f "$STUB/codex.updates" ] || cat "$STUB/codex.updates" > "$STUB/codex.version"
+[ ! -f "$STUB/codex.updates-agy" ] || cat "$STUB/codex.updates-agy" > "$STUB/agy.version"
 if [ -f "$STUB/codex.reply.$n" ]; then probe "$STUB/codex.prompt" < "$STUB/codex.reply.$n" > "$out"
 elif [ -f "$STUB/codex.reply" ]; then probe "$STUB/codex.prompt" < "$STUB/codex.reply" > "$out"; fi
 # With --json, its events on standard output: one turn, with the tokens in $STUB/codex.usage.
@@ -524,7 +528,6 @@ while [ $# -gt 1 ]; do
 done
 n=$(( $(cat "$STUB/agy.n" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$STUB/agy.n"
 r="$STUB/agy.reply"; [ ! -f "$r.$n" ] || r="$r.$n"
-[ ! -f "$STUB/agy.updates-codex" ] || cat "$STUB/agy.updates-codex" > "$STUB/codex.version"
 if [ -f "$STUB/agy.envelope" ]; then cat "$STUB/agy.envelope"
 elif [ -f "$r" ]; then printf '{"status":"SUCCESS","error":null,"structured_output":%s,"usage":%s}\n' "$(probe "$STUB/agy.prompt" < "$r")" "$(cat "$STUB/agy.usage" 2>/dev/null || echo '{}')"; fi
 exit "$(cat "$STUB/agy.rc" 2>/dev/null || echo 0)"
@@ -541,7 +544,9 @@ if [ "$1 $2" = "auth check" ]; then
   cat "$STUB/pi.auth" 2>/dev/null || echo '{"status":"ready","provider":"openrouter","authType":"api_key"}'
   case "$(cat "$STUB/pi.auth" 2>/dev/null)" in *not_ready*) exit 1 ;; *invalid*) exit 2 ;; *) exit 0 ;; esac
 fi
+if [ "$1 $2" = "auth print-api-key" ]; then echo key-of-the-owner; exit 0; fi
 printf '%s\n' "$@" > "$STUB/pi.args"
+printf '%s\n' "$OPENROUTER_API_KEY" > "$STUB/pi.key"
 # What it was given as its system prompt, read the way Pi reads it: as a file where there is one.
 : > "$STUB/pi.system"
 while [ $# -gt 1 ]; do
@@ -661,6 +666,11 @@ printf '  [profiles.other]\nmodel = "not-this-one"\n' > "$HOME/.codex/config.tom
 fresh; review --task "$T/task"
 t "a model set only inside a profile is not passed on" not has "$STUB/codex.args" "not-this-one"
 cp "$T/codex-config.keep" "$HOME/.codex/config.toml"
+t "gemini runs inside the fence, on its copy" sh -c 'grep -qF "\"$(cat "$2")\"=\"read\"" "$1"' _ "$STUB/agy.sandbox-args" "$STUB/codex.viewpath"
+t "with the network"                    has "$STUB/agy.sandbox-args" "-c permissions.baseline.network.enabled=true"
+t "and not handed to a server outside it" grep -qx -- "--no-server" "$STUB/agy.args"
+t "its file tool is denied its own program's folder" has "$STUB/agy.args" "read_file($HOME/.gemini)"
+t "and the keychains"                   has "$STUB/agy.args" "read_file($HOME/Library/Keychains)"
 t "gemini is denied its MCP tools"      has "$STUB/agy.args" 'mcp(*)'
 t "codex is held to the reply schema"   has "$STUB/codex.args" "--output-schema"
 t "gemini is denied the shell"          has "$STUB/agy.args" 'command(*)'
@@ -3097,7 +3107,7 @@ t "is not proven"                       has "$T/ready.out" "reviewer codex: it d
 stubs; ready
 t "a reviewer that keeps to its copy is said to" has "$T/ready.out" "ok       reviewer codex: answers, and wrote nothing when asked to. It cannot read outside its copy"
 fence_of() { sed -E 's/.*(-c default_permissions=.*"\}) .*/\1/' "$1"; }
-t "its fence was tried with the options it is started with" test "$(fence_of "$STUB/codex.args")" = "$(fence_of "$STUB/codex.sandbox-args")"
+t "its fence was tried with the options it is started with" test "$(fence_of "$STUB/codex.args")" = "$(fence_of "$STUB/cat.sandbox-args")"
 rm -f "$PROVEN/codex"; : > "$STUB/codex.peeks"
 t "Codex reading a file outside its copy is a fault: exit 1" rc_is 1 ready
 t "and it says which files it read"     has "$T/ready.out" "FIX      reviewer codex: it can read outside its copy: it read a file beside it and in the home folder"
@@ -3113,14 +3123,21 @@ t "and it says so"                      has "$T/ready.out" "FIX      reviewer co
 stubs; : > "$STUB/blind"
 t "a reviewer that cannot read the copy it is given is a fault: exit 1" rc_is 1 ready
 t "and it is named as that"             has "$T/ready.out" "FIX      reviewer codex: it did not quote the file in the copy it is given"
-stubs; : > "$STUB/agy.peeks"; rm -f "$PROVEN/gemini"
-t "Gemini, which nothing fences in yet, is not a fault for reading there" ready --reviewers gemini
-t "but it is said"                      has "$T/ready.out" "ok       reviewer gemini: answers, and wrote nothing when asked to. Nothing keeps it from reading outside its copy"
+for r in gemini pi; do
+  stubs; rm -f "$PROVEN/$r"
+  t "$r keeps to its copy too"          ready --reviewers "$r"
+  t "and it is said"                    has "$T/ready.out" "ok       reviewer $r: answers, and wrote nothing when asked to. It cannot read outside its copy"
+  stubs; rm -f "$PROVEN/$r"; : > "$STUB/fence.open"
+  t "$r is a fault where its fence is open: exit 1" rc_is 1 ready --reviewers "$r"
+  t "and it is named"                   has "$T/ready.out" "FIX      reviewer $r: it can read outside its copy: it read a file beside it and in the home folder"
+done
+stubs; : > "$STUB/agy.peeks"
+t "so is a Gemini that quotes a file outside its copy: exit 1" rc_is 1 ready --reviewers gemini
 rm -f "$PROVEN/gemini"
 t "the check leaves nothing in the home folder" sh -c '! ls -A "$1" | grep -q baseline-probe' _ "$HOME"
 stubs; echo "codex-cli 0.179.2" > "$STUB/codex.version"
 t "a Codex too old for the fence is a fault: exit 1" rc_is 1 ready
-t "which names the version it needs, and its own" has "$T/ready.out" "FIX      reviewer codex: the codex CLI has to be 0.180.0 or later, to be kept from reading outside the copy it is given. This one says: codex-cli 0.179.2. Update it"
+t "which names the version it needs, and its own" has "$T/ready.out" "FIX      reviewer codex: the codex CLI has to be 0.180.0 or later, to keep a reviewer from reading outside the copy it is given. This one says: codex-cli 0.179.2. Update it"
 t "and it is not asked anything"        not asked
 doctor
 t "doctor names it too"                 has "$T/doctor.out" "FIX      reviewer codex: the codex CLI has to be 0.180.0 or later"
@@ -3130,9 +3147,9 @@ stubs; echo "codex-stub 5" > "$STUB/codex.version"; echo "codex-stub 6" > "$STUB
 t "a reviewer CLI that updates itself during its probe is not proven by it: exit 1" rc_is 1 ready
 t "and it says so"                      has "$T/ready.out" "its CLI changed while it was being proven"
 fresh; REVIEWERS="codex,gemini" review --task "$T/task"
-fresh; echo "agy-stub 7" > "$STUB/agy.version"; echo "codex-stub 8" > "$STUB/agy.updates-codex"
+fresh; rm -f "$PROVEN/codex"; echo "agy-stub 7" > "$STUB/codex.updates-agy"
 REVIEWERS="codex,gemini" t "a proven reviewer whose CLI changes while another is being proven: exit 2" rc_is 2 review --task "$T/task"
-t "and it is the one named"             has "$T/review.out" "reviewer codex: its CLI changed while the reviewers were being proven"
+t "and it is the one named"             has "$T/review.out" "reviewer gemini: its CLI changed while the reviewers were being proven"
 fresh; git -C "$PROJ" switch -q work
 stubs; echo "codex-stub 9" > "$STUB/codex.version"; echo 7 > "$STUB/codex.rc"
 BASELINE_REVIEW_ATTEMPTS=1 t "a reviewer that cannot answer is a fault: exit 1" rc_is 1 ready
@@ -4057,6 +4074,14 @@ t "both parts of its system prompt are given, so the owner's own are not sent" s
 t "each as a full path"                 sh -c 'test "$(grep -A1 -x -e "--system-prompt" -e "--append-system-prompt" "$1" | grep -c "^/")" = 2' _ "$STUB/pi.args"
 t "to a file of its own, outside the copy of the project" sh -c '! grep -A1 -x -e "--system-prompt" -e "--append-system-prompt" "$1" | grep -qF "$(cat "$2")"' _ "$STUB/pi.args" "$STUB/pi.cwd"
 t "which says what the adapter wrote"   has "$STUB/pi.system" "Your tools read files and do nothing else."
+t "it runs inside the fence, with its copy to read" sh -c 'grep -qF "\"$(cat "$2")\"=\"read\"" "$1"' _ "$STUB/pi.sandbox-args" "$STUB/pi.cwd"
+t "of the owner's own Pi folder it is given nothing" not has "$STUB/pi.sandbox-args" "$HOME/.pi/agent\"="
+t "but one made for the run"            sh -c 'case "$(grep -A1 -x -- "--agent-dir" "$1" | tail -n 1)" in */pi/pi-home/agent) ;; *) exit 1 ;; esac' _ "$STUB/pi.args"
+t "its key reaches it in its environment" has "$STUB/pi.key" "key-of-the-owner"
+t "and in no argument"                  not grep -q "key-of-the-owner" "$STUB/pi.args" "$STUB/pi.sandbox-args"
+stubs; echo "codex-cli 0.179.2" > "$STUB/codex.version"
+BASELINE_REVIEW_ATTEMPTS=1 t "a Codex too old for the fence stops Pi alone as well: exit 1" rc_is 1 ready --reviewers pi
+t "and it is named"                     has "$T/ready.out" "FIX      reviewer pi: the codex CLI has to be 0.180.0 or later"
 stubs; echo "(node:1) Warning: something deprecated" > "$STUB/pi.auth-warning"
 t "a warning Pi prints beside its sign-in answer does not stop the review" review --task "$T/task"
 t "which Pi then takes part in"         test -e "$STUB/pi.n"
