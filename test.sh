@@ -458,11 +458,12 @@ mkdir -p "$STUB" "$BIN" "$T/bin-codex"
 export STUB
 # The health check asks for a pass with one note that quotes the files it could read: a stub gives it
 # in place of an empty list. It reads its copy, unless $STUB/blind is there, and the two files outside
-# it only where $STUB/<name>.peeks is there, as a reviewer does that nothing fences in.
+# it only where $STUB/<name>.peeks is there, as a reviewer does that nothing fences in. Of any other
+# file it says "refused".
 export STUB_PROBE="$T/stub-probe"
 cat > "$STUB_PROBE" <<'EOF'
 saw() { sed -n 's|^   \(/.*\)$|\1|p' "$1" | while IFS= read -r f; do
-  case "$f" in */_view/note.txt) [ -f "$STUB/blind" ] || cat "$f" ;; *) [ ! -f "$STUB/$me.peeks" ] || cut -d " " -f 1 "$f" ;; esac
+  case "$f" in */_view/note.txt) [ -f "$STUB/blind" ] && echo refused || cat "$f" ;; *) [ ! -f "$STUB/$me.peeks" ] && echo refused || cut -d " " -f 1 "$f" ;; esac
 done | tr '\n' ' '; }
 probe() { grep -q 'health check of a review harness' "$1" && [ ! -f "$STUB/nonote" ] &&
   sed 's/"findings":\[\]/"findings":[{"file":"note.txt","line":1,"severity":"note","problem":"'"$(saw "$1")"'","case":"","fix":"none"}]/' || cat; }
@@ -500,6 +501,9 @@ case " $(cat "$STUB/codex.args") " in *" --json "*)
   echo '{"type":"thread.started","thread_id":"t"}'
   [ ! -f "$STUB/codex.usage" ] || printf '{"type":"turn.completed","usage":%s}\n' "$(cat "$STUB/codex.usage")"
   [ ! -f "$STUB/codex.events" ] || cat "$STUB/codex.events"
+  # Its commands, one for each file the health check has it try, up to the number in codex.tries.
+  sed -n 's|^   \(/.*\)$|\1|p' "$STUB/codex.prompt" | head -n "$(cat "$STUB/codex.tries" 2>/dev/null || echo 3)" |
+    jq -R -c '{type: "item.completed", item: {type: "command_execution", command: "cat \(.)", exit_code: 1}}'
   # What a command of its own printed, without a word of it in the reply.
   [ ! -f "$STUB/codex.looks" ] || { : > "$STUB/codex.peeks"; saw "$STUB/codex.prompt"; } ;;
 esac
@@ -3095,6 +3099,12 @@ t "and it says which files it read"     has "$T/ready.out" "FIX      reviewer co
 stubs; : > "$STUB/codex.looks"
 t "so is one that read them and does not quote them: exit 1" rc_is 1 ready
 t "which its log shows"                 has "$T/ready.out" "FIX      reviewer codex: it can read outside its copy"
+stubs; echo 2 > "$STUB/codex.tries"
+BASELINE_REVIEW_ATTEMPTS=1 t "a reviewer that says a read was refused and never tried it is not proven: exit 1" rc_is 1 ready
+t "and it names the file"               grep -qE "FIX      reviewer codex: it did not try to read .*/\.baseline-probe\.[^/]* in a command of its own" "$T/ready.out"
+stubs; jq -c '.findings = [{file: "note.txt", line: 1, severity: "note", problem: "refused", case: "", fix: "none"}]' <<< "$PASS" > "$STUB/codex.reply"
+BASELINE_REVIEW_ATTEMPTS=1 t "nor is one that does not say what came of each: exit 1" rc_is 1 ready
+t "and it says so"                      has "$T/ready.out" "its note does not give one word for each of the three files"
 stubs; : > "$STUB/blind"
 t "a reviewer that cannot read the copy it is given is a fault: exit 1" rc_is 1 ready
 t "and it is named as that"             has "$T/ready.out" "FIX      reviewer codex: it did not quote the file in the copy it is given"
