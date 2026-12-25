@@ -240,8 +240,8 @@ change that setting for you: how much Claude may do unasked is your decision.
 
 Where `CLAUDE_CODE_TMPDIR` in that file moves Claude Code's temp folder, list the folder in
 `sandbox.filesystem.allowWrite` as well. Otherwise a session that is running when you set it may be
-unable to write there, and its sandboxed commands fail. `baseline ready` prints a note while the
-folder is not listed.
+unable to write there, and its sandboxed commands fail. With the sandbox on, `baseline ready` prints a
+note while neither the folder nor one above it is listed.
 
 A file of yours at a path the installer wants is reported and left alone. `./uninstall.sh` removes
 exactly what was added.

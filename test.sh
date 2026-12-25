@@ -3444,8 +3444,13 @@ t "or one above it"                     quiet "$T/temp folder/in/it" "$T"
 t "or one above it from the home folder" quiet "$HOME/tmp/claude" "~/tmp"
 t "or from the settings' own folder"    quiet "$HOME/.claude/tmp" "./tmp"
 t "or after two slashes"                quiet "$T/temp folder" "/$T/temp folder"
+t "or from there by way of the folder above" quiet "$HOME/tmp" "../tmp"
+t "or one the system reaches by a link" quiet /tmp /tmp
+t "or one there that is still to be made" quiet "/tmp/none-$$" "/tmp/none-$$"
 t "or the folder a link leads to"       quiet "$T/temp-link" "$T/temp folder"
 t "or only the folder made inside it"   quiet "$T/temp folder" "$T/temp folder/claude-$(id -u)"
+listed "$T/temp-link" "$T/temp-link"
+t "a link listed as itself is named, with the folder it leads to as the entry" has "$T/ready.out" "adds \"$T/temp folder\" to sandbox.filesystem.allowWrite"
 temp_folder '.env.CLAUDE_CODE_TMPDIR = "/moved" | .sandbox.enabled = false'
 t "nothing is said with the sandbox off" silent
 temp_folder '.env.CLAUDE_CODE_TMPDIR = "/moved" | .sandbox.filesystem.disabled = true'
