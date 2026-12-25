@@ -3422,6 +3422,44 @@ jq '.permissions.defaultMode = "default"' "$S" > "$T/settings.tmp" && cat "$T/se
 t "ready refuses a permission mode that can prompt: exit 1" rc_is 1 ready
 t "and says it is the owner's to change" has "$T/ready.out" "This one is the owner's to change"
 jq '.permissions.defaultMode = "auto"' "$S" > "$T/settings.tmp" && cat "$T/settings.tmp" > "$S"
+# The owner's settings can move Claude Code's temp folder to one the sandbox may not write (#918).
+temp_folder() { # temp_folder <jq filter>: ready, with the settings changed by it for this one call
+  cp "$S" "$T/settings.keep"; jq "$1" "$T/settings.keep" > "$S"; ready; local rc=$?; cat "$T/settings.keep" > "$S"; return "$rc"
+}
+listed() { temp_folder ".env.CLAUDE_CODE_TMPDIR = \"$1\" | .sandbox.filesystem.allowWrite = [\"/elsewhere\", \"$2\"]"; }
+silent() { has "$T/ready.out" "READY" && ! has "$T/ready.out" CLAUDE_CODE_TMPDIR; }
+quiet() { listed "$@" && silent; }
+mkdir -p "$T/temp folder"; ln -s "$T/temp folder" "$T/temp-link"
+t "a temp folder the sandbox's list does not cover leaves ready at exit 0" listed "$T/temp folder" "$T/temp"
+t "and is named, with the setting"      has "$T/ready.out" "note     CLAUDE_CODE_TMPDIR in ~/.claude/settings.json puts Claude Code's temp folder in $T/temp folder,"
+t "and the entry to add"                has "$T/ready.out" "adds \"$T/temp folder\" to sandbox.filesystem.allowWrite"
+t "with no other value of the settings" not has "$T/ready.out" "/elsewhere"
+temp_folder '.env.CLAUDE_CODE_TMPDIR = "/moved"'
+t "with no list at all it is named too" has "$T/ready.out" "temp folder in /moved,"
+t "nothing is said where the folder is listed" quiet "$T/temp folder" "$T/temp folder"
+t "or with a slash at the end"          quiet "$T/temp folder/" "$T/temp folder/"
+t "or with everything in it"            quiet "$T/temp folder" "$T/temp folder/**"
+t "or one above it"                     quiet "$T/temp folder/in/it" "$T"
+# shellcheck disable=SC2088  # the settings file holds the tilde as it is
+t "or one above it from the home folder" quiet "$HOME/tmp/claude" "~/tmp"
+t "or from the settings' own folder"    quiet "$HOME/.claude/tmp" "./tmp"
+t "or after two slashes"                quiet "$T/temp folder" "/$T/temp folder"
+t "or from there by way of the folder above" quiet "$HOME/tmp" "../tmp"
+t "or one the system reaches by a link" quiet /tmp /tmp
+t "or one there that is still to be made" quiet "/tmp/none-$$" "/tmp/none-$$"
+t "or the folder a link leads to"       quiet "$T/temp-link" "$T/temp folder"
+t "or only the folder made inside it"   quiet "$T/temp folder" "$T/temp folder/claude-$(id -u)"
+listed "$T/temp-link" "$T/temp-link"
+t "a link listed as itself is named, with the folder it leads to as the entry" has "$T/ready.out" "adds \"$T/temp folder\" to sandbox.filesystem.allowWrite"
+listed "$T/temp-link/new/one" "$T/temp-link"
+t "and so is one still to be made under a link" has "$T/ready.out" "adds \"$T/temp folder/new/one\" to sandbox.filesystem.allowWrite"
+t "which is listed where the link leads to" quiet "$T/temp-link/new/one" "$T/temp folder"
+temp_folder '.env.CLAUDE_CODE_TMPDIR = "/moved" | .sandbox.enabled = false'
+t "nothing is said with the sandbox off" silent
+temp_folder '.env.CLAUDE_CODE_TMPDIR = "/moved" | .sandbox.filesystem.disabled = true'
+t "or with its rules for files off"     silent
+ready
+t "or with the variable not set"        silent
 git -C "$CLONE" checkout -q --detach v4.0.0
 git -C "$CLONE" remote set-url origin "$T/nowhere.git"
 t "ready fails when the newest release cannot be fetched: exit 1" rc_is 1 ready

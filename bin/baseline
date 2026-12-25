@@ -4,7 +4,8 @@
 #   baseline ready [--reviewers <names>]
 #       Run before new work. Moves the install to the newest release, proves the reviewers with
 #       a real question, and says whether the project is set up. The reviewers are the ones this
-#       project's reviews use (see review), or with --reviewers the ones named.
+#       project's reviews use (see review), or with --reviewers the ones named. A note says when the
+#       owner's settings move Claude Code's temp folder to one the sandbox's list does not name.
 #       Exit 0 ready · 1 something it names must be fixed first.
 #   baseline review [--task <file>] [--disputes <file>] [--base <ref>] [--reviewers <names>] [--restart] [--large]
 #       One round of review over everything that differs from the base: commits, staged and
@@ -2302,6 +2303,31 @@ mode_line() {
   esac
 }
 
+# Whether Claude Code's temp folder, where the owner's settings move it, is one a sandboxed command may
+# write. A session that runs while the setting is made takes the new folder and keeps the sandbox it
+# started with; one started later may write the folder, listed or not. So this is no fault to stop for.
+# The sandbox goes by the folder a link leads to, and does not follow a link in an entry, macOS's own
+# /tmp and /var left aside. An entry is a path from ~/.claude where it starts with neither `/` nor
+# `~`. One for the folder Claude Code adds inside counts too.
+tmpdir_line() {
+  local s="$HOME/.claude/settings.json" dir real up rest="" entry mac=/
+  dir=$(jq -r 'select(.sandbox.enabled == true and .sandbox.filesystem.disabled != true)
+    | .env.CLAUDE_CODE_TMPDIR | strings' "$s" 2>/dev/null)
+  case "$dir" in /*) ;; *) return 0 ;; esac
+  # The folder may still have to be made: then what stands of its path is resolved.
+  up=$dir
+  until real=$(cd "${up:-/}" 2>/dev/null && pwd -P); do rest="/${up##*/}$rest"; up=${up%/*}; done
+  real=${real%/}$rest
+  [ "$(uname -s)" != Darwin ] || mac=/private/
+  while IFS= read -r entry; do
+    case "$real/claude-$UID/" in "$entry"/*) return 0 ;; esac
+  done < <(jq -r --arg home "$HOME" --arg mac "$mac" '.sandbox.filesystem.allowWrite[]? | strings
+    | if . == "~" or startswith("~/") then $home + .[1:] elif startswith("/") then . else $home + "/.claude/" + . end
+    | sub("/\\*\\*/?$"; "") | reduce split("/")[] as $p ([]; if $p == ".." then .[:-1] elif $p == "" or $p == "." then . else . + [$p] end)
+    | map("/" + .) | join("") | sub("^/(?=(tmp|var)(/|$))"; $mac)' "$s" 2>/dev/null)
+  echo "note     CLAUDE_CODE_TMPDIR in ~/.claude/settings.json puts Claude Code's temp folder in $dir, which sandbox.filesystem.allowWrite there does not list. In a session that was already running when it was set, sandboxed commands may end with \"operation not permitted\" and exit code 1, even where they did their work. To put that right, the owner adds \"$real\" to sandbox.filesystem.allowWrite, or starts that session again. A session started since is not affected."
+}
+
 cmd_ready() {
   local out rc=0 bad=0 who reviewers=""
   while [ $# -gt 0 ]; do
@@ -2340,6 +2366,7 @@ cmd_ready() {
   esac
 
   mode_line || bad=1
+  tmpdir_line
   project_line || bad=1
   if [ "$bad" -eq 0 ]; then echo "READY"; else echo "NOT READY: fix each FIX line above, then run $SELF ready$(naming "$reviewers" "the command") again"; fi
   return "$bad"
