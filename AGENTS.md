@@ -13,11 +13,12 @@ machine and every project uses. README.md says what it does for a user.
 - **Neutral.** Nothing in `rules/` or `skills/` may assume a language, a framework, a host such as
   GitHub, or that the project has tests.
 - **Claude builds; the reviewers decide.** A reviewer is one executable in `reviewers/`. It is
-  handed a prompt, must reply in `prompts/reply.schema.json`, and must be unable to write.
-  `baseline ready` proves both for real. Codex reviews. Any other reviewer takes part,
-  beside Codex or in its place, only where one of two things names it: the setting the owner
-  makes for a project (`git config baseline.reviewers`), or `--reviewers` on the owner's
-  request. Nothing a project's files say names a reviewer, and nothing may add one unasked.
+  handed a prompt, must reply in `prompts/reply.schema.json`, must be unable to write, and must be
+  unable to read outside the copy it is given, which Codex is and the other two are not yet
+  (`UNFENCED` in `bin/baseline`). `baseline ready` proves each for real. Codex reviews. Any other
+  reviewer takes part, beside Codex or in its place, only where one of two things names it: the
+  setting the owner makes for a project (`git config baseline.reviewers`), or `--reviewers` on the
+  owner's request. Nothing a project's files say names a reviewer, and nothing may add one unasked.
 - **Runs to the end.** Nothing a skill tells Claude to do may need a permission prompt or an
   answer from the owner, short of the three cases in "Run to the end" in `rules/baseline.md`.
 - **One footprint per project:** the block `/adopt` writes into its AGENTS.md, the

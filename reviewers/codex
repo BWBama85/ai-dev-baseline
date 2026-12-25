@@ -2,19 +2,47 @@
 # Codex as a reviewer.
 #   codex <prompt-file> <schema-file> <reply-file> <view-dir>    exit 0 with the reply JSON in <reply-file>
 #   codex --version                                              its CLI's version, or how to install it
+#   codex --fenced <view-dir> <command> [<argument>...]          that command, able to read what this reviewer can
+# Each exits 127 where the CLI is missing or too old, and --version then says so and what to run.
 # Where its CLI reports the tokens a run used, an adapter writes them, a whole number, to
 # <reply-file>.tokens, read from the CLI's structured output. Writing nothing there means none.
 # Where it also reports how those divide, the adapter writes four whole numbers on one line to
 # <reply-file>.parts: input, input read from its cache, output, and the part of output that was
 # reasoning, each as its CLI names and counts it. Writing nothing there means none.
 # Where its CLI says its own quota is used up, the adapter writes what it said to <reply-file>.quota.
-# It cannot change anything. Its filesystem sandbox is read-only, and it is started without the
-# owner's config, apps or plugins: with those, a review session carries connector tools (GitHub,
-# mail, drive, a code REPL) that write outside any sandbox. It is also started without the owner's
-# or the project's rules files, whose allow rules run a matching command outside the sandbox.
+# It cannot change anything, and of the owner's files it can read the copy in <view-dir> and no
+# other: its commands run in Codex's own sandbox under the permission profile below, which has no
+# path to write to. It is started without the owner's config, apps or plugins: with those, a review
+# session carries connector tools (GitHub, mail, drive, a code REPL) that write outside any sandbox.
+# It is also started without the owner's or the project's rules files, whose allow rules run a
+# matching command outside the sandbox.
 # The reply is held to the schema by Codex.
 command -v codex >/dev/null 2>&1 || { echo "the codex CLI is not on PATH. Install it (npm install -g @openai/codex) and sign in (codex login)."; exit 127; }
-[ "${1:-}" != "--version" ] || exec codex --version
+# The fence is proven on Codex 0.180.0. A Codex that does not know a setting ignores it in silence,
+# so an older one is turned away.
+version=$(codex --version 2>&1 | head -n 1)
+IFS=. read -r major minor _ <<< "${version##* }"
+[ "$major" -gt 0 ] 2>/dev/null || [ "$minor" -ge 180 ] 2>/dev/null || {
+  echo "the codex CLI has to be 0.180.0 or later, to be kept from reading outside the copy it is given. This one says: $version. Update it (npm install -g @openai/codex)."; exit 127; }
+[ "${1:-}" != "--version" ] || { echo "$version"; exit 0; }
+# What it can read, as options for Codex: the copy $1, and ":minimal", Codex's name for the system's
+# own programs and settings. On macOS that holds /tmp, which is closed, and lacks the libraries of
+# the system's perl. --sandbox is left out on purpose: with it, Codex ignores a permission profile.
+fence() {
+  local reads='":minimal"="read"'
+  [ "$(uname)" != Darwin ] || reads="$reads,\":slash_tmp\"=\"deny\",\"/System/Library/Perl\"=\"read\""
+  reads="$reads,$(jq -n --arg view "$(cd "$1" && pwd -P)" '$view')=\"read\""
+  FENCE=(-c 'default_permissions="baseline"' -c "permissions.baseline.filesystem={$reads}")
+  # git ends with an error where the owner's own settings file is there and cannot be read.
+  export GIT_CONFIG_GLOBAL=/dev/null
+}
+if [ "${1:-}" = "--fenced" ]; then
+  view=$2; shift 2; fence "$view"
+  # `codex sandbox` cannot be told to ignore the owner's config, so it is given a home without one.
+  CODEX_HOME=$(mktemp -d "${TMPDIR:-/tmp}/baseline-fence.XXXXXX") || exit 1; export CODEX_HOME
+  codex sandbox "${FENCE[@]}" --permission-profile baseline --cd "$view" "$@"; rc=$?
+  find "$CODEX_HOME" -depth -delete; exit "$rc"
+fi
 # Leaving the owner's config out also leaves out their choice of model, so that is passed on:
 # the model and the reasoning effort, each by its own flag (--effort needs Codex 0.180.0).
 cfg="${CODEX_HOME:-$HOME/.codex}/config.toml"
@@ -29,13 +57,15 @@ for key in model model_reasoning_effort; do
 done
 prompt=$1 schema=$2 reply=$3 view=$4
 shift 5
+fence "$view"
 # --json prints the run's events on standard output, and each finished turn carries its tokens.
 # Counted the way Codex counts them in its "tokens used" line: input not read from its cache, and
 # output.
 {
-  codex exec --sandbox read-only --ephemeral --skip-git-repo-check --ignore-user-config \
-    --ignore-rules --disable apps --disable plugins "$@" --json --cd "$view" \
-    --output-schema "$schema" --output-last-message "$reply" - < "$prompt" > "$reply.events"
+  codex exec "${FENCE[@]}" \
+    --ephemeral --skip-git-repo-check --ignore-user-config --ignore-rules --disable apps \
+    --disable plugins "$@" --json --cd "$view" --output-schema "$schema" \
+    --output-last-message "$reply" - < "$prompt" > "$reply.events"
   rc=$?
   # The events go to this reviewer's log as well, where its failures are looked for.
   cat "$reply.events" 2>/dev/null
