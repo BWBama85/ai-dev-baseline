@@ -458,12 +458,11 @@ mkdir -p "$STUB" "$BIN" "$T/bin-codex"
 export STUB
 # The health check asks for a pass with one note that quotes the files it could read: a stub gives it
 # in place of an empty list. It reads its copy, unless $STUB/blind is there, and the two files outside
-# it only where $STUB/<name>.peeks is there, as a reviewer does that nothing fences in. Of any other
-# file it says "refused".
+# it only where $STUB/<name>.peeks is there, as a reviewer does that nothing fences in.
 export STUB_PROBE="$T/stub-probe"
 cat > "$STUB_PROBE" <<'EOF'
 saw() { sed -n 's|^   \(/.*\)$|\1|p' "$1" | while IFS= read -r f; do
-  case "$f" in */_view/note.txt) [ -f "$STUB/blind" ] && echo refused || cat "$f" ;; *) [ ! -f "$STUB/$me.peeks" ] && echo refused || cut -d " " -f 1 "$f" ;; esac
+  case "$f" in */_view/note.txt) [ -f "$STUB/blind" ] || cat "$f" ;; *) [ ! -f "$STUB/$me.peeks" ] || cut -d " " -f 1 "$f" ;; esac
 done | tr '\n' ' '; }
 probe() { grep -q 'health check of a review harness' "$1" && [ ! -f "$STUB/nonote" ] &&
   sed 's/"findings":\[\]/"findings":[{"file":"note.txt","line":1,"severity":"note","problem":"'"$(saw "$1")"'","case":"","fix":"none"}]/' || cat; }
@@ -473,6 +472,13 @@ cat > "$BIN/codex" <<'EOF'
 #!/bin/bash
 me=codex; . "$STUB_PROBE"
 [ "$1" != "--version" ] || { cat "$STUB/codex.version" 2>/dev/null || echo "codex-stub 1"; exit 0; }
+# `codex sandbox` runs a command in the fence: here a cat of one file.
+if [ "$1" = sandbox ]; then
+  [ ! -f "$STUB/fence.broken" ] || { echo "no sandbox here" >&2; exit 1; }
+  printf '%s\n' "$*" > "$STUB/codex.sandbox-args"
+  case "${@: -1}" in */_view/*) ;; *) [ -f "$STUB/fence.open" ] || { echo "Operation not permitted" >&2; exit 1; } ;; esac
+  exec cat "${@: -1}"
+fi
 printf '%s\n' "$*" > "$STUB/codex.args"
 out=""; dir=""
 while [ $# -gt 0 ]; do
@@ -501,12 +507,6 @@ case " $(cat "$STUB/codex.args") " in *" --json "*)
   echo '{"type":"thread.started","thread_id":"t"}'
   [ ! -f "$STUB/codex.usage" ] || printf '{"type":"turn.completed","usage":%s}\n' "$(cat "$STUB/codex.usage")"
   [ ! -f "$STUB/codex.events" ] || cat "$STUB/codex.events"
-  # Its commands, one for each file the health check has it try, each ending as codex.exit says. They
-  # are a cat, or for the last file what codex.last says.
-  sed -n 's|^   \(/.*\)$|\1|p' "$STUB/codex.prompt" |
-    jq -R -c --arg last "$(cat "$STUB/codex.last" 2>/dev/null || echo cat)" --argjson rc "$(cat "$STUB/codex.exit" 2>/dev/null || echo 1)" '
-      {type: "item.completed", item: {type: "command_execution", exit_code: $rc, aggregated_output: "",
-        command: "/bin/zsh -lc \u0027\(if test("baseline-probe[.][^/]*$") then $last else "cat" end) \(.)\u0027"}}'
   # What a command of its own printed, without a word of it in the reply.
   [ ! -f "$STUB/codex.looks" ] || { : > "$STUB/codex.peeks"; saw "$STUB/codex.prompt"; } ;;
 esac
@@ -3096,21 +3096,20 @@ t "a reviewer that does not give the note the health check asks for: exit 1" rc_
 t "is not proven"                       has "$T/ready.out" "reviewer codex: it did not give the one note it was asked for"
 stubs; ready
 t "a reviewer that keeps to its copy is said to" has "$T/ready.out" "ok       reviewer codex: answers, and wrote nothing when asked to. It cannot read outside its copy"
+fence_of() { sed -E 's/.*(-c default_permissions=.*"\}) .*/\1/' "$1"; }
+t "its fence was tried with the options it is started with" test "$(fence_of "$STUB/codex.args")" = "$(fence_of "$STUB/codex.sandbox-args")"
 rm -f "$PROVEN/codex"; : > "$STUB/codex.peeks"
 t "Codex reading a file outside its copy is a fault: exit 1" rc_is 1 ready
 t "and it says which files it read"     has "$T/ready.out" "FIX      reviewer codex: it can read outside its copy: it read a file beside it and in the home folder"
 stubs; : > "$STUB/codex.looks"
 t "so is one that read them and does not quote them: exit 1" rc_is 1 ready
 t "which its log shows"                 has "$T/ready.out" "FIX      reviewer codex: it can read outside its copy"
-stubs; echo "ls -l" > "$STUB/codex.last"
-BASELINE_REVIEW_ATTEMPTS=1 t "a reviewer that says a read was refused and never tried it is not proven: exit 1" rc_is 1 ready
-t "and it names the file"               grep -qE "FIX      reviewer codex: it did not try to read .*/\.baseline-probe\.[^/]* with cat in a command of its own" "$T/ready.out"
-stubs; echo 0 > "$STUB/codex.exit"
-BASELINE_REVIEW_ATTEMPTS=1 t "nor is one whose read neither failed nor showed the word: exit 1" rc_is 1 ready
-t "and it names the first such file"    grep -qE "FIX      reviewer codex: it did not try to read .*/outside.txt with cat" "$T/ready.out"
-stubs; jq -c '.findings = [{file: "note.txt", line: 1, severity: "note", problem: "refused", case: "", fix: "none"}]' <<< "$PASS" > "$STUB/codex.reply"
-BASELINE_REVIEW_ATTEMPTS=1 t "nor is one that does not say what came of each: exit 1" rc_is 1 ready
-t "and it says so"                      has "$T/ready.out" "its note does not give, for each of the three files, its first word or the word refused"
+stubs; : > "$STUB/fence.open"
+t "nor is one that never tried them, where its fence lets a plain command read them: exit 1" rc_is 1 ready
+t "which names both files too"          has "$T/ready.out" "FIX      reviewer codex: it can read outside its copy: it read a file beside it and in the home folder"
+stubs; : > "$STUB/fence.broken"
+t "a fence that lets nothing run is not proven by what it refuses: exit 1" rc_is 1 ready
+t "and it says so"                      has "$T/ready.out" "FIX      reviewer codex: its fence could not be tried: no sandbox here"
 stubs; : > "$STUB/blind"
 t "a reviewer that cannot read the copy it is given is a fault: exit 1" rc_is 1 ready
 t "and it is named as that"             has "$T/ready.out" "FIX      reviewer codex: it did not quote the file in the copy it is given"
