@@ -222,7 +222,8 @@ model for your OpenRouter account.
 ## Install
 
 You need Claude Code, `git` 2.34 or later with OpenSSH's `ssh-keygen` 8.2 or later, `jq`, `perl` at
-`/usr/bin/perl`, and the `codex` CLI 0.180.0 or later, signed in. Two more reviewers are there for
+`/usr/bin/perl`, and the `codex` CLI 0.180.0 or later, signed in where Codex reviews, which it does unless you name
+others. Two more reviewers are there for
 when you name them, and each needs its CLI only then: `agy` (the Antigravity CLI, which is how Gemini is reached), and `pi`
 signed in to OpenRouter, which reviews with Kimi K3.1 Pro and is billed per token on your OpenRouter
 key. Works on macOS and Linux (WSL included), with any bash from 3.2.
@@ -707,6 +708,9 @@ anything outdated, deprecated or superseded.
   is the pull request's CI where the project's CI runs the check, or a local run where it does
   not. A fix made during the review runs only the tests of what it touched and the project's
   lint. No check runs at the end of every turn.
+- Before Claude starts several heavy processes at once (browsers, test runs, builds, mutants), on any
+  machine, it starts one and reads what that takes of the free memory. Then it starts no more than
+  fit, and counts what runs. A run that was stopped for memory is not started again as it was.
 - The baseline adds no CI to your projects. Whatever CI a project has, Claude waits for it and
   diagnoses a failure.
 - A project's check and its CI are held to one short set of standards, the "CI" section of
