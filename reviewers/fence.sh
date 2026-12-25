@@ -33,19 +33,20 @@ allow() {
   done
 }
 
-# program <name>: open what the program of that name on PATH is made of, and put its folder first on
-# PATH. A package of npm's needs the ones it came with, and a program of Homebrew's its libraries.
+# program <name>: open what the program of that name on PATH is made of, and put the path to start it
+# by in PROGRAM. That is the file itself, never a link to it: a link is followed only where its folder
+# can be read, and that folder can hold files of the owner's. A package of npm's needs the ones it
+# came with, and a program of Homebrew's its libraries.
 program() {
-  local at real
+  local at
   at=$(command -v "$1") || return 0
-  real=$(readlink -f "$at")
-  PATH="$(dirname "$at"):$PATH"
-  allow read "$at"
-  # A link is followed only where its folder can be read too.
-  [ ! -L "$at" ] || allow read "$(dirname "$at")"
-  case $real in
-    */node_modules/*) allow read "${real%%/node_modules/*}/node_modules" ;;
-    */Cellar/*) allow read "${real%%/Cellar/*}/Cellar" "${real%%/Cellar/*}/opt" ;;
+  PROGRAM=$(readlink -f "$at")
+  # Where a script names its interpreter (`env node`), that is looked for on PATH.
+  PATH="$(dirname "$PROGRAM"):$PATH"
+  allow read "$PROGRAM"
+  case $PROGRAM in
+    */node_modules/*) allow read "${PROGRAM%%/node_modules/*}/node_modules" ;;
+    */Cellar/*) allow read "${PROGRAM%%/Cellar/*}/Cellar" "${PROGRAM%%/Cellar/*}/opt" ;;
   esac
 }
 

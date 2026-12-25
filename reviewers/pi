@@ -48,5 +48,5 @@ printf 'Reply only in the form the message asks for.\n' > "$own/append.md" || ex
 { cat "$1"
   printf '\n\n## The shape of your reply\n\nReply with the JSON object alone: no code fence, and no text before or after it. It has to be valid against this JSON schema:\n\n'
   cat "$2"; } |
-  fenced "$4" pi --agent-dir "$own/agent" --print --no-session --no-approve -ne --no-mcp -ns -np -nc --tools read,grep,find,ls --model "$MODEL" \
+  fenced "$4" "$PROGRAM" --agent-dir "$own/agent" --print --no-session --no-approve -ne --no-mcp -ns -np -nc --tools read,grep,find,ls --model "$MODEL" \
      --system-prompt "$own/system.md" --append-system-prompt "$own/append.md" > "$3"

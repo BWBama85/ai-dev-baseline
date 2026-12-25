@@ -478,7 +478,7 @@ if [ "$1" = sandbox ]; then
   args=$*
   while [ "$1" != "--cd" ]; do shift; done
   cd "$2" || exit 1
-  shift 2; printf '%s\n' "$args" > "$STUB/$1.sandbox-args"
+  shift 2; printf '%s\n' "$args" > "$STUB/${1##*/}.sandbox-args"
   case "$1 ${@: -1}" in "cat "*/_view/*) ;; "cat "*) [ -f "$STUB/fence.open" ] || { echo "Operation not permitted" >&2; exit 1; } ;; esac
   exec "$@"
 fi
@@ -4077,6 +4077,11 @@ t "which says what the adapter wrote"   has "$STUB/pi.system" "Your tools read f
 t "it runs inside the fence, with its copy to read" sh -c 'grep -qF "\"$(cat "$2")\"=\"read\"" "$1"' _ "$STUB/pi.sandbox-args" "$STUB/pi.cwd"
 t "of the owner's own Pi folder it is given nothing" not has "$STUB/pi.sandbox-args" "$HOME/.pi/agent\"="
 t "but one made for the run"            sh -c 'case "$(grep -A1 -x -- "--agent-dir" "$1" | tail -n 1)" in */pi/pi-home/agent) ;; *) exit 1 ;; esac' _ "$STUB/pi.args"
+mkdir -p "$T/links" "$T/_view"; ln -s "$BIN/pi" "$BIN/agy" "$T/links/"; echo own > "$T/links/of-the-owner"; echo in > "$T/_view/x"
+for r in pi gemini; do
+  t "$r installed as a link starts"     env PATH="$T/links:$BIN:$SYS" "$CLONE/reviewers/$r" --fenced "$T/_view" cat "$T/_view/x"
+  t "and the folder the link is in stays shut" not has "$STUB/cat.sandbox-args" "$T/links"
+done
 t "its key reaches it in its environment" has "$STUB/pi.key" "key-of-the-owner"
 t "and in no argument"                  not grep -q "key-of-the-owner" "$STUB/pi.args" "$STUB/pi.sandbox-args"
 stubs; echo "codex-cli 0.179.2" > "$STUB/codex.version"

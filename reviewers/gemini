@@ -25,7 +25,7 @@ settings=$(jq -n -c --arg state "$state" --arg keys "$keys" \
 # agy takes the prompt as one argument, which Linux caps at 128 KiB. A longer prompt is read from its file.
 if [ "$(wc -c < "$1")" -le 100000 ]; then arg=$(cat "$1")
 else arg="Your instructions and the change to review are in the file $1. Read all of it, to the last line, then do what it says."; fi
-fenced "$4" agy --no-server --settings "$settings" --add-dir "$dir" \
+fenced "$4" "$PROGRAM" --no-server --settings "$settings" --add-dir "$dir" \
     --output-format json --json-schema "$2" -p "$arg" > "$dir/envelope.json"
 rc=$?
 # The envelope counts the run's tokens, a failed run's too: input not read from its cache, and output.
