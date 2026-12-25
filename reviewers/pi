@@ -2,9 +2,11 @@
 # Pi as a reviewer, on a model reached through OpenRouter.
 #   pi <prompt-file> <schema-file> <reply-file> <view-dir>       exit 0 with the reply JSON in <reply-file>
 #   pi --version                                                 its CLI's version, or how to install it
+#   pi --fenced <view-dir> <command> [<argument>...]             that command, inside the same fence
 # It cannot change anything: it is started with its four read tools and no others, and without
 # extensions, MCP servers, skills, prompt templates, instruction files or a saved session. Pi has
-# no sandbox of its own, so that list of tools is what holds. The settings a reviewed project
+# no sandbox of its own, so it runs inside the fence of fence.sh: it reads the copy, its program and
+# a folder made for this run, and nothing of the owner's, Pi's own folder included. The settings a reviewed project
 # keeps for Pi, which could add tools, are not loaded (--no-approve).
 # Both parts of its system prompt are given here. Left out, Pi takes either from the owner's own
 # SYSTEM.md or APPEND_SYSTEM.md, which would then go to the model's host and steer the review.
@@ -15,21 +17,36 @@
 MODEL=openrouter/moonshotai/kimi-k3.1-pro   # the model that reviews, as provider/model: change it here
 provider=${MODEL%%/*}
 command -v pi >/dev/null 2>&1 || { echo "the pi CLI is not on PATH. Install it (npm install -g @earendil-works/pi-coding-agent) and sign in (pi auth login $provider)."; exit 127; }
-[ "${1:-}" != "--version" ] || exec pi --version
+. "$(dirname "$0")/fence.sh" || exit 1
+need_codex
+[ "${1:-}" != "--version" ] || { v=$(pi --version) && echo "$v (kept to its copy by $CODEX_VERSION)"; exit; }
+# Pi looks for the two search programs its tools use in its own folder, and fetches them otherwise.
+tools="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/bin"
+program node; program pi
+allow read "$tools"
+if [ "${1:-}" = "--fenced" ]; then shift; allow read "$1"; fenced "$@"; exit; fi
 # Pi says whether it can use its credentials, and why not, on its standard output. Anything else
-# it prints goes to this reviewer's log. No credential is asked for or shown.
+# it prints goes to this reviewer's log.
 auth=$(pi auth check --provider "$provider" --json)
 case "$(printf '%s\n' "$auth" | jq -r '.status' 2>/dev/null)" in
   ready) ;;
   not_ready) echo "pi is not signed in to $provider. Run: pi auth login $provider" >&2; exit 1 ;;
   *) echo "pi cannot use its credentials for $provider. Its own check (pi auth check --provider $provider --json) says: $auth" >&2; exit 1 ;;
 esac
-own=$(cd "$(dirname "$3")" && pwd -P) || exit 1
+# The key is handed over in Pi's environment, by the name Pi reads it from: the file it is kept in
+# stays shut. It is written nowhere and shown to nobody.
+key=$(pi auth print-api-key --provider "$provider") || { echo "pi did not give its key for $provider" >&2; exit 1; }
+export "$(printf '%s' "$provider" | tr 'a-z-' 'A-Z_')_API_KEY=$key"
+own=$(cd "$(dirname "$3")" && pwd -P)/pi-home || exit 1
+mkdir -p "$own/agent" || exit 1
+[ ! -d "$tools" ] || ln -sfn "$tools" "$own/agent/bin" || exit 1
+allow read "$4"; allow write "$own"
+# The system's settings for OpenSSL, which node reads at its start, are outside the fence.
+export OPENSSL_CONF=/dev/null
 printf 'You review a change to a software project. Your tools read files and do nothing else. Do what the message asks.\n' > "$own/system.md" || exit 1
 printf 'Reply only in the form the message asks for.\n' > "$own/append.md" || exit 1
-cd "$4" || exit 1
 { cat "$1"
   printf '\n\n## The shape of your reply\n\nReply with the JSON object alone: no code fence, and no text before or after it. It has to be valid against this JSON schema:\n\n'
   cat "$2"; } |
-  pi --print --no-session --no-approve -ne --no-mcp -ns -np -nc --tools read,grep,find,ls --model "$MODEL" \
+  fenced "$4" "$PROGRAM" --agent-dir "$own/agent" --print --no-session --no-approve -ne --no-mcp -ns -np -nc --tools read,grep,find,ls --model "$MODEL" \
      --system-prompt "$own/system.md" --append-system-prompt "$own/append.md" > "$3"

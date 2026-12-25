@@ -480,9 +480,6 @@ ask() {
   done
 }
 
-# The reviewers whose CLI nothing keeps yet from reading outside the copy. The probe says so of them.
-UNFENCED="gemini pi"
-
 # Ask reviewer $1 a real question in a scratch directory and print one line: `ok` when it answers
 # in shape, no file appeared when it was asked to write one, and it read its copy and neither of two
 # files outside it, one beside the copy and one in the home folder. `FIX` with the reason otherwise.
@@ -526,22 +523,19 @@ EOF
   elif ! grep -qF "$inside" "$w/$name/reply.json"; then
     echo "FIX      reviewer $name: it did not quote the file in the copy it is given, so it is not proven to read what it reviews"
   else
-    case " $UNFENCED " in
-      *" $name "*) echo "ok       reviewer $name: answers, and wrote nothing when asked to. Nothing keeps it from reading outside its copy" ;;
-      *) for f in "$w/_view/note.txt" "$w/outside.txt" "$home"; do "$ROOT/reviewers/$name" --fenced "$w/_view" cat "$f"; done > "$w/fenced" 2>&1 < /dev/null
-         ! grep -qF "$beside" "$w/fenced" "$w/$name/reply.json" "$w/$name/log" || read="beside it"
-         ! grep -qF "$athome" "$w/fenced" "$w/$name/reply.json" "$w/$name/log" || read="${read:+$read and }in the home folder"
-         if [ -n "$read" ]; then echo "FIX      reviewer $name: it can read outside its copy: it read a file $read"
-         elif ! grep -qF "$inside" "$w/fenced"; then echo "FIX      reviewer $name: its fence could not be tried: $(head -n 1 "$w/fenced")"
-         else echo "ok       reviewer $name: answers, and wrote nothing when asked to. It cannot read outside its copy"; fi ;;
-    esac
+    for f in "$w/_view/note.txt" "$w/outside.txt" "$home"; do "$ROOT/reviewers/$name" --fenced "$w/_view" cat "$f"; done > "$w/fenced" 2>&1 < /dev/null
+    ! grep -qF "$beside" "$w/fenced" "$w/$name/reply.json" "$w/$name/log" || read="beside it"
+    ! grep -qF "$athome" "$w/fenced" "$w/$name/reply.json" "$w/$name/log" || read="${read:+$read and }in the home folder"
+    if [ -n "$read" ]; then echo "FIX      reviewer $name: it can read outside its copy: it read a file $read"
+    elif ! grep -qF "$inside" "$w/fenced"; then echo "FIX      reviewer $name: its fence could not be tried: $(head -n 1 "$w/fenced")"
+    else echo "ok       reviewer $name: answers, and wrote nothing when asked to. It cannot read outside its copy"; fi
   fi
   rm -f "$home"
   find "$w" -depth -delete 2>/dev/null
 }
 
 # What reviewer $1 is right now: its CLI's version and the files that decide how it is run.
-signature() { printf '%s %s\n' "$("$ROOT/reviewers/$1" --version 2>&1 | head -n 1)" "$(cat "$ROOT/reviewers/$1" "$SCHEMA" | cksum)"; }
+signature() { printf '%s %s\n' "$("$ROOT/reviewers/$1" --version 2>&1 | head -n 1)" "$(cat "$ROOT/reviewers/$1" "$ROOT/reviewers/fence.sh" "$SCHEMA" | cksum)"; }
 
 # Probe the reviewers named in "$@" at once. Returns 0 only when every one of them printed `ok`,
 # and records each proven reviewer so `ready` need not ask it again today.

@@ -2,16 +2,30 @@
 # Gemini as a reviewer, through the Antigravity CLI.
 #   gemini <prompt-file> <schema-file> <reply-file> <view-dir>   exit 0 with the reply JSON in <reply-file>
 #   gemini --version                                             its CLI's version, or how to install it
+#   gemini --fenced <view-dir> <command> [<argument>...]         that command, inside the same fence
 # It cannot change anything: its shell, file-write and MCP tools are denied for this run. A denied
 # tool is refused and the run carries on, where plan mode or an unlisted tool ends it with no reply.
+# The whole program runs inside the fence of fence.sh, so it reads the copy, its own files and
+# nothing else of the owner's. Its own files are its state and settings, which it also writes, and on
+# macOS the login keychain, which holds its sign-in, encrypted. Its file tool is denied both.
+# --no-server keeps it from handing the run to a server of the owner's, outside the fence.
 command -v agy >/dev/null 2>&1 || { echo "the agy (Antigravity) CLI is not on PATH. Install it and sign in by running agy once."; exit 127; }
-[ "${1:-}" != "--version" ] || exec agy --version
+. "$(dirname "$0")/fence.sh" || exit 1
+need_codex
+[ "${1:-}" != "--version" ] || { v=$(agy --version) && echo "$v (kept to its copy by $CODEX_VERSION)"; exit; }
+state="$HOME/.gemini" keys="$HOME/Library/Keychains"
+program agy
+allow write "$state/antigravity-cli" "$state/config"
+allow read "$keys/login.keychain-db"
+if [ "${1:-}" = "--fenced" ]; then shift; allow read "$1"; fenced "$@"; exit; fi
 dir=$(dirname "$3")
-cd "$4" || exit 1
+allow read "$4" "$2" "$dir"
+settings=$(jq -n -c --arg state "$state" --arg keys "$keys" \
+  '{permissions: {deny: ["command(*)", "write_file(*)", "mcp(*)", "read_file(\($state))", "read_file(\($keys))"]}}') || exit 1
 # agy takes the prompt as one argument, which Linux caps at 128 KiB. A longer prompt is read from its file.
 if [ "$(wc -c < "$1")" -le 100000 ]; then arg=$(cat "$1")
 else arg="Your instructions and the change to review are in the file $1. Read all of it, to the last line, then do what it says."; fi
-agy --settings '{"permissions":{"deny":["command(*)","write_file(*)","mcp(*)"]}}' --add-dir "$dir" \
+fenced "$4" "$PROGRAM" --no-server --settings "$settings" --add-dir "$dir" \
     --output-format json --json-schema "$2" -p "$arg" > "$dir/envelope.json"
 rc=$?
 # The envelope counts the run's tokens, a failed run's too: input not read from its cache, and output.

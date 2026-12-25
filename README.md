@@ -208,12 +208,16 @@ files, whose allow rules run a command outside that sandbox. Gemini runs with it
 and MCP tools denied, and Pi runs with its four read tools and nothing else. None of them can change
 anything, here or in a connected service.
 
-Codex can read the copy it is given and, of the rest of your disk, only the system's own programs,
-libraries and settings (on macOS also `/Applications`): not your home folder, your other projects or
-the temporary folder. That is tried for real before work starts and by `doctor --probe`: Codex is
-asked to read a file beside the copy and one in your home folder, and it is a fault when it can.
-Nothing fences in Gemini and Pi yet: each can read what your account can read. What Pi is
-sent goes to the host that serves its model for your OpenRouter account.
+A reviewer can read the copy it is given and, of the rest of your disk, only the system's own
+programs, libraries and settings (on macOS also `/Applications`) and its own program: not your home
+folder, your other projects or the temporary folder. Codex's sandbox is that fence, for all three.
+Gemini's program also reads and writes its own state and settings (`~/.gemini/antigravity-cli` and
+`~/.gemini/config`), and on macOS reads the login keychain, which holds its sign-in, encrypted; the
+tool its model reads files with is denied both. Pi's program is given its key and a folder made for
+the run, and none of yours. The fence is tried for real before work starts and by `doctor --probe`:
+the reviewer is asked to read a file beside the copy and one in your home folder, the same is tried
+without it, and it is a fault when either can. What Pi is sent goes to the host that serves its
+model for your OpenRouter account.
 
 ## Install
 

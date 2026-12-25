@@ -14,11 +14,11 @@ machine and every project uses. README.md says what it does for a user.
   GitHub, or that the project has tests.
 - **Claude builds; the reviewers decide.** A reviewer is one executable in `reviewers/`. It is
   handed a prompt, must reply in `prompts/reply.schema.json`, must be unable to write, and must be
-  unable to read outside the copy it is given, which Codex is and the other two are not yet
-  (`UNFENCED` in `bin/baseline`). `baseline ready` proves each for real. Codex reviews. Any other
-  reviewer takes part, beside Codex or in its place, only where one of two things names it: the
-  setting the owner makes for a project (`git config baseline.reviewers`), or `--reviewers` on the
-  owner's request. Nothing a project's files say names a reviewer, and nothing may add one unasked.
+  unable to read outside the copy it is given (`reviewers/fence.sh`). `baseline ready` proves each
+  for real. Codex reviews. Any other reviewer takes part, beside Codex or in its place, only where
+  one of two things names it: the setting the owner makes for a project (`git config
+  baseline.reviewers`), or `--reviewers` on the owner's request. Nothing a project's files say
+  names a reviewer, and nothing may add one unasked.
 - **Runs to the end.** Nothing a skill tells Claude to do may need a permission prompt or an
   answer from the owner, short of the three cases in "Run to the end" in `rules/baseline.md`.
 - **One footprint per project:** the block `/adopt` writes into its AGENTS.md, the
@@ -39,6 +39,7 @@ machine and every project uses. README.md says what it does for a user.
 | `prompts/review.md`, `prompts/reply.schema.json` | What a reviewer is told, and the shape of its reply |
 | `prompts/research.md`, `prompts/research.schema.json` | What a reviewer is told when it is asked a research question, and the shape of its answers |
 | `reviewers/<name>` | One adapter per reviewer: `codex`, which reviews unless others are named, and `gemini` and `pi`, which review where they are named |
+| `reviewers/fence.sh` | What a reviewer can read and write on the disk; every adapter starts its CLI inside it |
 | `bin/baseline` | `ready`, `review`, `research`, `approved`, `pr`, `usage`, `load`, `guard`, `answer`, `next`, `update`, `doctor`, `version` |
 | `bin/memory` | What `baseline load` and `baseline guard` run: tells which session each of the Mac's processes belongs to, and stops the command that is about to use up its memory |
 | `hooks/session-start.sh` | Calls `baseline update`, throttled |
@@ -53,7 +54,8 @@ machine and every project uses. README.md says what it does for a user.
 ## Adding a reviewer
 
 Add an executable `reviewers/<name>` that honours the contract in the header of
-`reviewers/codex`, its name in lower-case letters, digits and hyphens, and run `baseline doctor --probe`.
+`reviewers/codex`, its name in lower-case letters, digits and hyphens, and starts its CLI inside the
+fence of `reviewers/fence.sh`, and run `baseline doctor --probe`.
 It reviews where it is named: in a project's `baseline.reviewers` setting, or with
 `--reviewers`. The majority rule counts however many reviewers there are.
 
@@ -118,7 +120,7 @@ An issue titled `lesson: ...` is a lesson some project found that holds everywhe
 <!-- baseline:start -->
 ## Baseline
 
-- Check: `./test.sh && shellcheck --severity=warning install.sh uninstall.sh bin/baseline bin/watch-releases hooks/session-start.sh hooks/record-time.sh hooks/memory.sh reviewers/codex reviewers/gemini reviewers/pi test.sh && perl -wc hooks/hide-keys.pl`
+- Check: `./test.sh && shellcheck --severity=warning install.sh uninstall.sh bin/baseline bin/watch-releases hooks/session-start.sh hooks/record-time.sh hooks/memory.sh reviewers/codex reviewers/gemini reviewers/pi reviewers/fence.sh test.sh && perl -wc hooks/hide-keys.pl`
 - Versions: latest stable
 - Merge: auto
 - PR review: codex
@@ -132,14 +134,14 @@ An issue titled `lesson: ...` is a lesson some project found that holds everywhe
 - A test that needs a temporary directory exits when `mktemp` fails; an empty path turns every `git -C "$dir"` into a write to the real checkout.
 - A new check is finished only after it has been seen failing on input it should reject.
 - Paths can hold spaces and non-ASCII characters: read file lists from git with `-z`, and quote a path wherever a shell will parse it again.
-- For `agy`, neither `--mode plan` nor `--sandbox` is containment: plan mode ends the run on a refused command, and a sandboxed command is retried with the sandbox bypassed. The deny rules in `reviewers/gemini` are what hold.
+- For `agy`, neither `--mode plan` nor `--sandbox` is containment: plan mode ends the run on a refused command, and a sandboxed command is retried with the sandbox bypassed. The deny rules in `reviewers/gemini` are what keep it from writing, and `reviewers/fence.sh` from reading outside its copy.
 - When a skill says what `bin/baseline` sends a reviewer or keeps between rounds, read the code that does it before writing the sentence (#781).
 - When `README.md` sums up a rule a skill states, it keeps every condition the skill puts on it (when, where, unless), or it promises what the skill does not (#783).
 - Claude Code matches a sandbox exclusion or allow rule against the text of the call, so both the `~/` and the full-path spelling are installed, and a `cd`, pipe or redirect in the call defeats them.
 - A reviewer CLI can update itself between two runs on the same day. Behaviour that matters is proven by `baseline ready`, not remembered.
-- A reviewer's files and the copy it reads live outside the repository and apart from the other reviewers': its CLI loads instruction files from the directories above it, and can read what sits beside its prompt.
+- A reviewer's files and the copy it reads live outside the repository and apart from the other reviewers': its CLI loads instruction files from the directories above it, and Gemini can read what sits beside its prompt.
 - A claim about Claude Code or a reviewer CLI ("a trailing ` *` matches the bare command") is settled by a headless probe, not by argument.
-- For `pi`, the list of tools it is started with is the whole of its containment: it has no sandbox, and without `--tools` it writes when asked. `--no-approve` keeps a reviewed project's own `.pi` settings, which can add tools, from loading. `-nc` does not cover the owner's `SYSTEM.md` and `APPEND_SYSTEM.md`: each reaches the model unless its own option (`--system-prompt`, `--append-system-prompt`) is given, and given as a full path to a file of the adapter's: Pi reads the argument as a file when the directory it runs in has one of that name.
+- For `pi`, the list of tools it is started with is what keeps it from running a command or writing where its fence (`reviewers/fence.sh`) lets its program write: it has no sandbox of its own, and without `--tools` it writes when asked. `--no-approve` keeps a reviewed project's own `.pi` settings, which can add tools, from loading. `-nc` does not cover the owner's `SYSTEM.md` and `APPEND_SYSTEM.md`: each reaches the model unless its own option (`--system-prompt`, `--append-system-prompt`) is given, and given as a full path to a file of the adapter's: Pi reads the argument as a file when the directory it runs in has one of that name.
 - A test that pins a skill's rule pins whole sentences, first word to final stop, through `says`, which reads across line breaks: a pin that stops early misses the "do not", the "unless" or the clause after it.
 - A skill points to a command's own output for what to do after a failure. It does not restate that output: three rounds of #690 each found a detail a restatement got wrong.
 - To leave part of a change out of a git diff, diff against a tree built with that part already as the other side has it. Filtering git's rendered patch, or naming paths to it, broke on renames, submodules, directory/file swaps and the project's own diff settings in turn.
