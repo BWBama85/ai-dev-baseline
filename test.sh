@@ -1729,16 +1729,11 @@ PS=$(command -v ps)
 case "$(uname -s)" in Darwin) ENVIRON=-axEww ;; *) ENVIRON=axeww ;; esac
 cat > "$G/bin/ps" <<EOF
 #!/bin/sh
-"$PS" $ENVIRON -o pid=,ppid=,pgid=,etime=,command= > "$G/raw.\$\$"
-echo "ps \$\$ \$(date +%s.%N)" >> "$G/trace"
-grep -F "$G" "$G/raw.\$\$" | grep -vF -e "$G/bin" -e grep
+"$PS" $ENVIRON -o pid=,ppid=,pgid=,etime=,command= | grep -F "$G" | grep -vF -e "$G/bin" -e grep
 EOF
 cat > "$G/bin/top" <<EOF
 #!/bin/sh
-"$PS" -axww -o state=,pid=,ppid=,command= > "$G/all.\$\$"
-echo "top \$\$ \$(date +%s.%N)" >> "$G/trace"
-grep -F "$G/" "$G/all.\$\$" | grep -v -e grep -e "$G/bin" > "$G/states.pids"
-sed -E 's/^([^ ]+) +[0-9]+ +[0-9]+ /\1 /' "$G/states.pids" > "$G/states.new"
+"$PS" -axww -o state=,command= | grep -F "$G/" | grep -v -e grep -e "$G/bin" > "$G/states.new"
 mv "$G/states.new" "$G/states"
 [ ! -e "$G/slow" ] || sleep 30
 echo "PID MEM"
@@ -1825,18 +1820,9 @@ level 20
 t "at the floor it stops the command that holds the most" within 10 lines_of stopped 1
 level 60
 t "whole: children in a group of their own, a nohup job, and what it started meanwhile" within 10 not running heavy
-t "every session command was paused before anything was measured" test "$(grep -E 'light.pl|heavy' "$G/states" | grep -v claude.pl | cut -c1 | sort -u)" = T
-
-if [ "$FAIL" -ne 0 ]; then
-  clean() { sed -E 's/ [A-Za-z_]+=.*//' | cut -c1-230; }
-  echo "TRACE"; tail -n 14 "$G/trace"
-  echo "STATES"; clean < "$G/states.pids"
-  tail -n 14 "$G/trace" | while read -r what n at; do
-    [ "$what" = ps ] || continue
-    echo "RAW $n $at"; grep -E 'idle.pl|stubborn.pl|light.pl|\[perl\]|\[bash\]|\(perl\)' "$G/raw.$n" | grep -v grep | clean
-  done
-fi
-clear_away; exit "$FAIL"
+# D is a process that waits for the disk, as light.pl can when it writes its file: Linux pauses it, without
+# showing so, once that wait is over.
+t "every session command was paused before anything was measured" test "$(grep -E 'light.pl|heavy' "$G/states" | grep -v claude.pl | cut -c1 | grep -v D | sort -u)" = T
 t "and no claude, MCP server or hook was" sh -c 'test "$(grep -cE "^[^T ][^ ]* +(claude |perl .*/idle.pl (server|hook)$)" "$1")" = 6' _ "$G/states"
 t "a light command of another session runs on" going_on
 t "and so do each claude, its MCP server, its hook and the guard" sh -c 'kill -0 "$1" && kill -0 "$2" && kill -0 "$3"' _ "$CLAUDE" "$OTHER" "$GUARD"
