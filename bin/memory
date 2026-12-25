@@ -431,8 +431,11 @@ sub leave_note {
         POSIX::strftime('%H:%M:%S', localtime $p->{$pid}{start}), $p->{$one->{largest}}{program} // '(name not known)',
         $one->{mb}, scalar @{$one->{pids}}, $level;
     # The hook's file for each agent. One last written before this `claude` started is of an earlier one.
+    # A start that is worked out from ps can be late, by as much as same() allows for.
+    my $start = $p->{$one->{claude}} ? $p->{$one->{claude}}{start} : return;
+    $start -= 2 unless $start =~ /\./;
     opendir(my $d, "$state.d") or return;
-    my @agents = grep { $p->{$one->{claude}} && ((stat)[9] // 0) >= int $p->{$one->{claude}}{start} }
+    my @agents = grep { ((stat)[9] // 0) >= int $start }
                  map { "$state.d/$_" } grep { /^$one->{claude}\..*\.ran$/ } readdir $d;
     my @ran = grep { my $f; open($f, '<', $_) && grep { $_ == $number } <$f> } @agents;
     # One file for each note, which is never written again: the hook may be taking it.
