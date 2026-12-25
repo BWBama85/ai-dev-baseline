@@ -1820,7 +1820,9 @@ level 20
 t "at the floor it stops the command that holds the most" within 10 lines_of stopped 1
 level 60
 t "whole: children in a group of their own, a nohup job, and what it started meanwhile" within 10 not running heavy
-t "every session command was paused before anything was measured" test "$(grep -E 'light.pl|heavy' "$G/states" | grep -v claude.pl | cut -c1 | sort -u)" = T
+# D is a process that waits for the disk, as light.pl can when it writes its file: Linux pauses it, without
+# showing so, once that wait is over.
+t "every session command was paused before anything was measured" test "$(grep -E 'light.pl|heavy' "$G/states" | grep -v claude.pl | cut -c1 | grep -v D | sort -u)" = T
 t "and no claude, MCP server or hook was" sh -c 'test "$(grep -cE "^[^T ][^ ]* +(claude |perl .*/idle.pl (server|hook)$)" "$1")" = 6' _ "$G/states"
 t "a light command of another session runs on" going_on
 t "and so do each claude, its MCP server, its hook and the guard" sh -c 'kill -0 "$1" && kill -0 "$2" && kill -0 "$3"' _ "$CLAUDE" "$OTHER" "$GUARD"
