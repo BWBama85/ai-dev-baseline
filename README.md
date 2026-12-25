@@ -5,7 +5,7 @@ whether it passes, and what the review teaches is kept.** You start the work. It
 the end without asking you anything.
 
 It is deliberately small: one page of rules, seven skills, two scripts, three reviewer adapters and
-one hook, with one more on a Mac. Another hook, which records how long Claude worked, is installed
+two hooks, with one more on a Mac. Another hook, which records how long Claude worked, is installed
 only where you ask for it.
 
 ## The loop
@@ -18,7 +18,7 @@ you ──▶ Claude: ready ▶ understand ▶ build ▶ check ──▶ Codex �
 ```
 
 1. **Ready.** Before any work, the install moves to the newest release and the reviewer is
-   proven to answer and to be unable to write.
+   proven to answer, to be unable to write, and to be unable to read outside the copy it is given.
 2. **Claude** reads the task and the code, makes the smallest change that meets the goal, and
    runs the project's check once before review, giving the reviewers the last lines it printed. A
    fix made during the review runs the tests of what it touched and the project's lint; the full
@@ -222,7 +222,8 @@ model for your OpenRouter account.
 ## Install
 
 You need Claude Code, `git` 2.34 or later with OpenSSH's `ssh-keygen` 8.2 or later, `jq`, `perl` at
-`/usr/bin/perl`, and the `codex` CLI 0.180.0 or later, signed in. Two more reviewers are there for
+`/usr/bin/perl`, and the `codex` CLI 0.180.0 or later, signed in where Codex reviews, which it does unless you name
+others. Two more reviewers are there for
 when you name them, and each needs its CLI only then: `agy` (the Antigravity CLI, which is how Gemini is reached), and `pi`
 signed in to OpenRouter, which reviews with Kimi K3.1 Pro and is billed per token on your OpenRouter
 key. Works on macOS and Linux (WSL included), with any bash from 3.2.
@@ -707,6 +708,9 @@ anything outdated, deprecated or superseded.
   is the pull request's CI where the project's CI runs the check, or a local run where it does
   not. A fix made during the review runs only the tests of what it touched and the project's
   lint. No check runs at the end of every turn.
+- Before Claude starts several heavy processes at once (browsers, test runs, builds, mutants), on any
+  machine, it starts one and reads what that takes of the free memory. Then it starts no more than
+  fit, and counts what runs. A run that was stopped for memory is not started again as it was.
 - The baseline adds no CI to your projects. Whatever CI a project has, Claude waits for it and
   diagnoses a failure.
 - A project's check and its CI are held to one short set of standards, the "CI" section of

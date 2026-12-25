@@ -3,6 +3,51 @@
 Installs follow the newest `v*` tag, so each entry here reaches every project the next time work
 starts there.
 
+## 4.15.0
+
+Most keys that a command prints or a file shows are hidden from Claude, a Mac that is about to run
+out of memory loses one command and not the whole machine, and a reviewer can read only the copy it
+is given.
+
+### Added
+
+- **Keys are hidden from sessions.** When a command prints a key or a file shows one, a hook puts a
+  mark such as `[key hidden: ACME_TOKEN]` in its place before Claude sees it. Every install gets it,
+  and it runs on `/usr/bin/perl`. It catches most keys and not every one: the output of a command that
+  failed stays visible, for one, and the session is then told that a key was shown. The README lists
+  what else does. `git config --global baseline.hideKeys false` turns it off for the machine.
+- **`baseline doctor` names the files with keys that a session can read.** Run in a project, it goes
+  by the names of the files there and in the folders above, up to your home folder, and opens none
+  of them. The README's new section "Keys" says how to close such a file, and how a session uses a
+  key without seeing it.
+- **A guard for a Mac's memory.** It runs by itself while Claude sessions run commands. When the
+  memory left falls to 25 percent, it stops the session command that holds the most, with everything
+  that command started, and the session is told why. It leaves alone a command that holds less than
+  1 GB, and anything that is not a session's command. It cannot promise that the machine never goes
+  down. `git config --global baseline.memoryFloor <percent>` sets another floor, and 0 turns it off.
+- **`baseline load`** prints what the open Claude sessions hold in a Mac's memory, by project, and
+  with `--days <n>` what the guard recorded and stopped.
+- **`baseline ready` notes a temp folder that the sandbox's list leaves out.** Where
+  `CLAUDE_CODE_TMPDIR` in `~/.claude/settings.json` moves Claude Code's temp folder, a session that
+  was running at the time may be unable to write there, and its sandboxed commands fail without
+  naming the cause. The note gives the entry to add. It does not stop work.
+
+### Changed
+
+- **A reviewer can read only the copy it is given,** its own program and the system's programs,
+  libraries and settings. Until now each could read whatever your account can. Codex's sandbox is the
+  fence for all three, so a project that only Gemini or Pi reviews now needs the `codex` CLI, 0.180.0
+  or later, as well; it need not be signed in for that. Gemini's program also reaches its own state and
+  settings and, on macOS, the login keychain; the tool its model reads files with is denied all of
+  them. `baseline ready` tries the fence for real before work starts. It was tried by hand on macOS
+  and not on Linux.
+- **The rules say how a run of several heavy processes is started.** One is measured first, no more
+  are started than the machine's free memory holds, and what runs is counted. A run that was stopped
+  for memory is not started again as it was.
+- **Two lessons for every project:** a limit on how many jobs run at once is seen to hold before
+  anything heavy is started behind it, and a command that reads a place that can hold a key prints
+  names or lengths and never values.
+
 ## 4.14.6
 
 A merge skips CI only where a passed run is known to have tested the very tree that landed. Every
