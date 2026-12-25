@@ -2310,12 +2310,15 @@ mode_line() {
 # /tmp and /var left aside. An entry is a path from ~/.claude where it starts with neither `/` nor
 # `~`. One for the folder Claude Code adds inside counts too.
 tmpdir_line() {
-  local s="$HOME/.claude/settings.json" dir real entry mac=/
+  local s="$HOME/.claude/settings.json" dir real up rest="" entry mac=/
   dir=$(jq -r 'select(.sandbox.enabled == true and .sandbox.filesystem.disabled != true)
     | .env.CLAUDE_CODE_TMPDIR | strings' "$s" 2>/dev/null)
   case "$dir" in /*) ;; *) return 0 ;; esac
+  # The folder may still have to be made: then what stands of its path is resolved.
+  up=$dir
+  until real=$(cd "${up:-/}" 2>/dev/null && pwd -P); do rest="/${up##*/}$rest"; up=${up%/*}; done
+  real=${real%/}$rest
   [ "$(uname -s)" != Darwin ] || mac=/private/
-  real=$(cd "$dir" 2>/dev/null && pwd -P) || case "$dir" in /tmp/*|/var/*) real=$mac${dir#/} ;; *) real=$dir ;; esac
   while IFS= read -r entry; do
     case "$real/claude-$UID/" in "$entry"/*) return 0 ;; esac
   done < <(jq -r --arg home "$HOME" --arg mac "$mac" '.sandbox.filesystem.allowWrite[]? | strings

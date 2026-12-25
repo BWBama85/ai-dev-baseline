@@ -3451,6 +3451,9 @@ t "or the folder a link leads to"       quiet "$T/temp-link" "$T/temp folder"
 t "or only the folder made inside it"   quiet "$T/temp folder" "$T/temp folder/claude-$(id -u)"
 listed "$T/temp-link" "$T/temp-link"
 t "a link listed as itself is named, with the folder it leads to as the entry" has "$T/ready.out" "adds \"$T/temp folder\" to sandbox.filesystem.allowWrite"
+listed "$T/temp-link/new/one" "$T/temp-link"
+t "and so is one still to be made under a link" has "$T/ready.out" "adds \"$T/temp folder/new/one\" to sandbox.filesystem.allowWrite"
+t "which is listed where the link leads to" quiet "$T/temp-link/new/one" "$T/temp folder"
 temp_folder '.env.CLAUDE_CODE_TMPDIR = "/moved" | .sandbox.enabled = false'
 t "nothing is said with the sandbox off" silent
 temp_folder '.env.CLAUDE_CODE_TMPDIR = "/moved" | .sandbox.filesystem.disabled = true'
