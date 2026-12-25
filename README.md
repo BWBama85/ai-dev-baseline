@@ -5,7 +5,7 @@ whether it passes, and what the review teaches is kept.** You start the work. It
 the end without asking you anything.
 
 It is deliberately small: one page of rules, seven skills, two scripts, three reviewer adapters and
-one hook, with one more on a Mac. Another hook, which records how long Claude worked, is installed
+two hooks, with one more on a Mac. Another hook, which records how long Claude worked, is installed
 only where you ask for it.
 
 ## The loop
@@ -18,7 +18,7 @@ you ──▶ Claude: ready ▶ understand ▶ build ▶ check ──▶ Codex �
 ```
 
 1. **Ready.** Before any work, the install moves to the newest release and the reviewer is
-   proven to answer and to be unable to write.
+   proven to answer, to be unable to write, and to be unable to read outside the copy it is given.
 2. **Claude** reads the task and the code, makes the smallest change that meets the goal, and
    runs the project's check once before review, giving the reviewers the last lines it printed. A
    fix made during the review runs the tests of what it touched and the project's lint; the full
