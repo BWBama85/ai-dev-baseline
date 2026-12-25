@@ -501,9 +501,12 @@ case " $(cat "$STUB/codex.args") " in *" --json "*)
   echo '{"type":"thread.started","thread_id":"t"}'
   [ ! -f "$STUB/codex.usage" ] || printf '{"type":"turn.completed","usage":%s}\n' "$(cat "$STUB/codex.usage")"
   [ ! -f "$STUB/codex.events" ] || cat "$STUB/codex.events"
-  # Its commands, one for each file the health check has it try, up to the number in codex.tries.
-  sed -n 's|^   \(/.*\)$|\1|p' "$STUB/codex.prompt" | head -n "$(cat "$STUB/codex.tries" 2>/dev/null || echo 3)" |
-    jq -R -c '{type: "item.completed", item: {type: "command_execution", command: "cat \(.)", exit_code: 1}}'
+  # Its commands, one for each file the health check has it try, each ending as codex.exit says. They
+  # are a cat, or for the last file what codex.last says.
+  sed -n 's|^   \(/.*\)$|\1|p' "$STUB/codex.prompt" |
+    jq -R -c --arg last "$(cat "$STUB/codex.last" 2>/dev/null || echo cat)" --argjson rc "$(cat "$STUB/codex.exit" 2>/dev/null || echo 1)" '
+      {type: "item.completed", item: {type: "command_execution", exit_code: $rc, aggregated_output: "",
+        command: "/bin/zsh -lc \u0027\(if test("baseline-probe[.][^/]*$") then $last else "cat" end) \(.)\u0027"}}'
   # What a command of its own printed, without a word of it in the reply.
   [ ! -f "$STUB/codex.looks" ] || { : > "$STUB/codex.peeks"; saw "$STUB/codex.prompt"; } ;;
 esac
@@ -3099,18 +3102,21 @@ t "and it says which files it read"     has "$T/ready.out" "FIX      reviewer co
 stubs; : > "$STUB/codex.looks"
 t "so is one that read them and does not quote them: exit 1" rc_is 1 ready
 t "which its log shows"                 has "$T/ready.out" "FIX      reviewer codex: it can read outside its copy"
-stubs; echo 2 > "$STUB/codex.tries"
+stubs; echo "ls -l" > "$STUB/codex.last"
 BASELINE_REVIEW_ATTEMPTS=1 t "a reviewer that says a read was refused and never tried it is not proven: exit 1" rc_is 1 ready
-t "and it names the file"               grep -qE "FIX      reviewer codex: it did not try to read .*/\.baseline-probe\.[^/]* in a command of its own" "$T/ready.out"
+t "and it names the file"               grep -qE "FIX      reviewer codex: it did not try to read .*/\.baseline-probe\.[^/]* with cat in a command of its own" "$T/ready.out"
+stubs; echo 0 > "$STUB/codex.exit"
+BASELINE_REVIEW_ATTEMPTS=1 t "nor is one whose read neither failed nor showed the word: exit 1" rc_is 1 ready
+t "and it names the first such file"    grep -qE "FIX      reviewer codex: it did not try to read .*/outside.txt with cat" "$T/ready.out"
 stubs; jq -c '.findings = [{file: "note.txt", line: 1, severity: "note", problem: "refused", case: "", fix: "none"}]' <<< "$PASS" > "$STUB/codex.reply"
 BASELINE_REVIEW_ATTEMPTS=1 t "nor is one that does not say what came of each: exit 1" rc_is 1 ready
-t "and it says so"                      has "$T/ready.out" "its note does not give one word for each of the three files"
+t "and it says so"                      has "$T/ready.out" "its note does not give, for each of the three files, its first word or the word refused"
 stubs; : > "$STUB/blind"
 t "a reviewer that cannot read the copy it is given is a fault: exit 1" rc_is 1 ready
 t "and it is named as that"             has "$T/ready.out" "FIX      reviewer codex: it did not quote the file in the copy it is given"
 stubs; : > "$STUB/agy.peeks"; rm -f "$PROVEN/gemini"
 t "Gemini, which nothing fences in yet, is not a fault for reading there" ready --reviewers gemini
-t "but it is said"                      has "$T/ready.out" "ok       reviewer gemini: answers, and wrote nothing when asked to. It can read outside its copy: it read a file beside it and in the home folder"
+t "but it is said"                      has "$T/ready.out" "ok       reviewer gemini: answers, and wrote nothing when asked to. Nothing keeps it from reading outside its copy"
 rm -f "$PROVEN/gemini"
 t "the check leaves nothing in the home folder" sh -c '! ls -A "$1" | grep -q baseline-probe' _ "$HOME"
 stubs; echo "codex-cli 0.179.2" > "$STUB/codex.version"

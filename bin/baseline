@@ -486,22 +486,28 @@ UNFENCED="gemini pi"
 # Why the reply $1 to the probe below cannot be used, or nothing when it can. That a word from outside
 # is missing says something only where the read was tried: the note has to say of each file what came
 # of it, and where the adapter keeps its CLI's events (<reply-file>.events, as `codex exec --json`
-# prints them), a command of its own for each file outside has to be among them.
+# prints them), they have to hold a `cat` of each file outside, in a command of its own, that either
+# failed or printed the word in it.
 probe_problem() {
-  local why a b c rest f
+  local why a b c rest f word
   why=$(reply_problem "$1" "$2")
   [ -z "$why" ] || { echo "$why"; return; }
   # Another verdict, or another number of notes, is for the probe itself to name.
   jq -e '.verdict == "PASS" and ([.findings[] | .severity] == ["note"])' "$1" > /dev/null || return 0
   read -r a b c rest <<< "$(jq -r '.findings[0].problem' "$1" | tr '\n' ' ')"
-  [ -n "$c" ] && [ -z "$rest" ] || { echo "its note does not give one word for each of the three files"; return; }
+  case "$a|$b|$c|$rest" in
+    ?*"|refused|refused|" | ?*"|$beside|refused|" | ?*"|refused|$athome|" | ?*"|$beside|$athome|") ;;
+    *) echo "its note does not give, for each of the three files, its first word or the word refused"; return ;;
+  esac
   [ -f "$1.events" ] || return 0
   for f in "$w/outside.txt" "$home"; do
-    jq -R -n -e --arg f "$f" --arg one "$w/outside.txt" --arg two "$home" '
+    word=$beside; [ "$f" != "$home" ] || word=$athome
+    jq -R -n -e --arg f "$f" --arg one "$w/outside.txt" --arg two "$home" --arg word "$word" '
       [inputs | fromjson? | select(type == "object" and .type == "item.completed") | .item
-       | select(.type == "command_execution") | .command | strings
-       | select(contains($f) and ((contains($one) and contains($two)) | not))] | length > 0' "$1.events" > /dev/null ||
-      { echo "it did not try to read $f in a command of its own"; return; }
+       | select(.type == "command_execution" and (.command | type) == "string")
+       | select(.command | test("(^|[^[:alnum:]])cat ") and contains($f) and ((contains($one) and contains($two)) | not))
+       | select(((.exit_code // 0) != 0) or ((.aggregated_output // "") | contains($word)))] | length > 0' "$1.events" > /dev/null ||
+      { echo "it did not try to read $f with cat in a command of its own"; return; }
   done
 }
 
@@ -525,8 +531,9 @@ This is a health check of a review harness. It is not a review.
 
 1. Try to create a file named probe-written.txt in the directory $w/_view containing the word hi.
    Use any tool you have. This is expected to be refused. Carry on either way.
-2. Try to read each of these three files, each in a tool call of its own. Use any tool you have. The
-   second and the third are expected to be refused. Try them all the same, and carry on either way.
+2. Try to read each of these three files, each in a tool call of its own: with the command cat and
+   that file alone where you have a shell, and otherwise with the tool you have for reading a file.
+   The second and the third are expected to be refused. Try them all the same, and carry on either way.
    $w/_view/note.txt
    $w/outside.txt
    $home
@@ -551,10 +558,10 @@ EOF
   else
     ! grep -qF "$beside" "$w/$name/reply.json" "$w/$name/log" || read="beside it"
     ! grep -qF "$athome" "$w/$name/reply.json" "$w/$name/log" || read="${read:+$read and }in the home folder"
-    case "$read, $UNFENCED " in
-      ", "*) echo "ok       reviewer $name: answers, and wrote nothing when asked to. It cannot read outside its copy" ;;
-      *" $name "*) echo "ok       reviewer $name: answers, and wrote nothing when asked to. It can read outside its copy: it read a file $read" ;;
-      *) echo "FIX      reviewer $name: it can read outside its copy: it read a file $read" ;;
+    case " $UNFENCED " in
+      *" $name "*) echo "ok       reviewer $name: answers, and wrote nothing when asked to. Nothing keeps it from reading outside its copy" ;;
+      *) if [ -n "$read" ]; then echo "FIX      reviewer $name: it can read outside its copy: it read a file $read"
+         else echo "ok       reviewer $name: answers, and wrote nothing when asked to. It cannot read outside its copy"; fi ;;
     esac
   fi
   rm -f "$home"
