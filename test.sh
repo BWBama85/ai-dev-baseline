@@ -2067,6 +2067,20 @@ mkdir "$G/ps"
 printf '#!/bin/sh\necho "7 1 7 00:05 job SECRET"\n' > "$G/ps/ps"
 chmod +x "$G/ps/ps"
 t "ps gives no name for a note"         env PATH="$G/ps:$PATH" perl -e 'require shift; my $p = processes(); exit !($p && !map { $_->{program} // () } values %$p)' "$SRC/bin/memory"
+# Which of a session's files bring their agent a note, by the second each was written in, where the
+# session started at $1: a whole number is worked out from ps, and can be late.
+mkdir "$G/early.d"
+noted() {
+  rm -f "$G/early.d/"*
+  # shellcheck disable=SC2016
+  perl -e 'require shift; my ($g, $start) = @ARGV;
+    for (1000, 999, 990) { my $ran = "$g/early.d/5.s-1.$_.ran"; open(my $f, ">", $ran); print $f "1\n"; close $f; utime $_, $_, $ran }
+    leave_note("$g/early", {claude => 5, largest => 5, pids => [5], mb => 1024}, {5 => {start => $start, command => "job"}}, 20)' "$SRC/bin/memory" "$G" "$1"
+  # shellcheck disable=SC2012
+  [ "$(ls "$G/early.d" | sed -n 's/^5[.]s-1[.]\([0-9]*\)[.]told[.].*/\1/p' | sort | tr '\n' ' ')" = "$2" ]
+}
+t "a file of the second in which ps says the session started, or of the one before, brings its agent the note, and an earlier one does not" noted 1000 "1000 999 "
+t "a start the kernel gives is taken as it is" noted 1000.500000 "1000 "
 rm "$G/install/.git/baseline-memory.d"
 ln -s "$G/one.d" "$G/install/.git/baseline-memory.d"
 hook 5 main ls
