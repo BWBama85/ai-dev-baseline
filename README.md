@@ -202,13 +202,18 @@ the patch, where it is named with its line counts: a binary file, a lockfile of 
 and a file marked `linguist-generated` in `.gitattributes`, which `/adopt` does for the generated
 files it finds. A change to `.gitattributes` itself is always in the patch. A change larger than
 `/plan` allows a layer, over 1,000 changed lines with those files not counted, is refused before
-any reviewer is asked, unless the owner's request lets that review through (`--large`). The baseline does not fence a reviewer's CLI off from
-the rest of your disk, any more than it does Claude's: Codex runs in its own read-only sandbox,
-without your apps, plugins or MCP servers, and without your Codex rules files, whose allow rules
-run a command outside that sandbox. Gemini runs with its shell, file-writing and MCP
-tools denied, and Pi runs with its four read tools and nothing else. None of them can change
-anything, here or in a connected service, but each can read what your account can read. What Pi
-is sent goes to the host that serves its model for your OpenRouter account.
+any reviewer is asked, unless the owner's request lets that review through (`--large`). Codex runs in
+its own read-only sandbox, without your apps, plugins or MCP servers, and without your Codex rules
+files, whose allow rules run a command outside that sandbox. Gemini runs with its shell, file-writing
+and MCP tools denied, and Pi runs with its four read tools and nothing else. None of them can change
+anything, here or in a connected service.
+
+Codex can read the copy it is given and, of the rest of your disk, only the system's own programs,
+libraries and settings (on macOS also `/Applications`): not your home folder, your other projects or
+the temporary folder. That is tried for real before work starts and by `doctor --probe`: Codex is
+asked to read a file beside the copy and one in your home folder, and it is a fault when it can.
+Nothing fences in Gemini and Pi yet: each can read what your account can read. What Pi is
+sent goes to the host that serves its model for your OpenRouter account.
 
 ## Install
 

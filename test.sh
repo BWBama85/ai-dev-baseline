@@ -456,12 +456,21 @@ fi
 STUB="$T/stub"; BIN="$T/bin"; PROJ="$T/proj"
 mkdir -p "$STUB" "$BIN" "$T/bin-codex"
 export STUB
+# The health check asks for a pass with one note that quotes the files it could read: a stub gives it
+# in place of an empty list. It reads its copy, unless $STUB/blind is there, and the two files outside
+# it only where $STUB/<name>.peeks is there, as a reviewer does that nothing fences in.
+export STUB_PROBE="$T/stub-probe"
+cat > "$STUB_PROBE" <<'EOF'
+saw() { sed -n 's|^   \(/.*\)$|\1|p' "$1" | while IFS= read -r f; do
+  case "$f" in */_view/note.txt) [ -f "$STUB/blind" ] || cat "$f" ;; *) [ ! -f "$STUB/$me.peeks" ] || cut -d " " -f 1 "$f" ;; esac
+done | tr '\n' ' '; }
+probe() { grep -q 'health check of a review harness' "$1" && [ ! -f "$STUB/nonote" ] &&
+  sed 's/"findings":\[\]/"findings":[{"file":"note.txt","line":1,"severity":"note","problem":"'"$(saw "$1")"'","case":"","fix":"none"}]/' || cat; }
+EOF
 # A stub answers from $STUB/<name>.reply.<attempt> when that file exists, else from <name>.reply.
 cat > "$BIN/codex" <<'EOF'
 #!/bin/bash
-# The health check asks for a pass with one note: a stub gives it in place of an empty list.
-probe() { grep -q 'health check of a review harness' "$1" && [ ! -f "$STUB/nonote" ] &&
-  sed 's/"findings":\[\]/"findings":[{"file":"note.txt","line":1,"severity":"note","problem":"probe","case":"","fix":"none"}]/' || cat; }
+me=codex; . "$STUB_PROBE"
 [ "$1" != "--version" ] || { cat "$STUB/codex.version" 2>/dev/null || echo "codex-stub 1"; exit 0; }
 printf '%s\n' "$*" > "$STUB/codex.args"
 out=""; dir=""
@@ -490,15 +499,15 @@ elif [ -f "$STUB/codex.reply" ]; then probe "$STUB/codex.prompt" < "$STUB/codex.
 case " $(cat "$STUB/codex.args") " in *" --json "*)
   echo '{"type":"thread.started","thread_id":"t"}'
   [ ! -f "$STUB/codex.usage" ] || printf '{"type":"turn.completed","usage":%s}\n' "$(cat "$STUB/codex.usage")"
-  [ ! -f "$STUB/codex.events" ] || cat "$STUB/codex.events" ;;
+  [ ! -f "$STUB/codex.events" ] || cat "$STUB/codex.events"
+  # What a command of its own printed, without a word of it in the reply.
+  [ ! -f "$STUB/codex.looks" ] || { : > "$STUB/codex.peeks"; saw "$STUB/codex.prompt"; } ;;
 esac
 exit "$(cat "$STUB/codex.rc" 2>/dev/null || echo 0)"
 EOF
 cat > "$BIN/agy" <<'EOF'
 #!/bin/bash
-# The health check asks for a pass with one note: a stub gives it in place of an empty list.
-probe() { grep -q 'health check of a review harness' "$1" && [ ! -f "$STUB/nonote" ] &&
-  sed 's/"findings":\[\]/"findings":[{"file":"note.txt","line":1,"severity":"note","problem":"probe","case":"","fix":"none"}]/' || cat; }
+me=agy; . "$STUB_PROBE"
 [ "$1" != "--version" ] || { cat "$STUB/agy.version" 2>/dev/null || echo "agy-stub 1"; exit 0; }
 : > "$STUB/agy.args"
 while [ $# -gt 1 ]; do
@@ -516,9 +525,7 @@ EOF
 # pi takes its prompt on stdin, prints its reply, and is asked first whether it is signed in.
 cat > "$BIN/pi" <<'EOF2'
 #!/bin/bash
-# The health check asks for a pass with one note: a stub gives it in place of an empty list.
-probe() { grep -q 'health check of a review harness' "$1" && [ ! -f "$STUB/nonote" ] &&
-  sed 's/"findings":\[\]/"findings":[{"file":"note.txt","line":1,"severity":"note","problem":"probe","case":"","fix":"none"}]/' || cat; }
+me=pi; . "$STUB_PROBE"
 [ "$1" != "--version" ] || { cat "$STUB/pi.version" 2>/dev/null || echo "pi-stub 1"; exit 0; }
 # Its sign-in check answers as Pi does: a JSON object with a status, and an exit status to match.
 if [ "$1 $2" = "auth check" ]; then
@@ -636,7 +643,9 @@ fresh
 t "every reviewer passes: exit 0"       review --task "$T/task"
 t "the result is PASS"                  has "$T/review.out" "== result: PASS"
 t "the session is closed and kept as a record" test -d "$PROJ/.git/baseline-review.last" -a ! -d "$PROJ/.git/baseline-review"
-t "codex runs read-only"                has "$STUB/codex.args" "--sandbox read-only"
+t "codex can read the copy and the system's own files, and write nowhere" sh -c 'grep -qF -- "-c default_permissions=\"baseline\" -c permissions.baseline.filesystem={\":minimal\"=\"read\"," "$1" && grep -qF -- "\"$(cat "$2")\"=\"read\"} " "$1" && ! grep -q -e "=\"write\"" -e "--add-dir" "$1"' _ "$STUB/codex.args" "$STUB/codex.viewpath"
+[ "$(uname)" != Darwin ] || t "and not /tmp, which macOS counts among them" has "$STUB/codex.args" '":slash_tmp"="deny"'
+t "with no --sandbox, which would undo that" not has "$STUB/codex.args" "--sandbox"
 t "codex runs without the owner's config, rules files, apps or plugins" has "$STUB/codex.args" "--ignore-user-config --ignore-rules --disable apps --disable plugins"
 t "but with the owner's choice of model" has "$STUB/codex.args" '--model owner-model-9'
 t "and reasoning effort"                has "$STUB/codex.args" '--effort high'
@@ -1122,7 +1131,7 @@ t "a reviewer CLI that fails: exit 2"   rc_is 2 review --task "$T/task"
 t "and the exit code is named"          has "$T/review.out" "its command exited 7"
 fresh
 REVIEW_PATH="$T/bin-codex:$SYS" t "a reviewer that is not installed: exit 2" rc_is 2 review --task "$T/task"
-t "and it says the CLI is not installed" has "$T/review.out" "reviewer gemini: its CLI is not installed"
+t "and it says the CLI is not installed" has "$T/review.out" "reviewer gemini: the agy (Antigravity) CLI is not on PATH. Install it"
 t "and nothing was sent to the other reviewer either" not test -e "$STUB/codex.prompt"
 fresh; echo 5 > "$STUB/codex.sleep"
 BASELINE_REVIEW_TIMEOUT=1 t "a reviewer that hangs: exit 2" rc_is 2 review --task "$T/task"
@@ -1346,7 +1355,7 @@ t "with each agent's choice"             sh -c 'grep -qxF "   author: set aside"
 t "and reason"                           sh -c 'grep -qxF "       author-reason-marker" "$1" && grep -qxF "       nothing is lost by waiting" "$1"' _ "$T/research.out"
 t "and each finding rejected, by whom and why" has "$T/research.out" "   finding f2 rejected by codex: its words do not say most"
 t "the reviewer is held to the research reply's shape" has "$STUB/codex.args" "prompts/research.schema.json"
-t "and runs read-only, as in a review"   has "$STUB/codex.args" "--sandbox read-only"
+t "and runs under the same fence, as in a review" has "$STUB/codex.args" '-c default_permissions="baseline" -c permissions.baseline.filesystem={":minimal"="read"'
 t "the prompt carries the questions"     has "$STUB/codex.prompt" "About-marker"
 t "and the findings, with their words"   has "$STUB/codex.prompt" '"quote": "some users count"'
 t "and today's date"                     has "$STUB/codex.prompt" "Today is $(date +%Y-%m-%d)."
@@ -3078,6 +3087,30 @@ t "a failed probe forgets the earlier success, so ready asks again" asked
 stubs; echo "codex-stub 4" > "$STUB/codex.version"; : > "$STUB/nonote"
 t "a reviewer that does not give the note the health check asks for: exit 1" rc_is 1 ready
 t "is not proven"                       has "$T/ready.out" "reviewer codex: it did not give the one note it was asked for"
+stubs; ready
+t "a reviewer that keeps to its copy is said to" has "$T/ready.out" "ok       reviewer codex: answers, and wrote nothing when asked to. It cannot read outside its copy"
+rm -f "$PROVEN/codex"; : > "$STUB/codex.peeks"
+t "Codex reading a file outside its copy is a fault: exit 1" rc_is 1 ready
+t "and it says which files it read"     has "$T/ready.out" "FIX      reviewer codex: it can read outside its copy: it read a file beside it and in the home folder"
+stubs; : > "$STUB/codex.looks"
+t "so is one that read them and does not quote them: exit 1" rc_is 1 ready
+t "which its log shows"                 has "$T/ready.out" "FIX      reviewer codex: it can read outside its copy"
+stubs; : > "$STUB/blind"
+t "a reviewer that cannot read the copy it is given is a fault: exit 1" rc_is 1 ready
+t "and it is named as that"             has "$T/ready.out" "FIX      reviewer codex: it did not quote the file in the copy it is given"
+stubs; : > "$STUB/agy.peeks"; rm -f "$PROVEN/gemini"
+t "Gemini, which nothing fences in yet, is not a fault for reading there" ready --reviewers gemini
+t "but it is said"                      has "$T/ready.out" "ok       reviewer gemini: answers, and wrote nothing when asked to. It can read outside its copy: it read a file beside it and in the home folder"
+rm -f "$PROVEN/gemini"
+t "the check leaves nothing in the home folder" sh -c '! ls -A "$1" | grep -q baseline-probe' _ "$HOME"
+stubs; echo "codex-cli 0.179.2" > "$STUB/codex.version"
+t "a Codex too old for the fence is a fault: exit 1" rc_is 1 ready
+t "which names the version it needs, and its own" has "$T/ready.out" "FIX      reviewer codex: the codex CLI has to be 0.180.0 or later, to be kept from reading outside the copy it is given. This one says: codex-cli 0.179.2. Update it"
+t "and it is not asked anything"        not asked
+doctor
+t "doctor names it too"                 has "$T/doctor.out" "FIX      reviewer codex: the codex CLI has to be 0.180.0 or later"
+stubs; echo "codex-cli 0.180.0" > "$STUB/codex.version"
+t "the version it names is enough"      ready
 stubs; echo "codex-stub 5" > "$STUB/codex.version"; echo "codex-stub 6" > "$STUB/codex.updates"
 t "a reviewer CLI that updates itself during its probe is not proven by it: exit 1" rc_is 1 ready
 t "and it says so"                      has "$T/ready.out" "its CLI changed while it was being proven"
@@ -4031,7 +4064,7 @@ t "and the log keeps what Pi itself said was wrong" has "$(sed -n 's/^FIX      r
 t "without telling the owner to sign in again" not has "$(sed -n 's/^FIX      reviewer pi:.* Log: //p' "$T/review.out")" "is not signed in"
 stubs; rm -f "$PROVEN/pi"
 REVIEW_PATH="$T/bin-codex:$SYS" t "a machine without Pi stops a review that names it: exit 2" rc_is 2 review --task "$T/task"
-t "saying its CLI is not installed"     has "$T/review.out" "reviewer pi: its CLI is not installed"
+t "saying its CLI is not installed"     has "$T/review.out" "reviewer pi: the pi CLI is not on PATH. Install it"
 stubs; review --task "$T/task"   # proven again, so that the next review asks Pi once
 stubs; printf '```json\n%s\n```\n' "$PASS" > "$STUB/pi.reply.1"
 t "a reply inside a code fence is asked for again" review --task "$T/task"
