@@ -238,6 +238,11 @@ cd ~/Code/ai-dev-baseline
 (`"permissions": {"defaultMode": "auto"}` in `~/.claude/settings.json`). The installer does not
 change that setting for you: how much Claude may do unasked is your decision.
 
+Where `CLAUDE_CODE_TMPDIR` in that file moves Claude Code's temp folder, list the folder in
+`sandbox.filesystem.allowWrite` as well. Otherwise a session that is running when you set it may be
+unable to write there, and its sandboxed commands fail. `baseline ready` prints a note while the
+folder is not listed.
+
 A file of yours at a path the installer wants is reported and left alone. `./uninstall.sh` removes
 exactly what was added.
 
