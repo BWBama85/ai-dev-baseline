@@ -5051,6 +5051,7 @@ D_PASSWORD=token 'abc' horse
 E_KEY='Bearer correct horse
 f_keys='abc'$K1,$K3
 g_key=\"it's\" $U
+i_password=\"abc\"123
 H_KEYS=a b=$K1
 HOME=/home/acme" "ACME_PASSWORD=[key hidden: ACME_PASSWORD]
 B_TOKEN=[key hidden: B_TOKEN]
@@ -5059,12 +5060,21 @@ D_PASSWORD=[key hidden: D_PASSWORD]
 E_KEY=[key hidden: E_KEY]
 f_keys=[key hidden: f_keys]
 g_key=[key hidden: g_key]
+i_password=[key hidden: i_password]
 H_KEYS=[key hidden: H_KEYS]
 HOME=/home/acme"
 row "  and one quoted text keeps its quotes" "printenv" "ACME_PASSWORD=\"it is \\\"this\\\"\"
-b_token= 'correct horse' " "ACME_PASSWORD=\"[key hidden: ACME_PASSWORD]\"
-b_token= '[key hidden: b_token]' "
-row "  and a key with another field after it goes alone" "./report" "acme_key=$U status=200" "acme_key=[key hidden: acme_key] status=200"
+b_token= 'correct horse' 
+c_password=\" pass123\"
+d_keys=\"$K1\"" "ACME_PASSWORD=\"[key hidden: ACME_PASSWORD]\"
+b_token= '[key hidden: b_token]' 
+c_password=\"[key hidden: c_password]\"
+d_keys=\"[key hidden: d_keys]\""
+row "  and a key with another field after it goes alone" "./report" "acme_key=$U status=200
+b_key='abc'$U status=200
+c_key=\"abc\"$K3  status=200" "acme_key=[key hidden: acme_key] status=200
+b_key=[key hidden: b_key] status=200
+c_key=[key hidden: c_key]  status=200"
 WORDS=correct-horse; H="[key hidden: secret]"
 row "the value after two names is hidden, whatever stands between them" "./report" "the secret: acme_password = $WORDS, ok
 the secret: acme_password: $WORDS, ok

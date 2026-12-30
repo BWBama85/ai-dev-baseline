@@ -109,8 +109,10 @@ sub chance {
 
 # Whether a value after such a name is plainly something else than a key.
 sub plain {
-    (my $value = shift) =~ s/^[ \t]*["'`]?//;
-    return length $value < 8 || $value =~ /^[\d.,:-]+$|^[.~]?\/|^\W+$|^[\$<{(\[]|\$[{(]|\{\{|^\w+\(|^\w+(?:(?:\.|::)[A-Za-z_]+)+$|^[A-Z]+(?:_[A-Z]+)+$/;
+    my $value = shift;
+    return 1 if length $value < 8;
+    $value =~ s/^[ \t]*["'`]?//;
+    return $value =~ /^[\d.,:-]+$|^[.~]?\/|^\W+$|^[\$<{(\[]|\$[{(]|\{\{|^\w+\(|^\w+(?:(?:\.|::)[A-Za-z_]+)+$|^[A-Z]+(?:_[A-Z]+)+$/;
 }
 
 # Hides the lines of each private key in a text, in place, and returns whether there were any. They are
@@ -169,11 +171,14 @@ sub hide {
                 my ($quote, $inside) = ("$1$2", inside($1, $2));
                 $$text =~ /\G[ \t]*\Q$quote\E$inside\Q$quote\E[ \t]*\r?$/m;
             };
-            $$text =~ /\G([^\r\n]*)/gc;
-            $value = $1;
-            # Where the name alone says too little, another name can follow, as in a log.
-            $key = !$setting && $value !~ $DONE && ($sure && !plain($value) && $value !~ $NOTHING
-                || ($variable || $value !~ /[ \t][\w-]+=/) && ($value =~ $WHOLE || grep { chance($_) } $value, $value =~ /^[ \t]*["'`]/ ? split /[\s"'`,;|]+/, $value : ()));
+            unless ($setting) {
+                $$text =~ /\G([^\r\n]*)/gc;
+                $value = $1;
+                $key = $sure && $value !~ $DONE && !plain($value) && $value !~ $NOTHING;
+                # Where the name alone says too little, another name can follow, as in a log.
+                $value =~ s/[ \t]+[\w-]+=.*// unless $key || $variable;
+                $key ||= $value =~ $WHOLE || grep { chance($_) } $value, $value =~ /^[ \t]*["'`]/ ? split /[\s"'`,;|]+/, $value : ();
+            }
             pos($$text) = $start = $after unless $key;
         }
         if (!$key) {
