@@ -108,11 +108,12 @@ sub chance {
     return length $value >= 32 && $value =~ /[^A-Za-z0-9]/ && changes($value) >= 0.6;
 }
 
-# Whether a value after such a name is plainly something else than a key. A short one is, but not that of a
-# variable, which can be a short password.
+# Whether a value after such a name is plainly something else than a key. A short one is, but that of a variable
+# can be a short password: there only a path, another variable's name and what stands in brackets are.
 sub plain {
     my ($value, $short) = @_;
-    return 1 if $value =~ /^$EMPTY$/ || !$short && length $value < 8;
+    return 1 if $value =~ /^$EMPTY$/;
+    return !$short || $value =~ /^(?:\.\.?|~)?\/|^\$\w+(?:\/|$)|^(?:\$?(?:\{.*\}|\(.*\))|<.*>|\[.*\])$/ if length $value < 8;
     return $value =~ /^(?:\.\.?|~)?\/|^\W+$|^[\$<{(\[]|\$[{(]|\{\{|^\w+\(|^\w+(?:(?:\.|::)[A-Za-z_]+)+$|^[A-Z]+(?:_[A-Z]+)+$/;
 }
 
