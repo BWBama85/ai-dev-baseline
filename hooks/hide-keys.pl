@@ -107,11 +107,12 @@ sub chance {
     return length $value >= 32 && $value =~ /[^A-Za-z0-9]/ && changes($value) >= 0.6;
 }
 
-# Whether a value after such a name is plainly something else than a key.
+# Whether a value after such a name is plainly something else than a key. Of the rest of a line what counts
+# is what stands after a space or a quote at its start, which in a text out of quotes are its own.
 sub plain {
-    my $value = shift;
+    my ($value, $line) = @_;
     return 1 if length $value < 8;
-    $value =~ s/^[ \t]*["'`]?//;
+    $value =~ s/^[ \t]*["'`]?// if $line;
     return $value =~ /^[\d.,:-]+$|^[.~]?\/|^\W+$|^[\$<{(\[]|\$[{(]|\{\{|^\w+\(|^\w+(?:(?:\.|::)[A-Za-z_]+)+$|^[A-Z]+(?:_[A-Z]+)+$/;
 }
 
@@ -174,7 +175,7 @@ sub hide {
             unless ($setting) {
                 $$text =~ /\G([^\r\n]*)/gc;
                 $value = $1;
-                $key = $sure && $value !~ $DONE && !plain($value) && $value !~ $NOTHING;
+                $key = $sure && $value !~ $DONE && !plain($value, 1) && $value !~ $NOTHING;
                 # Where the name alone says too little, other names can follow, as in a log: not a variable then.
                 $key ||= ($variable || $value !~ /[ \t][\w-]+=/)
                     && ($value =~ $WHOLE || grep { chance($_) } $value, $value =~ /^[ \t]*["'`]/ ? split /[\s"'`,;|]+/, $value : ());

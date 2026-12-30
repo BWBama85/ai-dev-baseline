@@ -5066,9 +5066,11 @@ HOME=/home/acme"
 row "  and one quoted text keeps its quotes" "printenv" "ACME_PASSWORD=\"it is \\\"this\\\"\"
 b_token= 'correct horse' 
 c_password=\" pass123\"
+e_password=\" 12345678\"
 d_keys=\"$K1\"" "ACME_PASSWORD=\"[key hidden: ACME_PASSWORD]\"
 b_token= '[key hidden: b_token]' 
 c_password=\"[key hidden: c_password]\"
+e_password=\"[key hidden: e_password]\"
 d_keys=\"[key hidden: d_keys]\""
 WORDS=correct-horse
 row "  and a key with another field after it goes alone" "./report" "acme_key=$U status=200
