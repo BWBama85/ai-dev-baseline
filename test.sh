@@ -4950,6 +4950,7 @@ t "the program that hides keys compiles" perl -wc "$HIDE"
 # The invented keys are drawn here and stand in no file of the repository.
 drawn() { perl -e 'srand $ARGV[1]; my @c = split //, $ARGV[2] || join "", "A".."Z", "a".."z", 0 .. 9; print map { $c[rand @c] } 1 .. $ARGV[0]' "$@"; }  # drawn <length> <seed> [<characters>]
 K1=$(drawn 40 1); K2=$(drawn 32 2 0123456789abcdef); K3=$(drawn 24 3)
+U=${K2:0:8}-${K2:8:4}-${K2:12:4}-${K2:16:4}-${K2:20:12}
 # What Claude Code hands a hook after a call, and what the session then sees.
 bash_call() { jq -nc --arg c "$1" --rawfile o "$T/shown" '{session_id: "s-1", hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: {command: $c}, tool_response: {stdout: ($o | rtrimstr("\n")), stderr: "", interrupted: false, isImage: false}}'; }
 read_call() { jq -nc --rawfile o "$T/shown" '{hook_event_name: "PostToolUse", tool_name: "Read", tool_input: {file_path: "/x"}, tool_response: {type: "text", file: {filePath: "/x", content: $o, numLines: 1, startLine: 1, totalLines: 1}}}'; }
@@ -5043,12 +5044,90 @@ C_KEYS=$K1,$K2" "ACME_PASSWORD=[key hidden: ACME_PASSWORD]
 B_PASSWORD=[key hidden: B_PASSWORD]
 HOME=/home/acme
 C_KEYS=[key hidden: C_KEYS]"
+row "  with quotes of its own, after a space and under a name in small letters too" "printenv" "ACME_PASSWORD=\"abc\"A1b2C3d4E5f6G7h8
+B_TOKEN= \"abc\"correct-horse
+c_token=it is (only) 5 & 7*\"
+D_PASSWORD=token 'abc' horse
+E_KEY='Bearer correct horse
+f_keys='abc'$K1,$K3
+g_key=\"it's\" $U
+i_password=\"abc\"123
+H_KEYS=a b=$K1
+HOME=/home/acme" "ACME_PASSWORD=[key hidden: ACME_PASSWORD]
+B_TOKEN=[key hidden: B_TOKEN]
+c_token=[key hidden: c_token]
+D_PASSWORD=[key hidden: D_PASSWORD]
+E_KEY=[key hidden: E_KEY]
+f_keys=[key hidden: f_keys]
+g_key=[key hidden: g_key]
+i_password=[key hidden: i_password]
+H_KEYS=[key hidden: H_KEYS]
+HOME=/home/acme"
+row "  and one quoted text keeps its quotes" "printenv" "ACME_PASSWORD=\"it is \\\"this\\\"\"
+b_token= 'correct horse' 
+c_password=\" pass123\"
+e_password=\" 12345678\"
+d_keys=\"$K1\"" "ACME_PASSWORD=\"[key hidden: ACME_PASSWORD]\"
+b_token= '[key hidden: b_token]' 
+c_password=\"[key hidden: c_password]\"
+e_password=\"[key hidden: e_password]\"
+d_keys=\"[key hidden: d_keys]\""
+WORDS=correct-horse
+row "  and a key with another field after it goes alone" "./report" "acme_key=$U status=200
+b_key=\"$K1 pin=$WORDS\" status=200" "acme_key=[key hidden: acme_key] status=200
+b_key=\"[key hidden: b_key]\" status=200"
+H="[key hidden: secret]"
+row "the value after two names is hidden, whatever stands between them" "./report" "the secret: acme_password = $WORDS, ok
+the secret: acme_password: $WORDS, ok
+the secret: acme_password:$WORDS, ok
+the secret: acme_password=> $WORDS, ok
+the secret: acme_password => '$WORDS', ok
+the secret: acme_password = \"correct\\\"horse-battery\", ok
+the secret: acme_password = Bearer $K1, ok
+the secret: acme_password:Bearer $WORDS, ok
+the ACME_SECRET=x_token==Bearer $WORDS, ok
+the secret: x_token_2: acme_password = $WORDS, ok
+the secret: 'acme_password' = '$WORDS', ok
+the secret: 'acme_password': '$WORDS', ok
+the secret: token = $WORDS, ok
+| secret | acme_password | $WORDS | ok |" "the secret: $H = $H, ok
+the secret: $H $H, ok
+the secret: $H, ok
+the secret: $H> $H, ok
+the secret: $H => '$H', ok
+the secret: $H = \"$H\", ok
+the secret: $H = Bearer $H, ok
+the secret: $H $H, ok
+the ACME_SECRET=${H/secret/ACME_SECRET} ${H/secret/ACME_SECRET}, ok
+the secret: $H $H = $H, ok
+the secret: '$H' = '$H', ok
+the secret: '$H': '$H', ok
+the secret: token = [key hidden: token], ok
+| secret | $H | $H | ok |"
+row "  and one that ends with a sign"  "./report" "the secret: MySecret123=, ok
+the secret: MySecret123=$WORDS, ok
+the secret: my-secret:bearer, ok" "the secret: $H, ok
+the secret: $H$H, ok
+the secret: $H, ok"
+row "  and so is a key under a third name with only a space or a tab before it" "./report" "authorization: invalid_token: key $K1 expired
+secret: acme_token: acme_key	$K1
+secret: my-secret-1 | API_KEY \"$WORDS\"" "authorization: [key hidden: authorization] key [key hidden: key] expired
+secret: $H $H	$H
+secret: $H | API_KEY \"[key hidden: API_KEY]\""
+row "  but not what follows a comma, a word that is no name or a name that says too little" "./report" "{\"secret\": \"my-secret\", \"other-names\": \"some-words\"}
+secret: a_token_1: my-secret-1, 'other-names'
+secret: this-or-that = some-words
+acme_key: 'token_$K1' : 'some-words'" "{\"secret\": \"$H\", \"other-names\": \"some-words\"}
+secret: $H $H, 'other-names'
+secret: $H = some-words
+acme_key: '[key hidden: acme_key]' : 'some-words'"
+row "  and in a file only a key is" "cat a.txt" "api_key: 'token_$K1' : 'beside'" "api_key: '[key hidden: api_key]' : 'beside'"
 row "  but only itself where it stands inside a line" "./deploy" "server: ACME_TOKEN=$K1 status=200 ACME_KEY=$K2 done" \
   'server: ACME_TOKEN=[key hidden: ACME_TOKEN] status=200 ACME_KEY=[key hidden: ACME_KEY] done'
 row "  and a variable in a file is hidden up to where it ends" "cat run.sh" "A_KEYS=$K1,$K2; x \"B_TOKEN=$K3\"" 'A_KEYS=[key hidden: A_KEYS]; x "B_TOKEN=[key hidden: B_TOKEN]"'
 echo "ACME_PASSWORD=correct-horse" > "$T/shown"
 t "  and a password in words stays there, since a session edits what it saw" unchanged bash_call "cat .env"
-printf '%s\n' "cache_key = 'user_profile_v2_by_region'" 'token: ${{ secrets.ACME_TOKEN }}' "key: '/library/metadata/$K2'" 'const secret = process.env.ACME_SECRET;' 'a risk-based-approach-to-something' > "$T/shown"
+printf '%s\n' "cache_key = 'user_profile_v2_by_region'" 'token: ${{ secrets.ACME_TOKEN }}' "key: '/library/metadata/$K2'" 'const secret = process.env.ACME_SECRET;' 'a risk-based-approach-to-something' "key=main commit=$K2" 'ACME_TOKEN="$ACME_TOKEN" ./deploy' 'API_KEY="" # ask the team for one' 'token=null user=alice' "use_password=False, port=6379" 'password=***** port=6379' "KEYCLOAK_CONFIG={\"id\":\"$U\"}" > "$T/shown"
 t "words, templates and paths after such a name stay" unchanged bash_call "cat app.js"
 t "  also where the command shows no file" unchanged bash_call "node app.js"
 
