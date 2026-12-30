@@ -5090,8 +5090,8 @@ b_password=[key hidden: b_password]
 C_TOKEN=\"[key hidden: C_TOKEN]\"
 D_SECRET=[key hidden: D_SECRET]
 E_SECRET=[key hidden: E_SECRET]"
-for v in 'p(a5S!' 猫咪 '(a5S!' '$a5S!' '<a5S!' '[a5S!' '{a5S!' '[a]5S!' a.b A_B '!?'; do row "  and $v" "printenv" "ACME_PASSWORD=$v" "ACME_PASSWORD=[key hidden: ACME_PASSWORD]"; done
-for v in "" '""' "''" '"' '***' true False null None nil undefined yes no on off set 'not set' unset present missing empty OK 0 40 3.5 -1 '"true"' "'40'" ' true ' '      40' '40 ' '0 # x' '0 #x' 'on ;x' '40 port=6379' '"0";' 'null;' 'false,' '$X' '$X/a' '${X}' '$(x)' '{{x}}' '(none)' '<none>' '[]' './a' /a ../foo \~/a '***** port=6379' 'unset port=6379' 'off # for now'; do echo "ACME_TOKEN=$v"; done > "$T/shown"
+for v in 'p(a5S!' 猫咪 '(a5S!' '$a5S!' '<a5S!' '[a5S!' '{a5S!' '[a]5S!' a.b A_B '!?' ::: - '$5pass' 猫咪猫 'p(a猫咪' 'é(aaaaa'; do row "  and $v" "printenv" "ACME_PASSWORD=$v" "ACME_PASSWORD=[key hidden: ACME_PASSWORD]"; done
+for v in "" '""' "''" '"' '***' true False null None nil undefined yes no on off set 'not set' unset present missing empty OK 0 40 3.5 -1 '"true"' "'40'" ' true ' '      40' '40 ' '0 # x' '0 #x' 'on ;x' '40 port=6379' '"0";' 'null;' 'false,' '$X' '$X/a' '${X}' '$(x)' '{{x}}' '(none)' '<none>' '[]' abc.defg './a' /a ../foo \~/a '***** port=6379' 'unset port=6379' 'off # for now'; do echo "ACME_TOKEN=$v"; done > "$T/shown"
 echo 'server: ACME_PASSWORD=hunter2 password: hunter2 s:5:"token";s:7:"hunter2";' >> "$T/shown"
 t "  but not a switch, a number or a path, nor a short word that is no variable's" unchanged bash_call "printenv"
 row "  and a key with another field after it goes alone" "./report" "acme_key=$U status=200
