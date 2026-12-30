@@ -62,6 +62,9 @@ my $NEXT = qr/\G(?:(?<=[=:])|(?<=Bearer)|(?<=Basic)|(?<=Token)|\\*["'`]?\]?[ \t]
 # A setting that is empty, masked or no more than a switch, before a comment or another setting.
 my $NOTHING = qr/^[ \t]*(["'`]?)(?:\**|null|none|nil|true|false|\d+)\1[;,]?[ \t]+(?:[#;][ \t]|[\w-]+=)/i;
 
+# A word to its end, with the spaces that stand in quotes in it.
+my $REST = qr/(?:[^\s"'`]++|(["'`])(?:(?!\g{-1}).)*+\g{-1}|["'`])*/;
+
 # What takes the place of a key, or stands in the first line of a private one.
 my $DONE = qr/^(?:\[key hidden|-----BEGIN|\z)/;
 
@@ -167,16 +170,22 @@ sub hide {
         # that sign is its value, with any signs in it. One quoted text is the value of a setting.
         if (!$file && $between =~ /^=/ && $name =~ /^[A-Za-z_]\w*$/ && (!$at || substr($$text, $at - 1, 1) eq "\n")) {
             pos($$text) = $start = $at + length($name) + 1;
-            my $setting = $$text =~ /\G[ \t]*(\\{0,31})(["'`])/ && do {
+            my ($quoted, $setting) = (0);
+            if ($$text =~ /\G[ \t]*(\\{0,31})(["'`])/) {
                 my ($quote, $inside) = ("$1$2", inside($1, $2));
-                $$text =~ /\G[ \t]*\Q$quote\E$inside\Q$quote\E[ \t]*\r?$/m;
-            };
+                $$text =~ /\G[ \t]*\Q$quote\E$inside(?:\Q$quote\E([ \t]*\r?$)?)?/m;
+                ($quoted, $setting) = ($+[0] - $start, defined $2);
+            }
             unless ($setting) {
                 $$text =~ /\G([^\r\n]*)/gc;
                 $value = $1;
                 $key = $sure && $value !~ $DONE && !plain($value) && $value !~ $NOTHING;
-                # Where the name alone says too little, another name can follow, as in a log.
-                $value =~ s/[ \t]+[\w-]+=.*// unless $key || $variable;
+                # Where the name alone says too little, other names can follow, as in a log. Then the value is
+                # one word, with all that stands in quotes in it.
+                if (!$key && !$variable && $value =~ /[ \t][\w-]+=/) {
+                    pos($value) = $quoted;
+                    $value = substr($value, 0, $+[0]) if $value =~ ($quoted ? qr/\G$REST/ : qr/\G[ \t]*$REST/);
+                }
                 $key ||= $value =~ $WHOLE || grep { chance($_) } $value, $value =~ /^[ \t]*["'`]/ ? split /[\s"'`,;|]+/, $value : ();
             }
             pos($$text) = $start = $after unless $key;
