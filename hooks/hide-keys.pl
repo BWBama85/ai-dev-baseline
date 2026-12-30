@@ -59,8 +59,10 @@ my $KIND = qr/(?:(?:Bearer|Basic|Token)[ \t]++(?![=:,|>]))?/i;
 my $NAMED = qr/(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]++(?:[=:|]{1,2}(?:Bearer|Basic|Token)?)?\z/i;
 my $NEXT = qr/\G(?:(?<=[=:])|(?<=Bearer)|(?<=Basic)|(?<=Token)|\\*["'`]?\]?[ \t]*[=:|])/i;
 
-# A setting that is empty, masked, null, a number or a switch: alone, and before a comment or another setting.
-my $EMPTY = qr/\**|[.,:-]*\d[\d.,:-]*|null|none|nil|undefined|true|false|yes|no|on|off|(?:not )?set|unset|present|missing|empty|ok/i;
+# What is no key however short it is: nothing, a mask, null, a number or a switch, a path, the name of another
+# variable and what stands in brackets. It can stand alone, or before a comment or another setting.
+my $EMPTY = qr/\**|[.,:-]*\d[\d.,:-]*|null|none|nil|undefined|true|false|yes|no|on|off|(?:not[ ])?set|unset|present|missing|empty|ok
+    |(?:\.\.?|~)?\/.*|\$[a-z_]\w*(?:\/.*)?|\$?(?:\{.*\}|\(.*\))|<.*>|\[.*\]/xi;
 my $NOTHING = qr/^[ \t]*(["'`]?)$EMPTY\1[;,]?(?:[ \t]*$|[ \t]+(?:[#;]|[\w-]+=))/;
 
 # What takes the place of a key, or stands in the first line of a private one.
@@ -109,12 +111,12 @@ sub chance {
 }
 
 # Whether a value after such a name is plainly something else than a key. A short one is, but that of a variable
-# can be a short password: there only a path, another variable's name and what stands in brackets are.
+# can be a short password.
 sub plain {
     my ($value, $short) = @_;
     return 1 if $value =~ /^$EMPTY$/;
     # Counted in characters: each byte but those that follow the first of a character of several.
-    return $value =~ /^(?:\.\.?|~)?\/|^\$[A-Za-z_]\w*(?:\/|$)|^(?:\$?(?:\{.*\}|\(.*\))|<.*>|\[.*\])$/ if $short && $value =~ tr/\x80-\xbf//c < 8;
+    return if $short && $value =~ tr/\x80-\xbf//c < 8;
     return 1 if length $value < 8;
     return $value =~ /^(?:\.\.?|~)?\/|^\W+$|^[\$<{(\[]|\$[{(]|\{\{|^\w+\(|^\w+(?:(?:\.|::)[A-Za-z_]+)+$|^[A-Z]+(?:_[A-Z]+)+$/;
 }
