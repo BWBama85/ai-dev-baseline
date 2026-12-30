@@ -4978,6 +4978,14 @@ for n in 1 9; do for c in 'wp db query "SELECT LEFT(option_value, 120) FROM wp_o
     "a:3:{s:3:\"url\";s:4:\"acme\";s:7:\"api_key\";s:32:\"$K2\";s:6:\"secret\";s:40:\"${K1:0:$n}" \
     'a:3:{s:3:"url";s:4:"acme";s:7:"api_key";s:32:"[key hidden: api_key]";s:6:"secret";s:40:"[key hidden: secret]'
 done; done
+for c in "wp option get acme" "cat options.txt"; do
+  row "a key after a name of two words is hidden (${c%% *})" "$c" \
+    "API secret token = \"$K1\"
+API secret token  = '$K3'
+API secret token	= $K2" 'API secret token = "[key hidden: token]"
+API secret token  = '"'[key hidden: token]'"'
+API secret token	= [key hidden: token]'
+done
 row "a key is hidden in what a search prints" "grep -rn acme ." \
   "./conf.php:88:define( 'ACME_TOKEN', '$K1' );" "./conf.php:88:define( 'ACME_TOKEN', '[key hidden: ACME_TOKEN]' );"
 nested() { perl -MJSON::PP -e 'my $j = JSON::PP->new->allow_nonref->escape_slash; my $t = [{client_secret => $ARGV[0]}, "b"]; $t = $j->encode($t) for 0 .. $ARGV[1]; print $t' "$@"; }  # nested <value> <times>
@@ -5073,6 +5081,18 @@ c_password=\"[key hidden: c_password]\"
 e_password=\"[key hidden: e_password]\"
 d_keys=\"[key hidden: d_keys]\""
 WORDS=correct-horse
+row "  and one shorter than eight characters" "printenv" "ACME_PASSWORD=hunter2
+b_password= \"ab1
+C_TOKEN=\"hunter2\"
+D_SECRET=a
+E_SECRET=on1" "ACME_PASSWORD=[key hidden: ACME_PASSWORD]
+b_password=[key hidden: b_password]
+C_TOKEN=\"[key hidden: C_TOKEN]\"
+D_SECRET=[key hidden: D_SECRET]
+E_SECRET=[key hidden: E_SECRET]"
+for v in "" '""' "''" '"' '***' true False null None nil undefined yes no on off set 'not set' unset present missing empty OK 0 40 3.5 -1 '"true"' "'40'" ' true ' '      40' '40 ' '0 # x' '0 #x' 'on ;x' '40 port=6379' '"0";' 'null;' 'false,' '$X' '<none>' '[]' './a' /a ../foo \~/a '***** port=6379' 'unset port=6379' 'off # for now'; do echo "ACME_TOKEN=$v"; done > "$T/shown"
+echo 'server: ACME_PASSWORD=hunter2 password: hunter2 s:5:"token";s:7:"hunter2";' >> "$T/shown"
+t "  but not a switch, a number or a path, nor a short word that is no variable's" unchanged bash_call "printenv"
 row "  and a key with another field after it goes alone" "./report" "acme_key=$U status=200
 b_key=\"$K1 pin=$WORDS\" status=200" "acme_key=[key hidden: acme_key] status=200
 b_key=\"[key hidden: b_key]\" status=200"
@@ -5204,6 +5224,8 @@ jq -nc --arg k "$K1" --arg b sk- '{hook_event_name: "PostToolUseFailure", tool_n
 hidden < "$T/call"
 t "after a call that failed the session is told that a key was shown, and under which name" jq -e '.hookSpecificOutput | .hookEventName == "PostToolUseFailure" and (.additionalContext | startswith("The output of this call shows a key (ACME_TOKEN, no name, sk-...)."))' "$T/hide.out"
 t "  and the note holds no key, not one that is a name either" not grep -qE "$K1|small-letters" "$T/hide.out"
+echo '{"hook_event_name": "PostToolUseFailure", "tool_name": "Bash", "tool_input": {"command": "printenv; false"}, "error": "Exit code 1\nACME_PASSWORD=hunter2\nHOME=/x"}' | hidden
+t "  and one that showed a short password brings it too" jq -e '.hookSpecificOutput.additionalContext | startswith("The output of this call shows a key (ACME_PASSWORD).")' "$T/hide.out"
 echo '{"hook_event_name": "PostToolUseFailure", "tool_name": "Bash", "tool_input": {"command": "x"}, "error": "Exit code 1\nno such file"}' > "$T/call"
 t "one that showed no key brings no note" unchanged cat "$T/call"
 
