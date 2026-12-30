@@ -59,8 +59,11 @@ my $KIND = qr/(?:(?:Bearer|Basic|Token)[ \t]++(?![=:,|>]))?/i;
 my $NAMED = qr/(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]++(?:[=:|]{1,2}(?:Bearer|Basic|Token)?)?\z/i;
 my $NEXT = qr/\G(?:(?<=[=:])|(?<=Bearer)|(?<=Basic)|(?<=Token)|\\*["'`]?\]?[ \t]*[=:|])/i;
 
-# A setting that is empty, masked, null or a switch, before a comment or another setting.
-my $NOTHING = qr/^[ \t]*(["'`]?)(?:\**|null|none|nil|true|false)\1[;,]?[ \t]+(?:[#;][ \t]|[\w-]+=)/i;
+# What is no key however short it is: nothing, a mask, null, a number or a switch, a path, the name of another
+# variable and what stands in brackets. It can stand alone, or before a comment or another setting.
+my $EMPTY = qr/\**|[.,:-]*\d[\d.,:-]*|null|none|nil|undefined|true|false|yes|no|on|off|(?:not[ ])?set|unset|present|missing|empty|ok
+    |(?:\.\.?|~)?\/.*|\$[a-z_]\w*(?:\/.*)?|\$?(?:\{.*\}|\(.*\))|<.*>|\[.*\]/xi;
+my $NOTHING = qr/^[ \t]*(["'`]?)$EMPTY\1[;,]?(?:[ \t]*$|[ \t]+(?:[#;]|[\w-]+=))/;
 
 # What takes the place of a key, or stands in the first line of a private one.
 my $DONE = qr/^(?:\[key hidden|-----BEGIN|\z)/;
@@ -107,13 +110,15 @@ sub chance {
     return length $value >= 32 && $value =~ /[^A-Za-z0-9]/ && changes($value) >= 0.6;
 }
 
-# Whether a value after such a name is plainly something else than a key. Of the rest of a line what counts
-# is what stands after a space or a quote at its start, which in a text out of quotes are its own.
+# Whether a value after such a name is plainly something else than a key. A short one is, but that of a variable
+# can be a short password.
 sub plain {
-    my ($value, $line) = @_;
+    my ($value, $short) = @_;
+    return 1 if $value =~ /^$EMPTY$/;
+    # Counted in characters: each byte but those that follow the first of a character of several.
+    return if $short && $value =~ tr/\x80-\xbf//c < 8;
     return 1 if length $value < 8;
-    $value =~ s/^[ \t]*["'`]?// if $line;
-    return $value =~ /^[\d.,:-]+$|^[.~]?\/|^\W+$|^[\$<{(\[]|\$[{(]|\{\{|^\w+\(|^\w+(?:(?:\.|::)[A-Za-z_]+)+$|^[A-Z]+(?:_[A-Z]+)+$/;
+    return $value =~ /^(?:\.\.?|~)?\/|^\W+$|^[\$<{(\[]|\$[{(]|\{\{|^\w+\(|^\w+(?:(?:\.|::)[A-Za-z_]+)+$|^[A-Z]+(?:_[A-Z]+)+$/;
 }
 
 # Hides the lines of each private key in a text, in place, and returns whether there were any. They are
@@ -163,19 +168,20 @@ sub hide {
         my $sure = !$file && ($name =~ $SURE || $value_too && $between =~ /[=:|]/);
         my $variable = $between eq '=' && $name =~ /^[A-Z][A-Z0-9_]*$/;
         my $after = my $start = pos $$text;
-        my ($value, $cut, $key);
+        my ($value, $cut, $key, $short);
         # A line that starts with a name and an equals sign is a variable as `printenv` shows it: all after
         # that sign is its value, with any signs in it. One quoted text is the value of a setting.
         if (!$file && $between =~ /^=/ && $name =~ /^[A-Za-z_]\w*$/ && (!$at || substr($$text, $at - 1, 1) eq "\n")) {
             pos($$text) = $start = $at + length($name) + 1;
-            my $setting = $$text =~ /\G[ \t]*(\\{0,31})(["'`])/ && do {
+            $short = $$text =~ /\G[ \t]*(\\{0,31})(["'`])/ && do {
                 my ($quote, $inside) = ("$1$2", inside($1, $2));
                 $$text =~ /\G[ \t]*\Q$quote\E$inside\Q$quote\E[ \t]*\r?$/m;
             };
-            unless ($setting) {
+            unless ($short) {
                 $$text =~ /\G([^\r\n]*)/gc;
                 $value = $1;
-                $key = $sure && $value !~ $DONE && !plain($value, 1) && $value !~ $NOTHING;
+                # A space or a quote at its start is its own, and what counts is what stands after it.
+                $key = $sure && $value !~ $DONE && !plain($value =~ s/^[ \t]*["'`]?//r, 1) && $value !~ $NOTHING;
                 # Where the name alone says too little, other names can follow, as in a log: not a variable then.
                 $key ||= ($variable || $value !~ /[ \t][\w-]+=/)
                     && ($value =~ $WHOLE || grep { chance($_) } $value, $value =~ /^[ \t]*["'`]/ ? split /[\s"'`,;|]+/, $value : ());
@@ -197,7 +203,7 @@ sub hide {
             $key = $value !~ $DONE && (chance($value) || $value =~ $WHOLE
                 || $cut && $between =~ /;s:(\d+):/ && $1 > length $value
                 || $cut && $value =~ /^[A-Za-z0-9_+\/=.-]{4,}$/ && ($value =~ /\d/ || pos $$text == length $$text)
-                || $sure && ($between =~ /[=:|\t]/ || $start > $after) && !plain($value));
+                || $sure && ($between =~ /[=:|\t]/ || $start > $after) && !plain($value, $short));
         }
         pos($$text) = $start, next unless $key;
         $name =~ s/^[.-]+//;
