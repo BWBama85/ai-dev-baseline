@@ -51,8 +51,19 @@ my $SURE = qr/(?:token|secret|password|passwd|pwd|salt|authorization|bearer|(?:a
 # a table, the length PHP writes before a stored text, or nothing but space.
 my $BETWEEN = qr/\\*["'`]?\]?[ \t]*(?:=>|:=|=+|[:,|>]|;s:\d+:)[ \t]*|[ \t]+/;
 
-# What a header has before a key.
-my $KIND = qr/(?:(?:Bearer|Basic|Token)[ \t]+)?/i;
+# What a header has before a key. With a sign after it, the word is a name itself.
+my $KIND = qr/(?:(?:Bearer|Basic|Token)[ \t]++(?![=:,|>]))?/i;
+
+# A value that ends in a name, with the sign after it or a header's word where it has taken those too, and
+# the sign that says that the name has a value of its own.
+my $NAMED = qr/(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]++(?:[=:|]{1,2}(?:Bearer|Basic|Token)?)?\z/i;
+my $NEXT = qr/\G(?:(?<=[=:])|(?<=Bearer)|(?<=Basic)|(?<=Token)|\\*["'`]?\]?[ \t]*[=:|])/i;
+
+# A setting that is empty, masked or no more than a switch, before a comment or another setting.
+my $NOTHING = qr/^[ \t]*(["'`]?)(?:\**|null|none|nil|true|false|\d+)\1[;,]?[ \t]+(?:[#;][ \t]|[\w-]+=)/i;
+
+# What takes the place of a key, or stands in the first line of a private one.
+my $DONE = qr/^(?:\[key hidden|-----BEGIN|\z)/;
 
 # What stands between two quotes, or before the end of the line where the second is missing. Inside a
 # text that is quoted itself backslashes stand before the first quote. As many stand before the second,
@@ -98,7 +109,7 @@ sub chance {
 
 # Whether a value after such a name is plainly something else than a key.
 sub plain {
-    my $value = shift;
+    (my $value = shift) =~ s/^[ \t]*["'`]?//;
     return length $value < 8 || $value =~ /^[\d.,:-]+$|^[.~]?\/|^\W+$|^[\$<{(\[]|\$[{(]|\{\{|^\w+\(|^\w+(?:(?:\.|::)[A-Za-z_]+)+$|^[A-Z]+(?:_[A-Z]+)+$/;
 }
 
@@ -141,37 +152,56 @@ sub hide {
     my @names;
     # First, because the first line of such a key can be the value of a name.
     push @names, 'PRIVATE KEY' if hide_private_keys($text);
-    my ($from, $clean) = (0, '');
+    my ($from, $clean, $again) = (0, '', -1);
     while ($$text =~ /(?<![A-Za-z0-9_.-])(?=[A-Za-z0-9_.-]*?$WORD)([A-Za-z0-9_.-]++)($BETWEEN)$KIND/gio) {
         my ($name, $between, $at) = ($1, $2, $-[1]);
-        # A variable as `printenv` shows it has any signs in it, and ends with the line.
+        # This name was the value of the one before it.
+        my $value_too = $at == $again;
+        my $sure = !$file && ($name =~ $SURE || $value_too && $between =~ /[=:|]/);
         my $variable = $between eq '=' && $name =~ /^[A-Z][A-Z0-9_]*$/;
-        my $line = $variable && !$file && (!$at || substr($$text, $at - 1, 1) eq "\n");
         my $after = my $start = pos $$text;
-        my ($value, $cut);
-        if ($$text =~ /\G(\\{0,31})(["'`])$KIND/gc) {
-            $start = pos $$text;
-            my $inside = inside($1, $2);
-            $$text =~ /\G$inside/gc;
+        my ($value, $cut, $key);
+        # A line that starts with a name and an equals sign is a variable as `printenv` shows it: all after
+        # that sign is its value, with any signs in it. One quoted text is the value of a setting.
+        if (!$file && $between =~ /^=/ && $name =~ /^[A-Za-z_]\w*$/ && (!$at || substr($$text, $at - 1, 1) eq "\n")) {
+            pos($$text) = $start = $at + length($name) + 1;
+            my $setting = $$text =~ /\G[ \t]*(\\{0,31})(["'`])/ && do {
+                my ($quote, $inside) = ("$1$2", inside($1, $2));
+                $$text =~ /\G[ \t]*\Q$quote\E$inside\Q$quote\E[ \t]*\r?$/m;
+            };
+            $$text =~ /\G([^\r\n]*)/gc;
             $value = $1;
-            $cut = $$text =~ /\G(?:\r?\n|\z)/;
-        } else {
-            $line ? $$text =~ /\G([^\r\n]*)/gc
-                : $variable ? $$text =~ /\G([^\s"'`<>\\]*(?<![;,&|)]))/gc
-                : $$text =~ /\G([^\s"'`<>&;,|(){}\[\]\\=]*={0,2})/gc;
-            $value = $1;
+            # Where the name alone says too little, another name can follow, as in a log.
+            $key = !$setting && $value !~ $DONE && ($sure && !plain($value) && $value !~ $NOTHING
+                || ($variable || $value !~ /[ \t][\w-]+=/) && ($value =~ $WHOLE || grep { chance($_) } $value, $value =~ /^[ \t]*["'`]/ ? split /[\s"'`,;|]+/, $value : ()));
+            pos($$text) = $start = $after unless $key;
         }
-        my $key = $value !~ /^(?:\[key hidden|-----BEGIN|\z)/ && (chance($value) || $value =~ $WHOLE
-            || $cut && $between =~ /;s:(\d+):/ && $1 > length $value
-            || $cut && $value =~ /^[A-Za-z0-9_+\/=.-]{4,}$/ && ($value =~ /\d/ || pos $$text == length $$text)
-            || !$file && ($between =~ /[=:|\t]/ || $start > $after) && $name =~ $SURE && !plain($value));
+        if (!$key) {
+            if ($$text =~ /\G(\\{0,31})(["'`])$KIND/gc) {
+                $start = pos $$text;
+                my $inside = inside($1, $2);
+                $$text =~ /\G$inside/gc;
+                $value = $1;
+                $cut = $$text =~ /\G(?:\r?\n|\z)/;
+            } else {
+                $variable ? $$text =~ /\G([^\s"'`<>\\]*(?<![;,&|)]))/gc
+                    : $$text =~ /\G([^\s"'`<>&;,|(){}\[\]\\=]*={0,2})/gc;
+                $value = $1;
+            }
+            $key = $value !~ $DONE && (chance($value) || $value =~ $WHOLE
+                || $cut && $between =~ /;s:(\d+):/ && $1 > length $value
+                || $cut && $value =~ /^[A-Za-z0-9_+\/=.-]{4,}$/ && ($value =~ /\d/ || pos $$text == length $$text)
+                || $sure && ($between =~ /[=:|\t]/ || $start > $after) && !plain($value));
+        }
         pos($$text) = $start, next unless $key;
         $name =~ s/^[.-]+//;
         # A name can be a key itself.
-        $name = 'no name' if chance($name) || $name =~ $WHOLE;
+        $name = $value_too ? $names[-1] : chance($name) || $name =~ $WHOLE ? 'no name' : $name;
         $clean .= substr($$text, $from, $start - $from) . "[key hidden: $name]";
         $from = $start + length $value;
         pos($$text) = $from;
+        # A value that is a name itself is hidden, and then its own value is looked for.
+        pos($$text) = $again = $start + $-[0] if $sure && ($value_too || $$text =~ $NEXT) && $value =~ $NAMED;
         push @names, $name;
     }
     $$text = $clean . substr($$text, $from);
