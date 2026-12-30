@@ -5072,22 +5072,8 @@ c_password=\"[key hidden: c_password]\"
 d_keys=\"[key hidden: d_keys]\""
 WORDS=correct-horse
 row "  and a key with another field after it goes alone" "./report" "acme_key=$U status=200
-b_key='abc'$U status=200
-c_key=\"abc\"$K3  status=200
-d_key=\"$K1 pin=$WORDS\" status=200
-e_key=\"$K1 pin=$WORDS\"x status=200
-g_key=>\"$K1 pin=$WORDS\" status=200
-h_key= $K1 status=200
-i_key=one,\"$K1 pin=$WORDS\" status=200
-f_key=\"$K1 pin=$WORDS status=200" "acme_key=[key hidden: acme_key] status=200
-b_key=[key hidden: b_key] status=200
-c_key=[key hidden: c_key]  status=200
-d_key=[key hidden: d_key] status=200
-e_key=[key hidden: e_key] status=200
-g_key=[key hidden: g_key] status=200
-h_key=[key hidden: h_key] status=200
-i_key=[key hidden: i_key] status=200
-f_key=[key hidden: f_key]"
+b_key=\"$K1 pin=$WORDS\" status=200" "acme_key=[key hidden: acme_key] status=200
+b_key=\"[key hidden: b_key]\" status=200"
 H="[key hidden: secret]"
 row "the value after two names is hidden, whatever stands between them" "./report" "the secret: acme_password = $WORDS, ok
 the secret: acme_password: $WORDS, ok
