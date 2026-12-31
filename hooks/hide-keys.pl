@@ -40,9 +40,9 @@ my @beginnings = (
 );
 # In a quoted text the n of a line's end can stand right before one.
 my $BEFORE = qr/(?<![A-Za-z0-9_])|(?<=\\[nrt])/;
-my @whole = map { qr/(?:$BEFORE)\Q$_->[0]\E[$_->[1]]{$_->[2],}/ } @beginnings;
+my @whole = map { qr/\Q$_->[0]\E[$_->[1]]{$_->[2],}/ } @beginnings;
 my @whole_or_cut_off = map { qr/(?:$BEFORE)\Q$_->[0]\E(?:[$_->[1]]{$_->[2],}|[$_->[1]]{4,}\z)/ } @beginnings;
-my $WHOLE = do { local $" = '|'; qr/@whole/ };
+my $WHOLE = do { local $" = '|'; qr/(?:$BEFORE)(?:@whole)/ };
 
 my $WORD = qr/key|token|secret|passw|pwd|salt|credential|authorization|bearer/i;
 # The names whose value is hidden unless it is plain. A mere `key` is as often that of a map.
@@ -78,6 +78,39 @@ sub inside {
     # Written out, because perl 5.34 takes \\{0} wrongly in a text that is not bytes.
     my $same = '\\\\' x $before;
     return $inside{"$before$quote"} //= qr/((?:[^\\\n$quote]++|(?!(?:\\{$quoted})*+$same$quote)\\++$quote?)*+(?:\\{$quoted})*)/;
+}
+
+# A text that PHP has stored, from its first character on. PHP writes its length in bytes before it, so a quote
+# in it does not end it. Returns the text, and whether it is cut off: then less is left of the line than that
+# length, or a quote of the text around it ends it. In a text that is quoted itself a backslash is written as
+# often as those before the quotes say, and twice as often where `mysql` has doubled it and left the quotes, or
+# doubled both. Returns nothing where the length is larger than that of a key with a quote in it, or wrong.
+my %piece;
+sub stored {
+    my ($text, $start, $before, $length) = @_;
+    return if $length > 128;
+    my @cut_off;
+    my $slashes = '\\\\' x $before;
+    my $quote = "$slashes\"";
+    for my $slash ($before && $before % 2 == 0 ? $before + 2 : ($before + 1, 2 * $before + 2)) {
+        my $piece = $piece{"$before $slash"} //= qr/\G([^\\"\r\n]*+)(?:$quote|\\{$slash}|\\+u([0-9A-Fa-f]{4})|\\+[^\\"\r\n])?/;
+        my $left = $length;
+        pos($$text) = $start;
+        while ($left > 0 && $$text =~ /$piece/gc) {
+            $left -= length $1;
+            # What stands after the text can be read with it.
+            pos($$text) = $+[1] + $left, last if $left <= 0;
+            # JSON can write a character as \u and its number, one of four bytes as two halves.
+            my $number = hex($2 // 0);
+            $left -= $number < 0x80 ? 1 : $number < 0x800 || $number >> 11 == 0x1b ? 2 : 3;
+        }
+        my $value = substr $$text, $start, pos($$text) - $start;
+        # Where another text begins in it, the length is wrong, or this is an array with names of its own.
+        last if $value =~ /s:\d+:$quote/;
+        return ($value, 0) if $$text =~ /\G$quote;/;
+        @cut_off = ($value, 1) if $$text =~ /\G(?:(?!$slashes)\\*"|\\*(?:[\r\n]|\z))/;
+    }
+    return @cut_off;
 }
 
 # How often a character is of another kind than the one before it, from 0 to 1. Among capitals, small
@@ -189,21 +222,35 @@ sub hide {
             pos($$text) = $start = $after unless $key;
         }
         if (!$key) {
+            # The ways to read the value, each with whether the line ends there and whether a short one counts.
+            my @ways;
             if ($$text =~ /\G(\\{0,31})(["'`])$KIND/gc) {
                 $start = pos $$text;
-                my $inside = inside($1, $2);
+                my ($inside, $before, $kind) = (inside($1, $2), length $1, $start - $+[2]);
                 $$text =~ /\G$inside/gc;
                 $value = $1;
-                $cut = $$text =~ /\G(?:\r?\n|\z)/;
+                @ways = [$value, scalar $$text =~ /\G(?:\r?\n|\z)/, $short];
+                # Where the next quote is not at the length that PHP has written, that length says more. But it
+                # can be wrong where less than that is left, and then the next quote counts as well.
+                my $length = $between =~ /;s:(\d+):/ && $1 - $kind;
+                if ($length && ($length != length $value || $value =~ /\\/)
+                    and my ($stored, $less) = stored($text, $start, $before, $length)) {
+                    unshift @ways, [$stored, 0, $less];
+                    pop @ways unless $less;
+                }
             } else {
                 $variable ? $$text =~ /\G([^\s"'`<>\\]*(?<![;,&|)]))/gc
                     : $$text =~ /\G([^\s"'`<>&;,|(){}\[\]\\=]*={0,2})/gc;
-                $value = $1;
+                @ways = [$1, 0, $short];
             }
-            $key = $value !~ $DONE && (chance($value) || $value =~ $WHOLE
-                || $cut && $between =~ /;s:(\d+):/ && $1 > length $value
-                || $cut && $value =~ /^[A-Za-z0-9_+\/=.-]{4,}$/ && ($value =~ /\d/ || pos $$text == length $$text)
-                || $sure && ($between =~ /[=:|\t]/ || $start > $after) && !plain($value, $short));
+            for (@ways) {
+                ($value, $cut, $short) = @$_;
+                $key = $value !~ $DONE && (chance($value) || $value =~ $WHOLE
+                    || $cut && $between =~ /;s:(\d+):/ && $1 > length $value
+                    || $cut && $value =~ /^[A-Za-z0-9_+\/=.-]{4,}$/ && ($value =~ /\d/ || $start + length($value) == length $$text)
+                    || $sure && ($between =~ /[=:|\t]/ || $start > $after) && !plain($value, $short));
+                last if $key;
+            }
         }
         pos($$text) = $start, next unless $key;
         $name =~ s/^[.-]+//;
