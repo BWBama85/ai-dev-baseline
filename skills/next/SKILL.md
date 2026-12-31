@@ -23,7 +23,9 @@ and what has merged since the last release. Every line it prints starts with its
 
 - `next:` the command to run (`/implement <issue>`, `/plan <issue>`, `/release <version>`,
   `/adopt`), or `nothing`; `why:` the reason, in a sentence.
-- `layer:` for a stack, each layer bottom first: merged, a pull request, a branch, or not started.
+- `layer:` for a stack, each layer bottom first: merged, a pull request, a branch, not started, or
+  closed. A layer `closed as not planned` or `closed as a duplicate` was not built, and does not
+  make its stack started; one `closed` any other way does.
 - `ready:` what else can be taken up, in order; `blocked:` what waits, and on which issues.
 - `elsewhere:` a sub-issue in another repository, left out as `/implement` leaves it out.
 - `close:` a parent whose sub-issues are all closed, ready to close.
