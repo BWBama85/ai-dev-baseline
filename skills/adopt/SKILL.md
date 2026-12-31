@@ -68,7 +68,7 @@ part of adoption.
 - Merge: auto
 - PR review: codex
 - Release: none
-- Setup: 4
+- Setup: 5
 
 ### Lessons
 
@@ -181,12 +181,21 @@ adoption and on every refresh, in the adoption's pull request. On a refresh, wha
   tree no pull request's run covered is tested where it lands. Add the job `tested` below,
   exactly as written, and give every other job `needs: tested` and the condition
   `if: ${{ !cancelled() && needs.tested.outputs.skip != 'true' }}`.
+- One exception to "exactly as written": GitHub reports a skipped job that has a `strategy`, or
+  that calls another workflow (`uses:`), under the job's own name, and not under the names its
+  parts have when they run (`test (22)`, `test / unit`). Where the default branch requires a check
+  by such a name, a lower layer of a stack would wait for it for good. So where the workflow has
+  such a job, look at what is required: `gh api "repos/{owner}/{repo}/rules/branches/<default>"`, and
+  `gh api "repos/{owner}/{repo}/branches/<default>" --jq .protection.required_status_checks.contexts`.
+  Where one of these names is required, or either call fails, leave the step `place` out of `tested`,
+  and nothing else: every layer of a stack then runs in full, which is a gap for step 5.
 
   ```yaml
     tested:
-      # On a push to the default branch: has this workflow already passed this exact tree, for the
-      # pull request that merged it? Only a proven yes skips the suites.
-      if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
+      # May this run leave the suites out? On a pull request: does another one stand above it in its
+      # stack, whose run covers both? On a push to the default branch: has this workflow already
+      # passed this exact tree, for the pull request that merged it? Only a proven yes skips them.
+      if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch)
       runs-on: ubuntu-latest
       timeout-minutes: 5
       permissions:
@@ -194,9 +203,39 @@ adoption and on every refresh, in the adoption's pull request. On a refresh, wha
         contents: read
         pull-requests: read
       outputs:
-        skip: ${{ steps.find.outputs.skip }}
+        skip: ${{ steps.place.outputs.skip || steps.find.outputs.skip }}
       steps:
+        - id: place
+          if: github.event_name == 'pull_request'
+          continue-on-error: true
+          shell: bash
+          working-directory: ${{ github.workspace }}
+          env:
+            GH_TOKEN: ${{ github.token }}
+            REPO: ${{ github.repository }}
+            PR: ${{ github.event.pull_request.number }}
+          run: |
+            skip=false
+            # A stack's pull requests are opened one after the other, and joined or added to it afterwards.
+            # So wait before each look, and where another one is already based on this one's branch, look
+            # again for two minutes in all.
+            for try in {1..12}; do
+              sleep 10
+              # The open pull request at the top of this one's stack, and nothing where it is in none.
+              top=$(gh api "repos/$REPO/stacks?pull_request=$PR" \
+                --jq '[.[] | select(.open) | .pull_requests[] | select(.state == "open")] | last | .number // empty') || break
+              if [ -n "$top" ] && [ "$top" != "$PR" ]; then
+                echo "The suites are left out here. They run on #$top, the top of this pull request's stack, which holds this change too." | tee -a "$GITHUB_STEP_SUMMARY"
+                skip=true
+                break
+              fi
+              head=$(gh api "repos/$REPO/pulls/$PR" --jq 'select(.head.repo.id == .base.repo.id) | .head.ref') && [ -n "$head" ] || break
+              above=$(gh api --method GET "repos/$REPO/pulls" -f state=open -f base="$head" --jq length) && [ "$above" -gt 0 ] || break
+            done
+            [ "$skip" = true ] || echo "No open pull request stands above #$PR in a stack: the suites run in full."
+            echo "skip=$skip" >> "$GITHUB_OUTPUT"
         - id: find
+          if: github.event_name == 'push'
           continue-on-error: true
           shell: bash
           working-directory: ${{ github.workspace }}
@@ -228,16 +267,31 @@ adoption and on every refresh, in the adoption's pull request. On a refresh, wha
             echo "skip=$skip" >> "$GITHUB_OUTPUT"
   ```
 
-  `tested` lets the suites be skipped only where GitHub's own records of the pull request, the
-  runs and the commits prove it: the pushed commit came from a merged pull request, this workflow
+  On a pull request, `tested` lets the suites be skipped only where GitHub's record of its stack
+  shows another open pull request at the top. A stack merges whole, so the run on that one covers
+  every layer, and the log and the summary of the run that leaves the suites out name it. The jobs
+  it skips report success, so a required check is met. The top of a stack, a pull request in no
+  stack, one from a fork, and one whose stack cannot be read run in full. It looks at the stack as
+  it is when the job runs, so a run started again looks again. While a stack is being opened its
+  pull requests appear one after the other and are not joined yet. So `tested` waits ten seconds
+  before it looks, and where another open pull request is based on this one's branch, it looks again
+  for up to two minutes in all, and then runs the suites. That lookup reads
+  the pull request's branch name, and nothing else its author writes. A lower layer keeps its
+  result until its workflow runs again, also where the layers above it are closed meanwhile or it is
+  merged without them. The push to the default branch then runs in full.
+
+  On a push to the default branch, `tested` lets the suites be skipped only where GitHub's own
+  records of the pull request, the runs and the commits prove it: the pushed commit came from a merged pull request, this workflow
   passed that pull request's head on `pull_request`, and the merge commit that run tested, which
   its checkout step names, has the tree of the pushed commit. The tree decides, and not the branch
   or the pull request the run was for: a run that merged the same head into a branch with other
   contents does not count, whether the pull request changed its base since or another pull request
-  shared its head. Its log names that run and that commit, and the jobs it skips report success.
-  Every other push runs in full: one whose lookup fails, and one whose pull request last ran before
-  its checkout step had that name, among them. Nothing a pull request's author writes (its title,
-  body, branch name or commit messages) is read. Pull requests run as before, each in full.
+  shared its head. Neither does a run that left the suites
+  out, since its checkout step never ran: where only the lower part of a stack has merged, the
+  push runs in full. Its log names the run and the commit it found, and the jobs it skips report
+  success. Every other push runs in full: one whose lookup fails, and one whose pull request last
+  ran before its checkout step had that name, among them. Nothing a pull request's author writes
+  (its title, body, branch name or commit messages) is read there.
 
 Any other workflow stays exactly as it is, whatever it misses: say in the report which part of
 the shape it lacks. So does CI that runs somewhere other than GitHub Actions. What either misses
