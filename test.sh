@@ -5073,6 +5073,10 @@ for v in '47:"@"; and "acme"' '47:"@"; and \"acme\"' '54:"@";s:7:"api_key";s:4:"
 done
 row "  and the first part of one that does not look like chance as a whole" "cat options.txt" "s:5:\"token\";s:45:\"$K1\"x://\";s:1:\"b\";" 's:5:"token";s:45:"[key hidden: token]"x://";s:1:"b";'
 for c in '"' "\\"; do row "  and one of all sorts of signs, with a $c, quoted three times, in a file" "cat a.json" "$(stored 3 "$(drawn 31 2 'aB3$x9K%7mQ!')$c$(drawn 32 2 'aB3$x9K%7mQ!')")" "$(LENGTH=64 stored 3 "[key hidden: api_key]")"; done
+SIGNS='a8X!a8X!a8X!a8X!a8X!a8X!a8X!a9\\'
+row "  and one that is just long enough with its backslashes, stored and as a setting" "cat options.txt" "s:5:\"token\";s:32:\"$SIGNS\";
+password: \"$SIGNS\"" 's:5:"token";s:32:"[key hidden: token]";
+password: "[key hidden: password]"'
 row "  and the word a header has before it stays" "cat options.txt" "s:13:\"authorization\";s:32:\"Bearer ${K1:0:20}\"${K3:0:4}\";s:1:\"b\";" "s:13:\"authorization\";s:32:\"Bearer [key hidden: authorization]\";s:1:\"b\";"
 printf '%s\n' 's:3:"key";s:32:"***";s:3:"url";s:4:"acme";}' 's:5:"token";s:10:"some "one"";s:3:"url";s:4:"acme";}' 'echo "s:6:\"secret\";s:40:\"${KEY:0:9}" \' \
   "preg_match( '/s:5:\"token\";s:40:\"([^\"]+)\"/', \$row, \$m );" "\$this->assertContains( 's:5:\"token\";s:64:\"' . \$tok . '\"', \$row );" '| `s:5:"token";s:32:"***"` | the "token" field |' > "$T/shown"

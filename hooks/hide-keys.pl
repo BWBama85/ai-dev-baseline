@@ -139,7 +139,7 @@ sub changes {
 
 # Whether a value looks like one drawn by chance.
 sub chance {
-    (my $value = shift) =~ s{\\+(["/\\])}{$1}g;   # what a quoted text writes before these
+    (my $value = shift) =~ s{\\+/}{/}g;   # JSON can quote a slash
     return 0 if length $value < 16;
     return 1 if $value =~ /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
     return 0 if $value =~ m{^/\w*/|://|%3A%2F}i;   # an address or a path
@@ -233,7 +233,8 @@ sub hide {
             pos($$text) = $start = $after unless $key;
         }
         if (!$key) {
-            # The ways to read the value, each with whether the line ends there and whether a short one counts.
+            # The ways to read the value, each with whether the line ends there, whether a short one counts, and
+            # how it looks without the backslashes of a quoted text.
             my @ways;
             if ($$text =~ /\G(\\{0,31})(["'`])$KIND/gc) {
                 $start = pos $$text;
@@ -249,7 +250,7 @@ sub hide {
                     my $mask = $value =~ /^$EMPTY$/ && $$text =~ /\G\\*";/;
                     if (my ($stored, $less) = stored($text, $start, $before, $length)) {
                         pop @ways if !$less && length $value > length $stored;
-                        unshift @ways, [$stored, 0, $less] unless $less && $mask;
+                        unshift @ways, [$stored, 0, $less, $stored =~ s{\\+(["/\\])}{$1}gr] unless $less && $mask;
                     }
                 }
             } else {
@@ -258,8 +259,8 @@ sub hide {
                 @ways = [$1, 0, $short];
             }
             for (@ways) {
-                ($value, $cut, $short) = @$_;
-                $key = $value !~ $DONE && (chance($value) || $value =~ $WHOLE
+                ($value, $cut, $short, my $bare) = @$_;
+                $key = $value !~ $DONE && (chance($value) || defined $bare && chance($bare) || $value =~ $WHOLE
                     || $cut && $between =~ /;s:(\d+):/ && $1 > length $value
                     || $cut && $value =~ /^[A-Za-z0-9_+\/=.-]{4,}$/ && ($value =~ /\d/ || $start + length($value) == length $$text)
                     || $sure && ($between =~ /[=:|\t]/ || $start > $after) && !plain($value, $short));
