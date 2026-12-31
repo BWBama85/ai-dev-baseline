@@ -4311,6 +4311,42 @@ t "nor one that is missing fields: exit 2" rc_is 2 pr 7
 prstubs; echo '[{"user":{"login":"chatgpt-codex-connector[bot]"},"updated_at":"2026-01-01T00:00:00Z","body":"codex-review-state:v1 not json -->"}]' > "$STUB/gh.comments"
 t "a state that cannot be read is not a verdict: exit 2" rc_is 2 pr 7
 
+# A review that broke down on Codex's side, as its state comment says it (#939). It is asked for once more.
+prstubs; comment "$STUB/gh.comments" "$CODEX_BOT" headsha failed true
+comment "$STUB/gh.comments.next" "$CODEX_BOT" headsha completed false 2026-01-03T00:00:00Z
+PR_TIMEOUT=20 t "a review Codex could not complete is asked for again, and the new verdict counts" pr 7
+t "having said why it asked"            has "$T/pr.out" "asked codex to review headsha again, since it could not complete its review"
+t "and asked once"                      posted 1
+prstubs; comment "$STUB/gh.comments" "$CODEX_BOT" headsha failed true
+t "while the old failure is still on display it waits: exit 2 at the limit" rc_is 2 pr 7
+t "which is no second failure"          has "$T/pr.out" "gave no verdict on commit headsha within 2s"
+t "and it has asked once"               posted 1
+comment "$STUB/gh.comments" "$CODEX_BOT" headsha running null 2026-01-03T00:00:00Z
+t "the review it asked for is waited for while it runs: exit 2 at the limit" rc_is 2 pr 7
+t "without asking again"                posted 1
+comment "$STUB/gh.comments" "$CODEX_BOT" headsha failed true 2026-01-03T00:00:00Z
+PR_TIMEOUT=20 t "when that one fails as well: exit 2" rc_is 2 pr 7
+t "at once, saying that Codex could not complete it" has "$T/pr.out" "FAIL. codex could not complete its review of commit headsha, nor the one it was asked for after that"
+t "with --again in the command on its last line" test "$(tail -n 1 "$T/pr.out")" = "$NEXT --again"
+t "and without asking a second time"    posted 1
+comment "$STUB/gh.comments.next" "$CODEX_BOT" headsha failed true 2026-01-04T00:00:00Z
+PR_TIMEOUT=20 t "--again after that asks, and ends when that fails too: exit 2" rc_is 2 pr 7 --again
+t "having asked once"                   posted 2
+t "with --again on its last line again" test "$(tail -n 1 "$T/pr.out")" = "$NEXT --again"
+prstubs; comment "$STUB/gh.comments" "$CODEX_BOT" oldsha completed false
+comment "$STUB/gh.comments.next" "$CODEX_BOT" headsha failed true 2026-01-03T00:00:00Z
+PR_TIMEOUT=20 pr 7
+t "a review asked for after a push that fails is asked for once more too" posted 2
+prstubs; comment "$STUB/gh.comments" "$CODEX_BOT" oldsha failed true
+comment "$STUB/gh.comments.next" "$CODEX_BOT" headsha completed false 2026-01-03T00:00:00Z
+PR_TIMEOUT=20 t "a failure on an earlier commit is an old review: the head commit's is asked for" pr 7
+t "as after any push"                   says "$T/pr.out" "asked codex to review headsha baseline pr: PASS."
+prstubs; jq -n --arg who "$CODEX_BOT" '[{user: {login: $who}, updated_at: "2026-01-01T00:00:00Z", body: ("<!-- codex-review-state:v1 "
+  + ({code_review: {commit_sha: "headsha", has_unresolved_findings: true, status: "failed"},
+      security_review: {commit_sha: "headsha", has_unresolved_findings: null, status: "running"}} | tojson) + " -->")}]' > "$STUB/gh.comments"
+t "a failure beside another kind of review still running waits for that one: exit 2" rc_is 2 pr 7
+t "and asks for nothing yet"            not test -e "$STUB/gh.posted"
+
 # The request and the state comment can carry the same second: that is still the old verdict.
 prstubs; comment "$STUB/gh.comments" "$CODEX_BOT" headsha completed true 2026-01-02T00:00:00Z
 t "a verdict stamped the very second it was asked again is the old one: exit 2" rc_is 2 pr 7 --again
