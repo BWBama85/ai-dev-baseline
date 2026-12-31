@@ -14,9 +14,10 @@ concurrency:
 
 jobs:
   tested:
-    # On a push to the default branch: has this workflow already passed this exact tree, for the
-    # pull request that merged it? Only a proven yes skips the suites.
-    if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
+    # May this run leave the suites out? On a pull request: does another one stand above it in its
+    # stack, whose run covers both? On a push to the default branch: has this workflow already
+    # passed this exact tree, for the pull request that merged it? Only a proven yes skips them.
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -24,9 +25,38 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      skip: ${{ steps.find.outputs.skip }}
+      skip: ${{ steps.place.outputs.skip || steps.find.outputs.skip }}
     steps:
+      - id: place
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          skip=false
+          for try in {1..13}; do
+            # The open pull request at the top of this one's stack, and nothing where it is in none.
+            top=$(gh api "repos/$REPO/stacks?pull_request=$PR" \
+              --jq '[.[] | select(.open) | .pull_requests[] | select(.state == "open")] | last | .number // empty') || break
+            if [ -n "$top" ] && [ "$top" != "$PR" ]; then
+              echo "The suites are left out here. They run on #$top, the top of this pull request's stack, which holds this change too." | tee -a "$GITHUB_STEP_SUMMARY"
+              skip=true
+              break
+            fi
+            # A stack's pull requests are opened first and joined, or added to it, afterwards. So
+            # where another one is already based on this one's branch, look again for two minutes.
+            head=$(gh api "repos/$REPO/pulls/$PR" --jq 'select(.head.repo.id == .base.repo.id) | .head.ref') && [ -n "$head" ] || break
+            above=$(gh api --method GET "repos/$REPO/pulls" -f state=open -f base="$head" --jq length) && [ "$above" -gt 0 ] || break
+            sleep 10
+          done
+          [ "$skip" = true ] || echo "No open pull request stands above #$PR in a stack: the suites run in full."
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
       - id: find
+        if: github.event_name == 'push'
         continue-on-error: true
         shell: bash
         working-directory: ${{ github.workspace }}

@@ -110,12 +110,15 @@ reason. A project without CI gets none added: the standards apply to its check.
 
 - **Budget.** The project's check, run locally, and CI on a pull request, from its start to its
   verdict, each take ten minutes at most.
-- **What lands is checked.** Every tree that lands on the default branch has passed the project's
+- **What lands is checked.** What the default branch holds after a merge has passed the project's
   full CI, a newer push to a pull request stops the run on its older head, and no tree is run in
-  full twice.
+  full twice. A stack of pull requests lands whole, so its full CI runs once for all of it, on the
+  top layer, which holds every layer below. A lower layer's run reports its required result without
+  the suites, and says that they run on the top layer.
 - **Slow proofs run when they can change.** A mutation run, a stress run, a browser or platform
   matrix or the like runs on a pull request that changes what it reads. Where its inputs have not
-  changed, its last pass stands.
+  changed, its last pass stands. For a stack the top layer runs it, where any layer changes what it
+  reads.
 - **Nothing nobody reads.** A job, a matrix entry or a schedule is there because someone acts on
   its result. A schedule that keeps failing is fixed or removed.
 - **No waste in a run.** Every job has a time limit where the host has one, and dependencies come

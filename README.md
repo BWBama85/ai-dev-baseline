@@ -262,7 +262,7 @@ sees the project is not set up and runs `/adopt`, which adds one block to `AGENT
 - PR review: codex
 - Release: none
 - Issues: planned
-- Setup: 4
+- Setup: 5
 
 ### Lessons
 
@@ -277,7 +277,9 @@ GitHub Actions, a workflow of a plain shape is changed so that its jobs have a t
 push to a pull request stops the run on the older head, and a merge is not run in full again where
 GitHub's records show that the same workflow passed the merged pull request's head and that what
 that run tested had the exact tree that landed; a push those records do not cover runs in full. For
-that, the workflow's first checkout step is named after the commit it checks out. Any other workflow is left as it is and named
+that, the workflow's first checkout step is named after the commit it checks out. In a stack of pull
+requests only the top one runs the suites, which hold for every layer below it. A lower one's run
+reports success without them and names the pull request that runs them. Any other workflow is left as it is and named
 in `/adopt`'s report. Removing the block, the `@AGENTS.md` line and any `linguist-generated` lines it added, and reverting those workflow
 changes, undoes it.
 What `/adopt` and `/plan` put in the project's tracker, below, stays there.
@@ -425,9 +427,10 @@ something different every round and the review does not settle. So larger work i
   requests, GitHub's own (`gh stack`): each pull request is based on the one below it and shows
   only its own layer. Each layer is reviewed against the layer below, locally and by the pull
   request's reviewer, and CI and branch rules apply to every layer as if it targeted the default
-  branch.
+  branch. The pull requests are opened together, once every layer has passed its local review, so
+  that a workflow `/adopt` has set up runs its suites once for the whole stack, on the top layer.
 - **The stack merges whole**, bottom first, in one step, once every layer has passed its review,
-  its pull request's reviewer and CI. Squashed, each layer lands as its own commit, and its issue
+  its pull request's reviewer and CI, and Claude has seen that the suites ran on the top one. Squashed, each layer lands as its own commit, and its issue
   is closed.
 - A fix to a lower layer is made on that layer. `gh stack` then rebases the layers above it and
   force-pushes them with a lease, which is the one force push the rules allow. A layer above that

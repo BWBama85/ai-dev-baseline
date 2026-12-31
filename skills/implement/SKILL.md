@@ -187,7 +187,8 @@ anything. The work in hand is not held up by it: carry on, and name the issue in
 The full check does not run between review rounds: a fix made during the review runs the tests
 of what it touched (`/peer-review` step 3). It gates the merge instead, on the commit that ships.
 Where the project's CI runs the check on the pull request, that is the run: step 6 waits for it,
-and red goes back through step 5. Otherwise run the check once more after `baseline approved`
+and red goes back through step 5. In a stack it is the run on the top layer's pull request, which
+holds every layer below it. Otherwise run the check once more after `baseline approved`
 exits 0 and before anything is pushed or merged. A failure there is fixed and goes back through
 step 5.
 
@@ -209,7 +210,8 @@ Where it names a note with no outcome, or one fixed in a commit the branch no lo
 refuses the notes file, correct the file and run it again. Anything else means something changed after the pass: commit it and review again, as
 `/peer-review` step 4 says.
 
-Then ship the layer (step 6, as far as its pull request) and start the next one at step 2.
+Then ship it (step 6). In a stack, push nothing and open no pull request yet: start the next layer
+at step 2, and ship the stack once every layer has passed.
 
 **A change to a layer that has layers above it** (a finding on its pull request, something a
 later layer showed was missing): check that layer out with `gh stack checkout <branch>`, make the
@@ -226,28 +228,38 @@ Push nothing in between: `gh stack submit` pushes every layer at once, so it wai
 
 ## 6. Ship
 
-- Only after `baseline approved` exits 0 for a layer, and for every layer below it: push it and
-  open its pull request, or whatever the host calls it. One layer: push the branch and open the
-  pull request. A stack:
+- Only after `baseline approved` exits 0, in a stack for every layer of it (`baseline approved
+  <branch>`): push, and open the pull request, or whatever the host calls it. One layer: push the
+  branch and open the pull request. A stack, whole:
 
   ```bash
   gh stack submit --auto --open
   ```
 
   That pushes every layer and opens or updates their pull requests as one stack, each based on
-  the layer below. Give a new pull request its title and body with `gh pr edit <number>`.
+  the layer below. CI runs in full on the top layer alone, once for each such push, where the
+  project's workflow is as `/adopt` writes it. A stack submitted layer by layer would run in full
+  for each layer, since each is the top for a while. Give a new pull request its title and body with `gh pr edit <number>`.
 - The body says what changed, how it was checked, and the review result: reviewers, rounds, and
   any finding the majority dropped. Where `baseline approved` printed "Review notes" lines, a
   section `## Review notes` holds all of them. Where the layer has an issue it ends with
   `Closes #<the layer's issue>`.
-- If the project has CI, wait for its result. Red is diagnosed and fixed, and a fix goes back
-  through step 5. A run that took longer than the budget is filed as step 4 says; on GitHub
+- If the project has CI, wait for its result, in a stack on every layer. Red is diagnosed and
+  fixed, and a fix goes back through step 5. A run that took longer than the budget is filed as step 4 says; on GitHub
   `gh run view <run> --json jobs` gives the times of its jobs and steps.
+- A green result that left the suites out because of a pull request's place in a stack is no pass.
+  It is what a lower layer reports, and it counts there only because the top layer's run holds
+  them. So before a merge, or before you call it ready for the owner to merge, see that they ran
+  and passed for the approved commit of the top layer, or of a pull request that is in no stack.
+  On GitHub, `gh run list --commit <the full commit id> --event pull_request --json databaseId,workflowName,conclusion`
+  lists its runs, and `gh run view <run> --json jobs --jq '.jobs[] | "\(.name): \(.conclusion)"'`
+  the jobs of one. Where the job `tested` left the others `skipped`, `gh run rerun <run>` has it
+  look at the stack again: wait for that result.
 - The pull request may have a reviewer of its own: `PR review: codex` in the block. It reviews
   on the host, and it decides too. Run exactly this call for every pull request, as a background
   task, and act when it finishes. It waits for the verdict, and passes at once where the project
-  names no such reviewer. In a stack, start it for a layer as soon as that layer's pull request
-  is open and carry on with the next layer meanwhile.
+  names no such reviewer. In a stack, start one for each layer once the stack is submitted, and
+  let all of them answer before you push a fix: each push runs CI in full again.
 
   ```bash
   ~/.claude/baseline/bin/baseline pr <number>
@@ -274,7 +286,8 @@ Push nothing in between: `gh stack submit` pushes every layer at once, so it wai
     it fires. Where an immediate, conditional merge is not available (a host that cannot
     condition a merge on a commit, or a branch that merges through a queue), do not merge: leave
     the pull request ready and say so. If the head has moved, the new head is reviewed first.
-  - **A stack** merges whole, in one step, when every layer has all three passes. First confirm
+  - **A stack** merges whole, in one step, when every layer has all three passes, and the suites
+    ran on the top one, as above. First confirm
     each layer on the host: `baseline approved <branch>` exits 0 and names the same commit as
     `gh pr view <number> --json headRefOid`. Confirm the stack is what you built:
     `gh stack view --json` lists exactly your layers and their pull requests, in order, with
