@@ -5041,6 +5041,46 @@ API secret token	= $K2" 'API secret token = "[key hidden: token]"
 API secret token  = '"'[key hidden: token]'"'
 API secret token	= [key hidden: token]'
 done
+WORDS=correct-horse
+# stored <times> <value>: an array as PHP stores it, quoted so many times. An m after the times has `mysql` print that, and a j then quotes it once more.
+stored() { perl -e 'my ($n, $v) = @ARGV; my $t = sprintf q(a:2:{s:7:"api_key";s:%d:"%s";s:3:"url";s:4:"acme";}), $ENV{LENGTH} // length $v, $v; $t =~ s/(["\\])/\\$1/g for 1 .. substr $n, 0, 1; $t =~ s/\\/\\\\/g if $n =~ /m/; $t =~ s/(["\\])/\\$1/g if $n =~ /j/; print $t' "$@"; }
+for c in "wp option get acme" "cat options.txt"; do for n in 0 1 2 3 0m 1m 2m 1mj; do
+  for v in "${K1:0:9}\"$K3" "$K1\\" "\"$K1\"" "$K1\\\"" "${K1:0:7}\";$K3" "é\\\\\"$K1" "${K1:0:9}\\x\";$K3" "/\";$K1"; do
+    row "a stored key with a quote or a backslash in it is hidden whole, and nothing after it (${c%% *}, $n)" "$c" "$(stored "$n" "$v")" "$(LENGTH=$(printf %s "$v" | wc -c | tr -d ' ') stored "$n" "[key hidden: api_key]")"
+  done
+  row "  and one that is cut off after a quote" "$c" "$(LENGTH=60 stored "$n" "${K1:0:9}\"$K3@" | sed 's/@.*//')
+s:3:\"url\"" "$(LENGTH=60 stored "$n" "@" | sed 's/@.*//')[key hidden: api_key]
+s:3:\"url\""
+done; done
+row "  and one of 129 bytes that is cut off" "cat options.txt" 's:5:"token";s:129:"it is' 's:5:"token";s:129:"[key hidden: token]'
+row "  and one of 128 with a quote in it" "cat options.txt" "s:5:\"token\";s:128:\"$(drawn 64 4)\"$(drawn 63 5)\";" 's:5:"token";s:128:"[key hidden: token]";'
+row "  and one with a quote and a semicolon in what is left of it" "wp option get acme" 's:5:"token";s:40:"abc";s:3:defGHijk9' 's:5:"token";s:40:"[key hidden: token]'
+row "  and one with nothing after its last quote" "wp option get acme" "s:5:\"token\";s:20:\"${K1:0:9}\"${K3:0:10}\"" 's:5:"token";s:20:"[key hidden: token]"'
+row "  and one of which a few characters are left" "wp option get acme" 's:5:"token";s:40:"ab"c' 's:5:"token";s:40:"[key hidden: token]'
+row "  and one with a backslash before a quote in what is left of it" "wp option get acme" "s:5:\"token\";s:60:\"ab\"c\\\"$WORDS" 's:5:"token";s:60:"[key hidden: token]'
+row "  and one of a few characters that is cut off after a backslash" "cat options.txt" 's:5:\"token\";s:60:\"ab1\' 's:5:\"token\";s:60:\"[key hidden: token]'
+row "  and one cut off after a backslash" "cat options.txt" "s:5:\\\"token\\\";s:60:\\\"${K1:0:9}\\\"$K3\\" 's:5:\"token\";s:60:\"[key hidden: token]\'
+row "  and one with a slash, in JSON, where another text follows one that is cut off" "cat a.json" "{\"a\": \"s:5:\\\"token\\\";s:46:\\\"${K1:0:20}\\/\\\"$K3\\\";\", \"b\": \"s:5:\\\"token\\\";s:46:\\\"${K1:0:20}\\\"$K3\", \"c\": 1}" \
+  '{"a": "s:5:\"token\";s:46:\"[key hidden: token]\";", "b": "s:5:\"token\";s:46:\"[key hidden: token]", "c": 1}'
+for v in '\u007edefghi' '\u00e9defgh' '\u0444defgh' '\u20ACdefg' '\ud83d\uDE00def' '\u00e9\\\/def'; do
+  row "  and one with ${v%def*} in JSON" "./report" "[\"s:5:\\\"token\\\";s:11:\\\"ab\\\"c$v\\\";s:3:\\\"url\\\";\"]" '["s:5:\"token\";s:11:\"[key hidden: token]\";s:3:\"url\";"]'
+done
+row "  and one whose length is wrong is read to its next quote" "./report" "s:5:\\\\\\\"token\\\\\\\";s:20:\\\\\\\"x\\\\\\\\\\\\\\\"$WORDS\\\\\\\";s:1:" 's:5:\\\"token\\\";s:20:\\\"[key hidden: token]\\\";s:1:'
+row "  and what follows one that is too long for that" "cat options.txt" "s:3:\"key\";s:99999:\"it is\"; ACME_KEY=$K1" 's:3:"key";s:99999:"it is"; ACME_KEY=[key hidden: ACME_KEY]'
+row "  and what follows one that is cut off, where that says that it is no key" "cat options.txt" "s:5:\"token\";s:99:\"$K1\"; see https://acme.test/\"a\"" 's:5:"token";s:99:"[key hidden: token]"; see https://acme.test/"a"'
+for v in '47:"@"; and "acme"' '47:"@"; and \"acme\"' '54:"@";s:7:"api_key";s:4:"acme";' '64:"a:1:{s:3:"key";s:40:"@";}";'; do
+  row "  nor what follows a length that is wrong, nor an array in the text (${v%%:*})" "cat options.txt" "s:5:\"token\";s:${v/@/$K1}" "$(case $v in *:3:\"key*) n=key ;; *) n=token ;; esac; echo "s:5:\"token\";s:${v/@/[key hidden: $n]}")"
+done
+row "  and the first part of one that does not look like chance as a whole" "cat options.txt" "s:5:\"token\";s:45:\"$K1\"x://\";s:1:\"b\";" 's:5:"token";s:45:"[key hidden: token]"x://";s:1:"b";'
+for c in '"' "\\"; do row "  and one of all sorts of signs, with a $c, quoted three times, in a file" "cat a.json" "$(stored 3 "$(drawn 31 2 'aB3$x9K%7mQ!')$c$(drawn 32 2 'aB3$x9K%7mQ!')")" "$(LENGTH=64 stored 3 "[key hidden: api_key]")"; done
+SIGNS='a8X!a8X!a8X!a8X!a8X!a8X!a8X!a9\\'
+row "  and one that is just long enough with its backslashes, stored and as a setting" "cat options.txt" "s:5:\"token\";s:32:\"$SIGNS\";
+password: \"$SIGNS\"" 's:5:"token";s:32:"[key hidden: token]";
+password: "[key hidden: password]"'
+row "  and the word a header has before it stays" "cat options.txt" "s:13:\"authorization\";s:32:\"Bearer ${K1:0:20}\"${K3:0:4}\";s:1:\"b\";" "s:13:\"authorization\";s:32:\"Bearer [key hidden: authorization]\";s:1:\"b\";"
+printf '%s\n' 's:3:"key";s:32:"***";s:3:"url";s:4:"acme";}' 's:5:"token";s:10:"some "one"";s:3:"url";s:4:"acme";}' 'echo "s:6:\"secret\";s:40:\"${KEY:0:9}" \' \
+  "preg_match( '/s:5:\"token\";s:40:\"([^\"]+)\"/', \$row, \$m );" "\$this->assertContains( 's:5:\"token\";s:64:\"' . \$tok . '\"', \$row );" '| `s:5:"token";s:32:"***"` | the "token" field |' > "$T/shown"
+t "  but not what follows a length that is wrong, words in a file or a program that writes one" unchanged bash_call "cat options.txt"
 row "a key is hidden in what a search prints" "grep -rn acme ." \
   "./conf.php:88:define( 'ACME_TOKEN', '$K1' );" "./conf.php:88:define( 'ACME_TOKEN', '[key hidden: ACME_TOKEN]' );"
 nested() { perl -MJSON::PP -e 'my $j = JSON::PP->new->allow_nonref->escape_slash; my $t = [{client_secret => $ARGV[0]}, "b"]; $t = $j->encode($t) for 0 .. $ARGV[1]; print $t' "$@"; }  # nested <value> <times>
@@ -5135,7 +5175,6 @@ b_token= '[key hidden: b_token]'
 c_password=\"[key hidden: c_password]\"
 e_password=\"[key hidden: e_password]\"
 d_keys=\"[key hidden: d_keys]\""
-WORDS=correct-horse
 row "  and one shorter than eight characters" "printenv" "ACME_PASSWORD=hunter2
 b_password= \"ab1
 C_TOKEN=\"hunter2\"
@@ -5147,7 +5186,8 @@ D_SECRET=[key hidden: D_SECRET]
 E_SECRET=[key hidden: E_SECRET]"
 for v in 'p(a5S!' 猫咪 '(a5S!' '$a5S!' '<a5S!' '[a5S!' '{a5S!' '[a]5S!' a.b A_B '!?' ::: - '$5pass' 猫咪猫 'p(a猫咪' 'é(aaaaa' "\"on'"; do row "  and $v" "printenv" "ACME_PASSWORD=$v" "ACME_PASSWORD=[key hidden: ACME_PASSWORD]"; done
 for v in "" '""' "''" '"' '***' true False null None nil undefined yes no on off set 'not set' unset present missing empty OK 0 40 3.5 -1 '"true"' "'40'" ' true ' '      40' '40 ' '0 # x' '0 #x' 'on ;x' '40 port=6379' '"0";' 'null;' 'false,' '$X' '$X/a' '${X}' '$(x)' '{{x}}' '(none)' '<none>' '[]' abc.defg './a' /a ../foo \~/a '***** port=6379' 'unset port=6379' 'off # for now' '$X;' '$X,' '${X};' '"$X";' "'[]'," '$X ' '<none> # x' '(x) a=b' '"/a" #x'; do echo "ACME_TOKEN=$v"; done > "$T/shown"
-echo 'server: ACME_PASSWORD=hunter2 password: hunter2 s:5:"token";s:7:"hunter2";' >> "$T/shown"
+echo 'server: ACME_PASSWORD=hunter2 password: hunter2 s:5:"token";s:7:"hunter2"; s:5:"token";s:8:"one" and "two" more"; s:5:"token";s:3:"ab\";s:3:"url";s:4:"acme";' >> "$T/shown"
+printf '%s\n' 's:5:"token";s:32:"***";b:1;}' 's:5:"token";s:32:"";}' '{"v":"s:5:\"token\";s:32:\"null\";}"}' >> "$T/shown"
 t "  but not a switch, a number or a path, nor a short word that is no variable's" unchanged bash_call "printenv"
 row "  and a key with another field after it goes alone" "./report" "acme_key=$U status=200
 b_key=\"$K1 pin=$WORDS\" status=200" "acme_key=[key hidden: acme_key] status=200
