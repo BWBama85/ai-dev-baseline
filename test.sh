@@ -4229,7 +4229,7 @@ NEXT='~/.claude/baseline/bin/baseline pr 7'
 comment() {
   jq -n --arg who "$2" --arg sha "$3" --arg st "$4" --argjson un "$5" --arg at "${6:-2026-01-01T00:00:00Z}" '
     [{user: {login: $who}, updated_at: $at, body: ("<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 "
-      + ({code_review: {commit_sha: $sha, has_any_findings: null, has_unresolved_findings: $un, status: $st},
+      + ({code_review: {commit_sha: $sha, has_any_findings: $un, has_unresolved_findings: $un, status: $st},
           security_review: {commit_sha: null, has_any_findings: null, has_unresolved_findings: null, status: null}} | tojson)
       + " -->\n\nA summary for people.")}]' > "$1"
 }
