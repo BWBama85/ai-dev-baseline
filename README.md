@@ -279,7 +279,10 @@ GitHub's records show that the same workflow passed the merged pull request's he
 that run tested had the exact tree that landed; a push those records do not cover runs in full. For
 that, the workflow's first checkout step is named after the commit it checks out. In a stack of pull
 requests only the top one runs the suites, which hold for every layer below it. A lower one's run
-reports success without them and names the pull request that runs them. Any other workflow is left as it is and named
+reports success without them and names the pull request that runs them. One whose place in a stack
+GitHub's records do not show runs them itself. Where the default branch requires a check that a
+skipped job would not report, such as one job of a matrix, every pull request of a stack runs them,
+and `/adopt` files that as an issue. Any other workflow is left as it is and named
 in `/adopt`'s report. Removing the block, the `@AGENTS.md` line and any `linguist-generated` lines it added, and reverting those workflow
 changes, undoes it.
 What `/adopt` and `/plan` put in the project's tracker, below, stays there.
@@ -428,7 +431,8 @@ something different every round and the review does not settle. So larger work i
   only its own layer. Each layer is reviewed against the layer below, locally and by the pull
   request's reviewer, and CI and branch rules apply to every layer as if it targeted the default
   branch. The pull requests are opened together, once every layer has passed its local review, so
-  that a workflow `/adopt` has set up runs its suites once for the whole stack, on the top layer.
+  that a workflow `/adopt` has set up runs its suites once for the whole stack, on the top layer,
+  apart from the cases that "Projects" above names.
 - **The stack merges whole**, bottom first, in one step, once every layer has passed its review,
   its pull request's reviewer and CI, and Claude has seen that the suites ran on the top one. Squashed, each layer lands as its own commit, and its issue
   is closed.

@@ -3332,11 +3332,12 @@ case "$2" in
 esac
 printf '%s\n' "$src" | jq -r "$filter"
 STUBEOF
-# A wait costs no time here, and is when GitHub joins the pull requests to a stack.
+# A wait costs no time here. What GitHub answers from the n-th wait on stands in ci.stack.<n> and ci.above.<n>.
 cat > "$T/bin-ci/sleep" <<'STUBEOF'
 #!/bin/bash
 echo "$1" >> "$STUB/ci.slept"
-[ ! -f "$STUB/ci.stack.later" ] || mv "$STUB/ci.stack.later" "$STUB/ci.stack"
+n=$(wc -l < "$STUB/ci.slept" | tr -d ' ')
+for f in stack above; do [ ! -f "$STUB/ci.$f.$n" ] || mv "$STUB/ci.$f.$n" "$STUB/ci.$f"; done
 STUBEOF
 chmod +x "$T/bin-ci/gh" "$T/bin-ci/sleep"
 # The merge commits two runs tested: M1 is the head merged into the default branch, and M2 the same
@@ -3416,33 +3417,35 @@ place() { REPO=o/r PR="$1" GITHUB_OUTPUT="$T/ci.output" GITHUB_STEP_SUMMARY="$T/
 placed() { test "$(cat "$T/ci.output") after $(wc -l < "$STUB/ci.slept" | tr -d ' ')" = "skip=$1 after $2"; } # placed <skip> <waits>
 WHOLE=$(stack_of 11:open 12:open 13:open)
 at "$WHOLE"; t "a pull request's place in its stack is looked up: exit 0" place 11
-t "a lower layer leaves the suites out" placed true 0
+t "a lower layer leaves the suites out" placed true 1
 t "and its log names the pull request that runs them" has "$T/ci.log" "The suites are left out here. They run on #13, the top of this pull request's stack, which holds this change too."
 t "as does its summary"                 has "$T/ci.summary" "They run on #13"
 at "$WHOLE"; place 12
-t "so does a layer in the middle"       placed true 0
+t "so does a layer in the middle"       placed true 1
 at "$WHOLE"; place 13
-t "the top layer runs them"             placed false 0
+t "the top layer runs them"             placed false 1
 t "and says so"                         has "$T/ci.log" "No open pull request stands above #13 in a stack: the suites run in full."
 at '[]'; place 11
-t "a pull request in no stack runs them, without a wait" placed false 0
-at '[]' '[{}]'; echo "$WHOLE" > "$STUB/ci.stack.later"; place 11
-t "a stack whose pull requests are opened but not joined yet is waited for" placed true 1
-at "$(stack_of 11:open 12:open)" '[{}]'; echo "$WHOLE" > "$STUB/ci.stack.later"; place 12
-t "and so is a layer that is being added on top" placed true 1
+t "a pull request in no stack runs them after the first look" placed false 1
+at '[]' '[{}]'; echo "$WHOLE" > "$STUB/ci.stack.2"; place 11
+t "a stack whose pull requests are opened but not joined yet is waited for" placed true 2
+at '[]'; echo '[{}]' > "$STUB/ci.above.1"; echo "$WHOLE" > "$STUB/ci.stack.2"; place 11
+t "and so is one whose next pull request is not open yet when the run starts" placed true 2
+at "$(stack_of 11:open 12:open)" '[{}]'; echo "$WHOLE" > "$STUB/ci.stack.2"; place 12
+t "and so is a layer that is being added on top" placed true 2
 at '[]' '[{}]'; place 11
-t "one that is never joined runs them after two minutes" placed false 13
+t "one that is never joined runs them after two minutes" placed false 12
 at '[]' '[{}]'; jq -c '.head.repo.id = 2' "$STUB/ci.pull" > "$T/ci.pull"; cp "$T/ci.pull" "$STUB/ci.pull"; place 11
-t "a fork's pull request runs them, whatever is based on a branch of that name" placed false 0
+t "a fork's pull request runs them, whatever is based on a branch of that name" placed false 1
 at "$(stack_of 11:closed 12:open 13:open)"; place 12
-t "with the bottom merged, the next is a lower layer still" placed true 0
+t "with the bottom merged, the next is a lower layer still" placed true 1
 at "$(stack_of 11:open 12:closed)"; place 11
-t "one with only closed pull requests above it runs them" placed false 0
+t "one with only closed pull requests above it runs them" placed false 1
 at "$(jq -c '.[0].open = false' <<< "$WHOLE")"; place 11
-t "and one whose stack is closed"       placed false 0
+t "and one whose stack is closed"       placed false 1
 for gone in stack pull above; do
   at '[]' '[{}]'; rm "$STUB/ci.$gone"; place 11
-  t "one whose place cannot be read ($gone) runs them" placed false 0
+  t "one whose place cannot be read ($gone) runs them" placed false 1
 done
 # The baseline's own CI is in the form /adopt writes.
 CI_YML="$SRC/.github/workflows/ci.yml"
@@ -3716,11 +3719,12 @@ t "with no second refresh meanwhile" says "$IMPL_SKILL" 'While such a pull reque
 t "a refresh that stays on its own branch is built on, as an adoption is" says "$IMPL_SKILL" 'Where the refresh stays on its own branch instead (no remote), do as for `NOT SET UP`.'
 t "the README says how a setup change reaches a project" says "$SRC/README.md" '`/implement` runs that refresh before new work, as a change of its own. Work already started is finished first, and where you merge the refresh yourself (`Merge: manual`), new work goes on while it waits for you.'
 t "a stack is pushed once every layer has passed, not layer by layer" says "$IMPL_SKILL" 'In a stack, push nothing and open no pull request yet: start the next layer at step 2, and ship the stack once every layer has passed.'
-t "its CI runs in full on the top layer, once for each push" says "$IMPL_SKILL" 'CI runs in full on the top layer alone, once for each such push, where the project'"'"'s workflow is as `/adopt` writes it. A stack submitted layer by layer would run in full for each layer, since each is the top for a while.'
+t "its CI runs in full on the top layer, once for each push" says "$IMPL_SKILL" 'CI runs in full on the top layer alone, once for each such push, where the project'"'"'s workflow has the step `place` that `/adopt` writes. A stack submitted layer by layer would run in full for each layer, since each is the top for a while.'
 t "a green result without the suites is no pass" says "$IMPL_SKILL" 'So before a merge, or before you call it ready for the owner to merge, see that they ran and passed for the approved commit of the top layer, or of a pull request that is in no stack.'
 t "and a run that wrongly left them out is started again" says "$IMPL_SKILL" 'Where the job `tested` left the others `skipped`, `gh run rerun <run>` has it look at the stack again: wait for that result.'
 t "which a stack's merge waits for"    says "$IMPL_SKILL" '- **A stack** merges whole, in one step, when every layer has all three passes, and the suites ran on the top one, as above.'
-t "the README says when a stack's pull requests are opened" says "$SRC/README.md" 'The pull requests are opened together, once every layer has passed its local review, so that a workflow `/adopt` has set up runs its suites once for the whole stack, on the top layer.'
+t "the README says when a stack's pull requests are opened" says "$SRC/README.md" 'The pull requests are opened together, once every layer has passed its local review, so that a workflow `/adopt` has set up runs its suites once for the whole stack, on the top layer, apart from the cases that "Projects" above names.'
+t "which are a place that is not known, and a required check a skipped job would not report" says "$SRC/README.md" 'One whose place in a stack GitHub'"'"'s records do not show runs them itself. Where the default branch requires a check that a skipped job would not report, such as one job of a matrix, every pull request of a stack runs them, and `/adopt` files that as an issue.'
 t "and what a lower one's run reports" says "$SRC/README.md" 'A lower one'"'"'s run reports success without them and names the pull request that runs them.'
 t "/implement files a run over the budget" says "$IMPL_SKILL" 'Time the check, and CI'"'"'s run on the pull request in step 6. A run that took longer than the budget in `rules/baseline.md` ("CI") is filed in that project as a planned issue, sized and written as `/plan` steps 2 and 3 say, with the time it took and its slowest parts.'
 t "held to the project's own budget where it sets one" says "$IMPL_SKILL" 'A project whose own instructions set another budget is held to that one.'

@@ -38,7 +38,11 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           skip=false
-          for try in {1..13}; do
+          # A stack's pull requests are opened one after the other, and joined or added to it afterwards.
+          # So wait before each look, and where another one is already based on this one's branch, look
+          # again for two minutes in all.
+          for try in {1..12}; do
+            sleep 10
             # The open pull request at the top of this one's stack, and nothing where it is in none.
             top=$(gh api "repos/$REPO/stacks?pull_request=$PR" \
               --jq '[.[] | select(.open) | .pull_requests[] | select(.state == "open")] | last | .number // empty') || break
@@ -47,11 +51,8 @@ jobs:
               skip=true
               break
             fi
-            # A stack's pull requests are opened first and joined, or added to it, afterwards. So
-            # where another one is already based on this one's branch, look again for two minutes.
             head=$(gh api "repos/$REPO/pulls/$PR" --jq 'select(.head.repo.id == .base.repo.id) | .head.ref') && [ -n "$head" ] || break
             above=$(gh api --method GET "repos/$REPO/pulls" -f state=open -f base="$head" --jq length) && [ "$above" -gt 0 ] || break
-            sleep 10
           done
           [ "$skip" = true ] || echo "No open pull request stands above #$PR in a stack: the suites run in full."
           echo "skip=$skip" >> "$GITHUB_OUTPUT"

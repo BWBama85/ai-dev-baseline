@@ -216,7 +216,11 @@ adoption and on every refresh, in the adoption's pull request. On a refresh, wha
             PR: ${{ github.event.pull_request.number }}
           run: |
             skip=false
-            for try in {1..13}; do
+            # A stack's pull requests are opened one after the other, and joined or added to it afterwards.
+            # So wait before each look, and where another one is already based on this one's branch, look
+            # again for two minutes in all.
+            for try in {1..12}; do
+              sleep 10
               # The open pull request at the top of this one's stack, and nothing where it is in none.
               top=$(gh api "repos/$REPO/stacks?pull_request=$PR" \
                 --jq '[.[] | select(.open) | .pull_requests[] | select(.state == "open")] | last | .number // empty') || break
@@ -225,11 +229,8 @@ adoption and on every refresh, in the adoption's pull request. On a refresh, wha
                 skip=true
                 break
               fi
-              # A stack's pull requests are opened first and joined, or added to it, afterwards. So
-              # where another one is already based on this one's branch, look again for two minutes.
               head=$(gh api "repos/$REPO/pulls/$PR" --jq 'select(.head.repo.id == .base.repo.id) | .head.ref') && [ -n "$head" ] || break
               above=$(gh api --method GET "repos/$REPO/pulls" -f state=open -f base="$head" --jq length) && [ "$above" -gt 0 ] || break
-              sleep 10
             done
             [ "$skip" = true ] || echo "No open pull request stands above #$PR in a stack: the suites run in full."
             echo "skip=$skip" >> "$GITHUB_OUTPUT"
@@ -272,8 +273,9 @@ adoption and on every refresh, in the adoption's pull request. On a refresh, wha
   it skips report success, so a required check is met. The top of a stack, a pull request in no
   stack, one from a fork, and one whose stack cannot be read run in full. It looks at the stack as
   it is when the job runs, so a run started again looks again. While a stack is being opened its
-  pull requests are not joined yet. So where another open pull request is based on this one's
-  branch, `tested` looks again for up to two minutes, and then runs the suites. That lookup reads
+  pull requests appear one after the other and are not joined yet. So `tested` waits ten seconds
+  before it looks, and where another open pull request is based on this one's branch, it looks again
+  for up to two minutes in all, and then runs the suites. That lookup reads
   the pull request's branch name, and nothing else its author writes. A lower layer keeps its
   result until its workflow runs again, also where the layers above it are closed meanwhile or it is
   merged without them. The push to the default branch then runs in full.

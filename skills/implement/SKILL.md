@@ -238,7 +238,7 @@ Push nothing in between: `gh stack submit` pushes every layer at once, so it wai
 
   That pushes every layer and opens or updates their pull requests as one stack, each based on
   the layer below. CI runs in full on the top layer alone, once for each such push, where the
-  project's workflow is as `/adopt` writes it. A stack submitted layer by layer would run in full
+  project's workflow has the step `place` that `/adopt` writes. A stack submitted layer by layer would run in full
   for each layer, since each is the top for a while. Give a new pull request its title and body with `gh pr edit <number>`.
 - The body says what changed, how it was checked, and the review result: reviewers, rounds, and
   any finding the majority dropped. Where `baseline approved` printed "Review notes" lines, a
