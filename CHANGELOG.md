@@ -21,10 +21,11 @@ workflows in line.
   or with a job that calls another workflow, every layer still runs in full where the default branch
   requires a check that such a job would not report when skipped, or where `/adopt` cannot read what
   is required. `/adopt` files that as an issue.
-- **Every pull request's run has the short job `tested` in it.** It waits ten seconds before it looks
-  at the stack, and on a private repository GitHub bills it as a minute. Where another open pull
-  request is based on this one's branch and GitHub has no stack of the two yet, it looks again for up
-  to two minutes before the suites start, and is billed for that time.
+- **In such a workflow the suites start a little later on a pull request.** They wait for the job
+  `tested`, which waits ten seconds before it looks at the stack, and on a private repository GitHub
+  bills it as a minute. Where another open pull request is based on this one's branch and GitHub has
+  no stack of the two yet, it looks again for up to two minutes, and is billed for that time. Where
+  every layer runs in full, as above, `tested` does not look at the stack and does not wait.
 - **`Setup` is 5.** `baseline ready` and `/next` tell each project set up before this release to run
   `/adopt` again, and `/implement` does it before new work. A project whose workflows `/adopt` does not
   change has only the `Setup` line to bring up to date for this release.
@@ -36,14 +37,15 @@ workflows in line.
 - **More keys are hidden from sessions.** Four forms that a session could still see. The first three
   hold for a command that shows no file. One with `cat`, `grep`, `head` or the like in it counts as
   showing one, `printenv | grep ACME` too, and there only what looks drawn by chance is hidden:
-  - a printed variable whose value holds quotes, or starts with a quote or a space, is hidden to the
-    end of its line;
+  - a key in a variable as `printenv` prints it is hidden to the end of its line, also where its value
+    holds quotes, or starts with a quote or a space;
   - a password shorter than eight characters is hidden where a command prints it as `printenv` does
     (`ACME_PASSWORD=...`). A number, a switch, a path, the name of a variable and the like stay;
   - where two names stand in a row before a key (`secret: token = ...`), the key is hidden as well;
-  - a key in a text that PHP has stored (`s:32:"..."`) is read to the length written before it. One
-    with a quote in it is hidden whole, and one that ends in a backslash no longer takes the next
-    setting with it.
+  - a key in a text that PHP has stored (`s:32:"..."`) is read to the length written before it, where
+    that is 128 bytes at most. One with a quote in it is then hidden whole, and one that ends in a
+    backslash no longer takes the next setting with it. A longer one is read to its next quote, as
+    before.
 - **`baseline pr` asks again when Codex could not complete its review.** It took a review that had
   broken down for one under way, waited for its whole limit of 30 minutes, and then named a command
   that did the same. It now asks once more by itself. When that review fails too, it ends at once and
