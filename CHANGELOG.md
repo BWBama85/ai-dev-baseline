@@ -21,9 +21,9 @@ workflows in line.
   or with a job that calls another workflow, every layer still runs in full where the default branch
   requires a check that such a job would not report when skipped, or where `/adopt` cannot read what
   is required. `/adopt` files that as an issue.
-- **In such a workflow the suites start a little later on a pull request.** They wait for the job
-  `tested`, which waits ten seconds before it looks at the stack, and on a private repository GitHub
-  bills it as a minute. Where another open pull request is based on this one's branch and GitHub has
+- **In a workflow `/adopt` has changed, the suites start a little later on a pull request.** They wait
+  for the job `tested`, which waits ten seconds before it looks at the stack, and on a private
+  repository GitHub bills it as a minute. Where another open pull request is based on this one's branch and GitHub has
   no stack of the two yet, it looks again for up to two minutes, and is billed for that time. Where
   every layer runs in full, as above, `tested` does not look at the stack and does not wait.
 - **`Setup` is 5.** `baseline ready` and `/next` tell each project set up before this release to run
