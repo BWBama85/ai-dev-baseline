@@ -82,33 +82,44 @@ sub inside {
 
 # A text that PHP has stored, from its first character on. PHP writes its length in bytes before it, so a quote
 # in it does not end it. Returns the text, and whether it is cut off: then less is left of the line than that
-# length, or a quote of the text around it ends it. In a text that is quoted itself a backslash is written as
-# often as those before the quotes say, and twice as often where `mysql` has doubled it and left the quotes, or
-# doubled both. Returns nothing where the length is larger than that of a key with a quote in it, or wrong.
-my %piece;
+# length, or a quote of the text around it ends it. Each time a text is quoted, or `mysql` prints it, the
+# backslashes for one in it are doubled: they are the first power of two above those before its quotes, or the
+# next where `mysql` has left the quotes. Returns nothing where the length is larger than that of a key with a
+# quote in it, or wrong.
+my %patterns;
 sub stored {
     my ($text, $start, $before, $length) = @_;
     return if $length > 128;
+    my $one = 1;
+    $one *= 2 while $one <= $before;
     my @cut_off;
-    my $slashes = '\\\\' x $before;
-    my $quote = "$slashes\"";
-    for my $slash ($before && $before % 2 == 0 ? $before + 2 : ($before + 1, 2 * $before + 2)) {
-        my $piece = $piece{"$before $slash"} //= qr/\G([^\\"\r\n]*+)(?:$quote|\\{$slash}|\\+u([0-9A-Fa-f]{4})|\\+[^\\"\r\n])?/;
-        my $left = $length;
+    for my $slash ($one, 2 * $one) {
+        my ($most, $character, $end, $cut, $another) = @{$patterns{"$before $slash $length"} //= do {
+            my $slashes = '\\\\' x $before;
+            my $quote = "$slashes\"";
+            [
+                qr/\G(?>[^\\"\r\n]|$quote|\\{$slash}|\\+[^\\"\r\nu]){0,$length}+(\\+u)?/,
+                qr/\G(?>[^\\"\r\n]|$quote|\\{$slash}|\\+u([0-9A-Fa-f]{4})|\\+[^\\"\r\n])/,
+                qr/\G$quote(?:[;\r\n]|\z)/, qr/\G(?:(?!$slashes)\\*"|\\*(?:[\r\n]|\z))/, qr/s:\d+:$quote/,
+            ];
+        }};
         pos($$text) = $start;
-        while ($left > 0 && $$text =~ /$piece/gc) {
-            $left -= length $1;
-            # What stands after the text can be read with it.
-            pos($$text) = $+[1] + $left, last if $left <= 0;
-            # JSON can write a character as \u and its number, one of four bytes as two halves.
-            my $number = hex($2 // 0);
+        $$text =~ /$most/gc;
+        # JSON can write a character as \u and its number, one of four bytes as two halves. Then the bytes are
+        # counted one character at a time, which takes longer.
+        my $left = defined $1 ? $length : 0;
+        pos($$text) = $start if $left;
+        while ($left > 0 && $$text =~ /$character/gc) {
+            my $number = hex($1 // 0);
             $left -= $number < 0x80 ? 1 : $number < 0x800 || $number >> 11 == 0x1b ? 2 : 3;
         }
         my $value = substr $$text, $start, pos($$text) - $start;
         # Where another text begins in it, the length is wrong, or this is an array with names of its own.
-        last if $value =~ /s:\d+:$quote/;
-        return ($value, 0) if $$text =~ /\G$quote;/;
-        @cut_off = ($value, 1) if $$text =~ /\G(?:(?!$slashes)\\*"|\\*(?:[\r\n]|\z))/;
+        last if $value =~ $another;
+        return ($value, 0) if $$text =~ $end;
+        @cut_off = ($value, 1) if $$text =~ $cut;
+        # Without a backslash in it the text reads the same the other way.
+        last if index($value, '\\') < 0;
     }
     return @cut_off;
 }
@@ -128,7 +139,7 @@ sub changes {
 
 # Whether a value looks like one drawn by chance.
 sub chance {
-    (my $value = shift) =~ s{\\+/}{/}g;   # JSON can quote a slash
+    (my $value = shift) =~ s{\\+(["/\\])}{$1}g;   # what a quoted text writes before these
     return 0 if length $value < 16;
     return 1 if $value =~ /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
     return 0 if $value =~ m{^/\w*/|://|%3A%2F}i;   # an address or a path
@@ -230,13 +241,16 @@ sub hide {
                 $$text =~ /\G$inside/gc;
                 $value = $1;
                 @ways = [$value, scalar $$text =~ /\G(?:\r?\n|\z)/, $short];
-                # Where the next quote is not at the length that PHP has written, that length says more. But it
-                # can be wrong where less than that is left, and then the next quote counts as well.
-                my $length = $between =~ /;s:(\d+):/ && $1 - $kind;
-                if ($length && ($length != length $value || $value =~ /\\/)
-                    and my ($stored, $less) = stored($text, $start, $before, $length)) {
-                    unshift @ways, [$stored, 0, $less];
-                    pop @ways unless $less;
+                # Where the next quote is not at the length that PHP has written, that length says more, and the text
+                # up to that quote counts as well where it is a part of the whole. Where less is left than that
+                # length, a mask or the like that ends there is what the text is: it has the length of the key.
+                my $length = $between =~ /;s:(\d+):/ ? $1 - $kind : 0;
+                if ($length > 0 && ($length != length $value || $value =~ /\\/)) {
+                    my $mask = $value =~ /^$EMPTY$/ && $$text =~ /\G\\*";/;
+                    if (my ($stored, $less) = stored($text, $start, $before, $length)) {
+                        pop @ways if !$less && length $value > length $stored;
+                        unshift @ways, [$stored, 0, $less] unless $less && $mask;
+                    }
                 }
             } else {
                 $variable ? $$text =~ /\G([^\s"'`<>\\]*(?<![;,&|)]))/gc
