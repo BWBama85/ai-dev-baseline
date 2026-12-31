@@ -115,9 +115,10 @@
 #   baseline pr <number> [--again]
 #       Wait for the pull request's own reviewer (the `PR review:` line of the project's block) to
 #       give its verdict on the pull request's current head commit. A verdict on an earlier commit
-#       never counts. After a push it asks for the new review itself; --again asks once more on
-#       the same commit, after a finding was answered without a change.
-#       Exit 0 PASS · 1 FAIL, findings to handle · 2 FAIL, the reviewer did not answer · 3 usage.
+#       never counts. After a push it asks for the new review itself, and once more for one that the
+#       reviewer could not complete; --again asks once more on the same commit, after a finding was
+#       answered without a change.
+#       Exit 0 PASS · 1 FAIL, findings to handle · 2 FAIL, the reviewer gave no verdict · 3 usage.
 #   baseline usage [--days <n>]
 #       What reviews on this machine used, read from the record each round adds to: rounds and
 #       tokens by day and by project, over the last <n> days (7 when not given), today included, in
@@ -2086,12 +2087,13 @@ project_pr_reviewer() {
 
 # Codex on GitHub keeps one comment on a pull request and edits it in place. The comment carries
 # its state as JSON: for each kind of review it runs, the commit it covered, whether it is
-# complete, and whether a finding is unresolved. Only a comment written by Codex's own account
-# counts, since anyone can type the marker. Prints `<when the comment last changed> <state>` for
-# the head commit $2 of pull request $1, the state being one of:
+# complete or broke down, and whether a finding is unresolved. Only a comment written by Codex's
+# own account counts, since anyone can type the marker. Prints `<when the comment last changed>
+# <state>` for the head commit $2 of pull request $1, the state being one of:
 #   pass      every review Codex runs is complete for that commit with nothing unresolved
 #   findings  complete for that commit, with something unresolved
-#   stale     complete, for another commit
+#   failed    over for that commit, with one that Codex could not complete
+#   stale     over, for another commit
 #   running   a review is under way, or its state cannot be read yet
 #   none      Codex has not commented
 codex_state() {
@@ -2108,8 +2110,9 @@ codex_state() {
                                    and ([.[]] | all(. == null))) | not)] else [] end) as $r
     | "\($f[0]) " + (
         if ($r | length) == 0 then "running"
-        elif ([$r[] | type == "object" and .status == "completed"] | all | not) then "running"
+        elif ([$r[] | type == "object" and (.status == "completed" or .status == "failed")] | all | not) then "running"
         elif ([$r[] | .commit_sha == $head] | all | not) then "stale"
+        elif ([$r[] | .status == "failed"] | any) then "failed"
         elif ([$r[] | .has_unresolved_findings == false] | all) then "pass"
         elif ([$r[] | .has_unresolved_findings == true] | any) then "findings"
         else "running" end)'
@@ -2129,7 +2132,7 @@ codex_threads() {
 }
 
 cmd_pr() {
-  local n="" again=0 who top note pull head="" state draft line when st asked="" asked_at="" start now failures=0 ok limit poll grace threads next
+  local n="" again=0 who top note pull head="" state draft line when st asked="" asked_at="" after="" why start now failures=0 ok limit poll grace threads next
   while [ $# -gt 0 ]; do
     case "$1" in
       --again) again=1; shift ;;
@@ -2150,8 +2153,9 @@ cmd_pr() {
   command -v gh >/dev/null 2>&1 || die "pr needs the gh CLI"
   limit=${BASELINE_PR_TIMEOUT:-1800}; poll=${BASELINE_PR_POLL:-30}; grace=${BASELINE_PR_GRACE:-120}
   case "$limit$poll$grace" in ''|*[!0-9]*) die "BASELINE_PR_TIMEOUT, BASELINE_PR_POLL and BASELINE_PR_GRACE must be numbers of seconds" ;; esac
-  # What was asked for, and when, is remembered per pull request, so that a review is asked for
-  # once per commit however often this command is run.
+  # What was asked for, when, and the state it was asked in are remembered per pull request, so that
+  # a review is asked for once per commit, and once more where it failed, however often this command
+  # is run.
   note=$(cd "$(git rev-parse --git-common-dir)" && pwd -P)/baseline-pr
   mkdir -p "$note" || die "cannot create $note"
   note="$note/$n"
@@ -2165,15 +2169,21 @@ cmd_pr() {
       [ "$state" = open ] || die "pull request $n is $state, so there is nothing to wait for"
       [ "$draft" = false ] || die "pull request $n is a draft, which $who does not review. Mark it ready: gh pr ready $n"
       when=${line%% *}; st=${line#* }
-      if [ "$(sed -n 1p "$note" 2>/dev/null)" = "$head" ]; then asked=$head; asked_at=$(sed -n 2p "$note"); else asked=""; asked_at=""; fi
-      # A verdict from before the review that was asked for is the old one, still on display.
-      if [ -n "$asked" ] && { [ "$st" = pass ] || [ "$st" = findings ]; } && ! [ "$when" \> "$asked_at" ]; then st=running; fi
+      if [ "$(sed -n 1p "$note" 2>/dev/null)" = "$head" ]; then asked=$head; asked_at=$(sed -n 2p "$note"); after=$(sed -n 3p "$note"); else asked=""; asked_at=""; after=""; fi
+      # A result from before the review that was asked for is the old one, still on display.
+      if [ -n "$asked" ] && { [ "$st" = pass ] || [ "$st" = findings ] || [ "$st" = failed ]; } && ! [ "$when" \> "$asked_at" ]; then st=running; fi
       now=$(( $(date +%s) - start ))
       ok=1
-      if [ -z "$asked" ] && { [ "$again" -eq 1 ] || [ "$st" = stale ] || { [ "$st" = none ] && [ "$now" -ge "$grace" ]; }; }; then
+      if [ "$st" = failed ] && [ "$after" = failed ]; then
+        printf 'baseline pr: FAIL. %s could not complete its review of commit %s, nor the one it was asked for after that.\n   To ask for another, run the line below.\n%s\n' "$who" "$head" "$SELF pr $n --again"
+        return 2
+      fi
+      if [ "$st" = failed ] ||
+         { [ -z "$asked" ] && { [ "$again" -eq 1 ] || [ "$st" = stale ] || { [ "$st" = none ] && [ "$now" -ge "$grace" ]; }; }; }; then
         if asked_at=$(gh api "repos/{owner}/{repo}/issues/$n/comments" -f body='@codex review' --jq .created_at 2>/dev/null) && [ -n "$asked_at" ]; then
-          printf '%s\n%s\n' "$head" "$asked_at" > "$note"
-          echo "baseline pr: asked $who to review $head"
+          printf '%s\n%s\n%s\n' "$head" "$asked_at" "$st" > "$note"
+          why=""; [ "$st" != failed ] || why=" again, since it could not complete its review"
+          echo "baseline pr: asked $who to review $head$why"
         else
           # A request that is refused counts with the reads that fail: three in a row end the wait.
           ok=0; failures=$((failures + 1))
