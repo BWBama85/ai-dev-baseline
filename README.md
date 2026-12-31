@@ -23,7 +23,7 @@ you ──▶ Claude: ready ▶ understand ▶ build ▶ check ──▶ Codex �
    runs the project's check once before review, giving the reviewers the last lines it printed. A
    fix made during the review runs the tests of what it touched and the project's lint; the full
    check runs again on the commit that ships, in the pull request's CI where the project's CI
-   runs it.
+   runs it. In a stack that is the top layer's, which holds every layer below it.
 3. **Codex** is the quality gate. It reviews the change independently and read-only, working
    from a copy of the tracked files, and replies in a fixed JSON shape: `PASS`, or a list of
    findings. Each finding is **blocking** (a wrong result, a crash or lost data in normal use, a
@@ -56,7 +56,9 @@ you ──▶ Claude: ready ▶ understand ▶ build ▶ check ──▶ Codex �
 6. **The pull request's own reviewer decides too.** Where Codex reviews a repository's pull
    requests on GitHub, `baseline pr` waits for its verdict on the exact commit that was pushed:
    a thumbs-up, or findings to fix or answer. A verdict on an earlier commit never counts, and
-   nothing merges before it passes.
+   nothing merges before it passes. A review that Codex could not complete is asked for once more
+   by itself. When that one fails too, the command ends without a verdict and prints the line that
+   asks for another.
 7. **Claude learns**, and so do the reviewers (see "Learning").
 
 The outcome of a review is `PASS` or `FAIL`. A reviewer that gives an unusable reply is asked
@@ -172,7 +174,8 @@ mark in its place, such as `[key hidden: ACME_TOKEN]`, before Claude sees it. Th
 stores of a long output is cleaned as well, up to 8 MB. A key is known by its beginning (`sk-`, `AIza`, `ghp_`,
 `xoxb-` and others, and the first line of a private key) or by the name before it, one with key,
 token, secret, password or the like in it. In a file or a diff only what looks like a key drawn by
-chance is hidden, because Claude edits files with what it saw there.
+chance is hidden, because Claude edits files with what it saw there. A command with `cat`, `grep`,
+`head` or the like in it counts as showing a file, `printenv | grep ACME` too.
 `git config --global baseline.hideKeys false` turns this off at once for every project on this
 machine, and `~/.claude/baseline/install.sh` then takes the hook out. A project's own setting is not
 read.
@@ -182,6 +185,10 @@ It catches most keys and not every one, so a key does not belong where a session
 
 - a key that has neither such a beginning nor such a name, in a file a password made of words, and a
   private key that is cut off within its first line;
+- a password that reads as something else, such as digits alone, a path or the name of a variable
+  (`$ecret`);
+- a password shorter than eight characters, except where a command that shows no file prints it as
+  `printenv` does, on a line that starts with its name and an equals sign (`ACME_PASSWORD=...`);
 - the output of a command that failed: Claude Code lets no hook change it, and the session gets a
   note that a key was shown and under which name;
 - a command you type with `!`, and a file you attach with `@`;
@@ -714,7 +721,7 @@ anything outdated, deprecated or superseded.
 
 - The project's own check runs once before review, and once more on the commit that ships: that
   is the pull request's CI where the project's CI runs the check, or a local run where it does
-  not. A fix made during the review runs only the tests of what it touched and the project's
+  not. In a stack it is the CI of the top layer's pull request, which holds every layer below it. A fix made during the review runs only the tests of what it touched and the project's
   lint. No check runs at the end of every turn.
 - Before Claude starts several heavy processes at once (browsers, test runs, builds, mutants), on any
   machine, it starts one and reads what that takes of the free memory. Then it starts no more than

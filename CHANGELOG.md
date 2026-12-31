@@ -3,6 +3,57 @@
 Installs follow the newest `v*` tag, so each entry here reaches every project the next time work
 starts there.
 
+## 4.15.1
+
+A stack of pull requests costs one full CI run and not one for each layer, and more of the keys that
+a command prints are hidden. Every project is told to run `/adopt` once more, which brings its
+workflows in line.
+
+### Changed
+
+- **A stack's CI runs in full once, on its top layer.** The top layer holds every layer below it, and
+  a stack merges whole. So in a workflow `/adopt` has changed, the job `tested` now runs on pull
+  requests too, and leaves the suites out where GitHub's record of the stack shows another open pull
+  request at the top. The run then reports success and names the pull request that runs them. The top
+  layer, a pull request in no stack, one from a fork, and one whose stack cannot be read run in full.
+  `/implement` opens a stack's pull requests together, once every layer has passed its review, and
+  before it merges it sees that the suites ran and passed on the top one. In a workflow with a matrix,
+  or with a job that calls another workflow, every layer still runs in full where the default branch
+  requires a check that such a job would not report when skipped, or where `/adopt` cannot read what
+  is required. `/adopt` files that as an issue.
+- **In a workflow `/adopt` has changed, the suites start a little later on a pull request.** They wait
+  for the job `tested`, which waits ten seconds before it looks at the stack, and on a private
+  repository GitHub bills it as a minute. Where another open pull request is based on this one's branch and GitHub has
+  no stack of the two yet, it looks again for up to two minutes, and is billed for that time. Where
+  every layer runs in full, as above, `tested` does not look at the stack and does not wait.
+- **`Setup` is 5.** `baseline ready` and `/next` tell each project set up before this release to run
+  `/adopt` again, and `/implement` does it before new work. A project whose workflows `/adopt` does not
+  change has only the `Setup` line to bring up to date for this release.
+- **Two lessons for every project:** a test's teardown deletes only what its setup is known to have
+  made, and in a stack each layer corrects the documents that it makes false.
+
+### Fixed
+
+- **More keys are hidden from sessions.** Four forms that a session could still see. The first three
+  hold for a command that shows no file. One with `cat`, `grep`, `head` or the like in it counts as
+  showing one, `printenv | grep ACME` too, and there only what looks drawn by chance is hidden:
+  - a key in a variable as `printenv` prints it is hidden to the end of its line, also where its value
+    holds quotes, or starts with a quote or a space;
+  - a password shorter than eight characters is hidden where a command prints it as `printenv` does
+    (`ACME_PASSWORD=...`). A number, a switch, a path, the name of a variable and the like stay;
+  - where two names stand in a row before a key (`secret: token = ...`), the key is hidden as well;
+  - a key in a text that PHP has stored (`s:32:"..."`) is read to the length written before it, where
+    that is 128 bytes at most. One with a quote in it is then hidden whole, and one that ends in a
+    backslash no longer takes the next setting with it. A longer one is read to its next quote, as
+    before.
+- **`baseline pr` asks again when Codex could not complete its review.** It took a review that had
+  broken down for one under way, waited for its whole limit of 30 minutes, and then named a command
+  that did the same. It now asks once more by itself. When that review fails too, it ends at once and
+  prints the command that asks for another.
+- **A layer closed as not planned, or as a duplicate, does not make its stack count as started.**
+  `/next` offered a parent of which nothing had been built ahead of the current release goal once one
+  of its layers was closed that way.
+
 ## 4.15.0
 
 Most keys that a command prints or a file shows are hidden from Claude, a Mac that is about to run
