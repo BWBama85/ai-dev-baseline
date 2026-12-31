@@ -2555,7 +2555,7 @@ NEXT_QUERY='query($owner: String!, $name: String!, $endCursor: String) {
         parent { number state repository { nameWithOwner } }
         blockedBy(first: 50) { nodes { number state repository { nameWithOwner } } }
         closedByPullRequestsReferences(first: 10, includeClosedPrs: true) { nodes { number state } }
-        subIssues(first: 100) { nodes { number state repository { nameWithOwner }
+        subIssues(first: 100) { nodes { number state stateReason repository { nameWithOwner }
           closedByPullRequestsReferences(first: 10, includeClosedPrs: true) { nodes { number state } } } }
       }
     }
@@ -2580,7 +2580,10 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
   def progress: ([.closedByPullRequestsReferences.nodes[]? | select(.state == "OPEN") | "pull request #\(.number)"]
       + (if any(.closedByPullRequestsReferences.nodes[]?; .state == "MERGED") then []
          else .number as $n | [$br[] | select(startswith("\($n)-")) | "branch \(.)"] end) | .[0]) // "not started";
-  def done: ([.closedByPullRequestsReferences.nodes[]? | select(.state == "MERGED") | "merged in #\(.number)"] | .[0]) // "closed";
+  def done: ([.closedByPullRequestsReferences.nodes[]? | select(.state == "MERGED") | "merged in #\(.number)"] | .[0])
+      // {NOT_PLANNED: "closed as not planned", DUPLICATE: "closed as a duplicate"}[.stateReason // ""] // "closed";
+  # Whether a layer with this status was built, or work on it has started.
+  def begun: IN("not started", "closed as not planned", "closed as a duplicate") | not;
   def waits_on($members): [.blockedBy.nodes[]? | select(.state == "OPEN")
       | select(.repository.nameWithOwner != $me or (.number as $b | $members | index($b) | not))
       | {n: .number, ref: ref, here: (.repository.nameWithOwner == $me)}];
@@ -2608,7 +2611,7 @@ def ver: ltrimstr("v") | split(".") | map(tonumber);
             layers: [$subs[] | if .state == "OPEN" then {n: .number, status: (($by["\(.number)"] // {number: .number}) | progress)}
                              else {n: .number, status: done} end]}
          | .marked = (.unmarked == [])
-         | .status = (if any(.layers[]; .status != "not started") then "partly built" else "not started" end)
+         | .status = (if any(.layers[]; .status | begun) then "partly built" else "not started" end)
        end
    | .started = (.status != "not started")
    # The label "research: later" puts new work after the rest of its goal; started work keeps its place.

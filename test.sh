@@ -4659,6 +4659,24 @@ t "nor is one left behind by a squash merge of its pull request" says_next "why:
 nx '[i(1), (i(10) | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), (i(11) | .closedByPullRequestsReferences.nodes = [{number: 40, state: "MERGED"}]), i(12)]'
 nxt
 t "a reopened layer whose pull request merged is not work in progress" says_next "next:      /implement 1"
+# A layer closed without being built is no sign of work, whichever of the two reasons it has.
+nx '[(i(5) | goal("v1.1.0")), (i(10) | goal("v1.2.0") | .subIssues.nodes = [(sub(11; "CLOSED") | .stateReason = "NOT_PLANNED"), sub(12; "OPEN")]), (i(12) | goal("v1.2.0"))]' "v1.1.0 v1.2.0"
+nxt
+t "a stack with a layer closed as not planned, and nothing built, does not come before the current goal" says_next "next:      /implement 5"
+t "it is ready after it"                says_next "ready:     /implement 10  issue 10"
+t "the reason a layer was closed for is asked of GitHub" has "$STUB/gh.calls" "number state stateReason"
+nx '[(i(10) | .subIssues.nodes = [(sub(11; "CLOSED") | .stateReason = "NOT_PLANNED"), (sub(15; "CLOSED") | .stateReason = "DUPLICATE"), sub(12; "OPEN")]), i(12)]'
+nxt
+t "when its turn comes, it is not partly built" says_next "why:       It is the oldest work ready, and in no release goal."
+t "and each layer closed that way is still named, with the reason" sh -c 'grep "^layer:" "$1" | tr -s " " | paste -s -d "|" - | grep -qx "layer: #11 closed as not planned|layer: #15 closed as a duplicate|layer: #12 not started"' _ "$T/next.out"
+nx '[i(1), (i(10) | .subIssues.nodes = [(sub(11; "CLOSED") | .stateReason = "COMPLETED"), sub(12; "OPEN")]), i(12)]'
+nxt
+t "a layer closed as completed starts its stack, without a pull request too" says_next "next:      /implement 10"
+t "saying so"                           says_next "why:       Its stack is partly built, and started work comes before new work."
+t "and is named as closed"              says_next "layer:     #11 closed"
+nx '[i(1), (i(10) | .subIssues.nodes = [(sub(11; "CLOSED") | .stateReason = "NOT_PLANNED" | .closedByPullRequestsReferences.nodes = [{number: 20, state: "MERGED"}]), sub(12; "OPEN")]), i(12)]'
+nxt
+t "a layer whose pull request merged starts its stack, whatever it was closed as" says_next "layer:     #11 merged in #20"
 
 nx '[i(1), i(2), (i(10) | goal("v1.1.0") | .subIssues.nodes = [sub(11; "OPEN"), sub(12; "OPEN")]), (i(11) | by(2)), (i(12) | by(11))]' "v1.1.0"
 nxt
@@ -4830,6 +4848,7 @@ t "an unmarked one is offered to plan"  says "$NEXT_SKILL" 'An issue without `/p
 t "an issue research marked later comes after the rest" says "$NEXT_SKILL" 'An issue that is not started and carries the label `research: later` comes after the rest of its goal, or of the issues in no goal; no other label of research'"'"'s changes the order.'
 t "and blocked work waits"              says "$NEXT_SKILL" 'Work that waits on an open issue outside it is not offered until that issue is closed.'
 t "and a split layer is built through its own layers" says "$NEXT_SKILL" 'A layer that has sub-issues of its own, open or closed, was split: its own layers stand in its place, bottom first, with their marks, blocking links and progress.'
+t "it says which closed layers start no stack" says "$NEXT_SKILL" 'A layer `closed as not planned` or `closed as a duplicate` was not built, and does not make its stack started; one `closed` any other way does.'
 t "and when a release is due"           says "$NEXT_SKILL" 'A release is due where the project'"'"'s `Release` line is not `none`, the current goal has no open issue, changes have merged since the last release, and no started stack in no goal still has a layer to merge. A started stack in a later goal does not hold it back.'
 t "which comes before what is started for a later goal" says "$NEXT_SKILL" 'Where a release is due, work that is started for a later goal comes after it.'
 t "with no tracker, the plan file"      says "$NEXT_SKILL" '- `next: unknown`: there is no tracker to read here. Where `/plan` wrote a plan file, its first layer not yet merged is next; where there is none, say that nothing is recorded. A `ready:` line for `/adopt` there comes after a layer already started and before one that is not.'
