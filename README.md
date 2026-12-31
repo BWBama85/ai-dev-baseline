@@ -280,9 +280,10 @@ that run tested had the exact tree that landed; a push those records do not cove
 that, the workflow's first checkout step is named after the commit it checks out. In a stack of pull
 requests only the top one runs the suites, which hold for every layer below it. A lower one's run
 reports success without them and names the pull request that runs them. One whose place in a stack
-GitHub's records do not show runs them itself. Where the default branch requires a check that a
-skipped job would not report, such as one job of a matrix, every pull request of a stack runs them,
-and `/adopt` files that as an issue. Any other workflow is left as it is and named
+GitHub's records do not show runs them itself. In a workflow with a matrix, or with a job that calls
+another workflow, every pull request of a stack runs them where the default branch requires a check
+that such a job would not report when skipped, or where `/adopt` cannot read what is required, and
+`/adopt` files that as an issue. Any other workflow is left as it is and named
 in `/adopt`'s report. Removing the block, the `@AGENTS.md` line and any `linguist-generated` lines it added, and reverting those workflow
 changes, undoes it.
 What `/adopt` and `/plan` put in the project's tracker, below, stays there.
